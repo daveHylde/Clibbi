@@ -25,10 +25,11 @@ Plugins land as they are built; see `.claude-plugin/marketplace.json` for what s
 ### statusline setup
 
 Plugins cannot set `statusLine`. The `statusline` plugin copies its script to its data
-directory on session start; point your `~/.claude/settings.json` at it once:
+directory on session start; point your `~/.claude/settings.json` at it once (it appears after
+the first session with the plugin enabled). Needs `jq` and a Nerd Font.
 
 ```json
-{ "statusLine": { "type": "command", "command": "~/.claude/plugins/data/statusline-clibbi/statusline.sh" } }
+{ "statusLine": { "type": "command", "command": "bash ~/.claude/plugins/data/statusline-clibbi/statusline.sh", "hideVimModeIndicator": true } }
 ```
 
 ### style

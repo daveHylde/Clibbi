@@ -1,6 +1,19 @@
 {
   "name": "clibbi",
   "description": "Clibbi: a Claude Code distro of mods, statusline, agents, hooks and skills",
-  "owner": { "name": "David Hyldgaard" },
-  "plugins": []
+  "owner": {
+    "name": "David Hyldgaard"
+  },
+  "plugins": [
+    {
+      "name": "sitrep",
+      "source": "./plugins/sitrep",
+      "description": "Mod: colored status marks, sitrep prompt rule, quiet transcript chrome, image thumbnails"
+    },
+    {
+      "name": "statusline",
+      "source": "./plugins/statusline",
+      "description": "Two-line statusline: model, effort, context gauge, rate-limit bars, git branch"
+    }
+  ]
 }
