@@ -14,6 +14,11 @@
       "name": "statusline",
       "source": "./plugins/statusline",
       "description": "Two-line statusline: model, effort, context gauge, rate-limit bars, git branch"
+    },
+    {
+      "name": "style",
+      "source": "./plugins/style",
+      "description": "Working rules (ask-user, subagent use, one slice per session, smallest change, terse output), injected at session start"
     }
   ]
 }

@@ -1,0 +1,1 @@
+{"name":"style","version":"0.1.0","description":"Working rules injected at session start: ask-user, subagent use, one slice per session, smallest change, terse output","license":"MIT","author":{"name":"David Hyldgaard"}}
