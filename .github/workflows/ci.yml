@@ -22,6 +22,8 @@ jobs:
         run: tests/run.sh
       - name: Mod tests
         run: claude plugin test plugins/sitrep
+      - name: Matt skills snapshot matches upstream
+        run: ci/check-matt-skills.sh
       - name: No private names or emails
         env:
           PRIVATE_PATTERNS: ${{ secrets.PRIVATE_PATTERNS }}

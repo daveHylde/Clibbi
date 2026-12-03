@@ -1,0 +1,6 @@
+# Changelog
+
+## 0.1.0 - 2026-12-03
+
+- First release: mattpocock/skills at `fe3b143d813e0d9f0b22531e4e4c5f239745d643` (upstream v1.3.2, the commit Pibbi pins), all four maintained suites, 40 skills, unmodified, with upstream LICENSE and attribution in THIRD-PARTY.md.
+- `/work-ticket` and `/work-spec` run the vendored `implement` and `implement-spec` skills with Pibbi's branch delta: published ticket or spec only, `<n>-<slug>` / `spec/<n>-<slug>` branch in its own worktree, resume from `docs/wip/<branch>/RESUME.md`, RESUME.md kept current and deleted in the finishing commit.

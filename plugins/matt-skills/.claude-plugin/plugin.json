@@ -1,0 +1,1 @@
+{"name":"matt-skills","version":"0.1.0","description":"Matt Pocock's skills, a verbatim pinned snapshot (all four suites, 40 skills), plus /work-ticket and /work-spec branch wrappers","license":"MIT","author":{"name":"David Hyldgaard"},"skills":["./skills/engineering","./skills/productivity","./skills/misc","./skills/in-progress"]}
