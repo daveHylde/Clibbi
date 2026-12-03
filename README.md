@@ -17,7 +17,7 @@ A Claude Code distro, packaged as a plugin marketplace.
 | `statusline` | Statusline script (needs one settings line, below). |
 | `agents` | Subagents: explore, researcher, browser, diagnoser, verifier, reviewers. |
 | `context-nudge` | Hooks that nudge a handoff at 100k / 175k / 250k tokens, plus the `auto-handoff` skill. |
-| `skills` | General-purpose skills (tdd, diagnosing-bugs, codebase-design, …). |
+| `matt-skills` | Matt Pocock's skills (grill-me, to-spec, to-tickets, implement, tdd, …), a verbatim pinned snapshot, plus `/work-ticket` and `/work-spec`. |
 | `style` | Working rules (worktrees, own-process waits, ask-user, sitrep output, subagent use, one slice, smallest change), loaded at session start. |
 
 Plugins land as they are built; see `.claude-plugin/marketplace.json` for what ships today.
@@ -50,6 +50,26 @@ Injected as `SessionStart` context while the plugin is enabled; the rules live i
 whitespace ignored) already appears in your own instructions: `~/.claude/CLAUDE.md` and `rules/*.md`, any
 `CLAUDE.md`, `CLAUDE.local.md`, `.claude/CLAUDE.md`, `.claude/rules/*.md` or `AGENTS.md` from the working directory up,
 and the files they `@import`. Disable the plugin to turn it off.
+
+### matt-skills
+
+Ships [Matt Pocock's skills](https://github.com/mattpocock/skills) unmodified, at the commit
+[Pibbi](https://github.com/daveHylde/Pibbi) pins; attribution, the commit and refresh steps are in
+`plugins/matt-skills/THIRD-PARTY.md`. The everyday loop:
+
+```text
+/grill-me → /to-spec → /to-tickets → /work-ticket <n> → /code-review → /retro
+```
+
+`/work-ticket` and `/work-spec` run the vendored `implement` and `implement-spec` skills on their own
+branch and worktree (`<n>-<slug>`, or `spec/<n>-<slug>` with ticket branches off it), resume an
+existing branch from `docs/wip/<branch>/RESUME.md` (`/` in the branch becomes `-`), and refuse work that has no published ticket or
+spec. `/implement` and `/implement-spec` stay the plain upstream skills.
+
+Plugins cannot set `skillOverrides`, and Claude Code ignores it for plugin skills ("Plugin skills
+are not affected by `skillOverrides`"). Upstream's own frontmatter already makes the flow skills
+(to-spec, to-tickets, implement, grill-me, handoff, …) user-invocable only; `wizard` and `prototype`
+stay model-invocable, as upstream and Pibbi have them.
 
 ## Versions
 

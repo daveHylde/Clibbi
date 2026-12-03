@@ -6,9 +6,11 @@
   this branch; draft spec PR to main carries the checklist and Closes lines.
 - Done: #4 (hook test runner `tests/run.sh` + `tests/lib.sh`, CI `.github/workflows/ci.yml`,
   `ci/check-private.sh`, per-plugin CHANGELOG.md + semver rule in README). #5 (`style` plugin:
-  `rules.json` + `hooks/style.sh` marker skip; PR #2 closed as replaced).
-- Frontier: #6 (matt-skills), #8 (/clear pickup), #9 (sitrep
-  ask-user card), #10 (context7-mcp, ship-fix). #7 waits on #6 and Pibbi#39 (now unblocked; Pibbi drops its tier/profile lines or #7 ignores them); #11 last.
+  `rules.json` + `hooks/style.sh` marker skip; PR #2 closed as replaced). #6 (`matt-skills`: verbatim
+  snapshot at Pibbi's pin, `ci/check-matt-skills.sh` diffs it against upstream; `/work-ticket` and
+  `/work-spec` commands carry Pibbi's /implement delta under new names so they don't shadow the skills).
+- Frontier: #7 (Pibbi#39 unblocked), #8 (/clear pickup), #9 (sitrep
+  ask-user card), #10 (context7-mcp, ship-fix). #7: Pibbi drops its tier/profile lines or #7 ignores them; its parity check also compares the Matt pin (`plugins/matt-skills/THIRD-PARTY.md`) and the work-ticket/work-spec delta against Pibbi's `prompts/implement*.md` (compare the delta bullets only; descriptions, the skill-path line and `disable-model-invocation` differ on purpose). #11 last.
 - Next step: pick one frontier ticket; add hook tests via `tests/<plugin>.test.sh` using `run_hook`.
 - Notes:
   - Scope additions in ticket comments: #6 ships a Claude wrapper with Pibbi's /implement and
@@ -16,6 +18,9 @@
     deleted `kickoff` skill.
   - `PRIVATE_PATTERNS` repo secret (newline-separated regexes of private names) feeds the private grep;
     without it only emails and home paths are checked.
+  - Claude Code ignores `skillOverrides` for plugin skills; #6's README documents that instead of a snippet
+    (issue criterion reworded).
+  - Plugin commands expand `${CLAUDE_PLUGIN_ROOT}`; plugin.json `skills` takes a list of dirs (nested suites).
   - Every plugin change bumps its version and adds a CHANGELOG entry.
 
 Update this file at every stopping point; delete it in the commit that finishes the work.
