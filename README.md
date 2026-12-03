@@ -32,6 +32,17 @@ the first session with the plugin enabled). Needs `jq` and a Nerd Font.
 { "statusLine": { "type": "command", "command": "bash ~/.claude/plugins/data/statusline-clibbi/statusline.sh", "hideVimModeIndicator": true } }
 ```
 
+### context-nudge setup
+
+Compaction is the fallback, so give it the 250k line the nudges assume, in `~/.claude/settings.json`:
+
+```json
+{ "autoCompactWindow": 250000 }
+```
+
+`/context-nudge:marathon` switches the flow off (and on) for one session. When the nudge fires,
+the `auto-handoff` skill writes a handoff document and tells you what to send after `/clear`.
+
 ### style
 
 Injected as `SessionStart` context while the plugin is enabled. Disable the plugin to turn it

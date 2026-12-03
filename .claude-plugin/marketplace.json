@@ -14,6 +14,16 @@
       "name": "statusline",
       "source": "./plugins/statusline",
       "description": "Two-line statusline: model, effort, context gauge, rate-limit bars, git branch"
+    },
+    {
+      "name": "agents",
+      "source": "./plugins/agents",
+      "description": "Subagents: Explore, researcher, browser, diagnoser, verifier, correctness and spec reviewers"
+    },
+    {
+      "name": "context-nudge",
+      "source": "./plugins/context-nudge",
+      "description": "Hand off to a fresh session at 100k/175k, handoff-style compaction, /marathon opt-out"
     }
   ]
 }

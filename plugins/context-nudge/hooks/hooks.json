@@ -1,0 +1,17 @@
+{
+  "hooks": {
+    "UserPromptSubmit": [
+      { "hooks": [ { "type": "command", "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/context-nudge.sh\"", "timeout": 10 } ] }
+    ],
+    "PostToolUse": [
+      { "hooks": [ { "type": "command", "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/context-nudge.sh\"", "timeout": 10 } ] }
+    ],
+    "PreCompact": [
+      { "hooks": [ { "type": "command", "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/handoff-compact.sh\"", "timeout": 5 } ] },
+      { "matcher": "auto", "hooks": [ { "type": "command", "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/marathon.sh\"", "timeout": 10 } ] }
+    ],
+    "UserPromptExpansion": [
+      { "matcher": "^(context-nudge:)?marathon$", "hooks": [ { "type": "command", "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/marathon.sh\"", "timeout": 10 } ] }
+    ]
+  }
+}
