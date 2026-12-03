@@ -1,0 +1,41 @@
+# Clibbi
+
+A Claude Code distro, packaged as a plugin marketplace.
+
+## Install
+
+```
+/plugin marketplace add daveHylde/Clibbi
+/plugin install <plugin>@clibbi
+```
+
+## Plugins
+
+| Plugin | What it does |
+|---|---|
+| `sitrep` | Mod: sitrep-style prompt bar. |
+| `statusline` | Statusline script (needs one settings line, below). |
+| `agents` | Subagents: explore, researcher, browser, diagnoser, verifier, reviewers. |
+| `context-nudge` | Hooks that nudge a handoff at 100k / 175k / 250k tokens, plus the `auto-handoff` skill. |
+| `skills` | General-purpose skills (tdd, diagnosing-bugs, codebase-design, …). |
+| `style` | Working rules (ask-user, subagent use, one slice per session, smallest change, terse output), loaded at session start. |
+
+Plugins land as they are built; see `.claude-plugin/marketplace.json` for what ships today.
+
+### statusline setup
+
+Plugins cannot set `statusLine`. The `statusline` plugin copies its script to its data
+directory on session start; point your `~/.claude/settings.json` at it once:
+
+```json
+{ "statusLine": { "type": "command", "command": "~/.claude/plugins/data/statusline-clibbi/statusline.sh" } }
+```
+
+### style
+
+Injected as `SessionStart` context while the plugin is enabled. Disable the plugin to turn it
+off; your own `CLAUDE.md` / `AGENTS.md` still applies on top.
+
+## Licence
+
+MIT, see `LICENSE`.

@@ -1,0 +1,6 @@
+{
+  "name": "clibbi",
+  "description": "Clibbi: a Claude Code distro of mods, statusline, agents, hooks and skills",
+  "owner": { "name": "David Hyldgaard" },
+  "plugins": []
+}
