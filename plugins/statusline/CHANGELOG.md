@@ -2,7 +2,7 @@
 
 ## 0.1.1 - 2026-12-03
 
-- The PII-guard shield icon is gone; it read a private plugin's state.
+- Removed a status icon that read a private plugin's state.
 
 ## 0.1.0 - 2026-12-03
 
