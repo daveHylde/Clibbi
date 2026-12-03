@@ -18,7 +18,7 @@ A Claude Code distro, packaged as a plugin marketplace.
 | `agents` | Subagents: explore, researcher, browser, diagnoser, verifier, reviewers. |
 | `context-nudge` | Hooks that nudge a handoff at 100k / 175k / 250k tokens, plus the `auto-handoff` skill. |
 | `skills` | `/skills:to-spec` and `/skills:to-tickets`: review drafts in your editor before publishing. General-purpose skills (tdd, diagnosing-bugs, codebase-design, …) to come. |
-| `style` | Working rules (ask-user, subagent use, one slice per session, smallest change, terse output), loaded at session start. |
+| `style` | Working rules (worktrees, own-process waits, ask-user, sitrep output, subagent use, one slice, smallest change), loaded at session start. |
 
 Plugins land as they are built; see `.claude-plugin/marketplace.json` for what ships today.
 
@@ -45,8 +45,11 @@ the `auto-handoff` skill writes a handoff document and tells you what to send af
 
 ### style
 
-Injected as `SessionStart` context while the plugin is enabled. Disable the plugin to turn it
-off; your own `CLAUDE.md` / `AGENTS.md` still applies on top.
+Injected as `SessionStart` context while the plugin is enabled; the rules live in
+`plugins/style/rules.json`. A rule is left out when one of its markers (case, backticks and
+whitespace ignored) already appears in your own instructions: `~/.claude/CLAUDE.md` and `rules/*.md`, any
+`CLAUDE.md`, `CLAUDE.local.md`, `.claude/CLAUDE.md`, `.claude/rules/*.md` or `AGENTS.md` from the working directory up,
+and the files they `@import`. Disable the plugin to turn it off.
 
 ## Versions
 

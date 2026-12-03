@@ -1,0 +1,90 @@
+# style: SessionStart injects the working rules, minus any rule whose markers the user's own
+# CLAUDE.md / AGENTS.md (and the files they @import) already contain.
+
+TITLES=(
+  "Change repos only in a worktree on its own branch"
+  "Wait only on processes you started"
+  "Route all user input through the ask-user tool"
+  "Report in sitrep style"
+  "Dispatch subagents with no model override"
+  "Main thread writes; subagents read and review"
+  "One slice per session"
+  "Smallest complete change"
+)
+
+# rules: start a session in $T/proj/sub with HOME=$T/home; sets CTX.
+rules() {
+  export HOME="$T/home"; unset CLAUDE_CONFIG_DIR
+  mkdir -p "$HOME/.claude" "$T/proj/sub"
+  run_hook style SessionStart <<<"$(jq -nc --arg cwd "$T/proj/sub" \
+    '{hook_event_name: "SessionStart", source: "startup", session_id: "s1", cwd: $cwd}')"
+  [ "$CODE" -eq 0 ] || fail "exit $CODE: $ERR"
+  CTX=$(context)
+}
+
+test_injects_every_rule_under_10000_chars() {
+  rules
+  for t in "${TITLES[@]}"; do expect_contains "$CTX" "## $t"; done
+  expect_eq "$(jq -r .hookSpecificOutput.hookEventName <<<"$OUT")" SessionStart
+  [ "${#CTX}" -lt 10000 ] || fail "context is ${#CTX} chars"
+}
+
+test_includes_the_pre_edit_orientation_rule() {
+  rules
+  expect_contains "$CTX" "Orientation before an edit"
+  expect_contains "$CTX" "one Explore call with a combined brief"
+}
+
+test_skips_a_rule_the_user_claude_md_has() {
+  mkdir -p "$T/home/.claude"
+  printf '# Mine\n\nWait  only on\nprocesses YOU started.\n' >"$T/home/.claude/CLAUDE.md"
+  rules
+  [[ "$CTX" != *"Wait only on processes you started"* ]] || fail "process rule still injected"
+  expect_contains "$CTX" "## Smallest complete change"
+}
+
+test_skips_a_rule_found_through_an_import() {
+  mkdir -p "$T/home/.claude" "$T/home/.agents"
+  echo '@~/.agents/AGENTS.md' >"$T/home/.claude/CLAUDE.md"
+  echo '# Smallest complete change' >"$T/home/.agents/AGENTS.md"
+  rules
+  [[ "$CTX" != *"Smallest complete change"* ]] || fail "smallest-change rule still injected"
+  expect_contains "$CTX" "## One slice per session"
+}
+
+test_skips_a_rule_from_a_project_agents_md_above_cwd() {
+  mkdir -p "$T/proj"
+  echo 'Use `one slice per session`.' >"$T/proj/AGENTS.md"
+  rules
+  [[ "$CTX" != *"## One slice per session"* ]] || fail "one-slice rule still injected"
+  expect_contains "$CTX" "## Report in sitrep style"
+}
+
+test_prints_nothing_when_every_rule_is_skipped() {
+  mkdir -p "$T/home/.claude"
+  jq -r '.[].markers[0]' "$REPO/plugins/style/rules.json" >"$T/home/.claude/CLAUDE.md"
+  rules
+  expect_empty "$OUT"
+}
+
+test_skips_a_rule_from_a_user_rules_file() {
+  mkdir -p "$T/home/.claude/rules"
+  echo 'Smallest complete change.' >"$T/home/.claude/rules/change.md"
+  rules
+  [[ "$CTX" != *"## Smallest complete change"* ]] || fail "smallest-change rule still injected"
+}
+
+test_reads_a_claude_md_over_the_argv_limit() {
+  mkdir -p "$T/home/.claude"
+  { head -c 300000 /dev/zero | tr '\0' 'x'; echo; echo 'One slice per session'; } >"$T/home/.claude/CLAUDE.md"
+  rules
+  [[ "$CTX" != *"## One slice per session"* ]] || fail "one-slice rule still injected"
+  expect_contains "$CTX" "## Smallest complete change"
+}
+
+test_relative_cwd_terminates() {
+  export HOME="$T/home"; mkdir -p "$HOME"
+  run_hook style SessionStart <<<'{"hook_event_name": "SessionStart", "cwd": "rel/dir"}'
+  [ "$CODE" -eq 0 ] || fail "exit $CODE: $ERR"
+  expect_contains "$(context)" "## One slice per session"
+}

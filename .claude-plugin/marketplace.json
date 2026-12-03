@@ -29,6 +29,11 @@
       "name": "skills",
       "source": "./plugins/skills",
       "description": "/to-spec and /to-tickets with editor review before publishing"
+    },
+    {
+      "name": "style",
+      "source": "./plugins/style",
+      "description": "Working rules at session start: worktrees, ask-user, sitrep, subagents, one slice, smallest change"
     }
   ]
 }

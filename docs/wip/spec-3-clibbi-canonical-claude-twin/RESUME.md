@@ -5,9 +5,10 @@
 - Flow: spec-branch skill. One ticket per session, landed as one commit with a `Ticket: #<n>` trailer on
   this branch; draft spec PR to main carries the checklist and Closes lines.
 - Done: #4 (hook test runner `tests/run.sh` + `tests/lib.sh`, CI `.github/workflows/ci.yml`,
-  `ci/check-private.sh`, per-plugin CHANGELOG.md + semver rule in README).
-- Frontier: #5 (style; rework PR #2, then close it), #6 (matt-skills), #8 (/clear pickup), #9 (sitrep
-  ask-user card), #10 (context7-mcp, ship-fix). #7 waits on #6 and Pibbi#39; #11 last.
+  `ci/check-private.sh`, per-plugin CHANGELOG.md + semver rule in README). #5 (`style` plugin:
+  `rules.json` + `hooks/style.sh` marker skip; PR #2 closed as replaced).
+- Frontier: #6 (matt-skills), #8 (/clear pickup), #9 (sitrep
+  ask-user card), #10 (context7-mcp, ship-fix). #7 waits on #6 and Pibbi#39 (now unblocked; Pibbi drops its tier/profile lines or #7 ignores them); #11 last.
 - Next step: pick one frontier ticket; add hook tests via `tests/<plugin>.test.sh` using `run_hook`.
 - Notes:
   - Scope additions in ticket comments: #6 ships a Claude wrapper with Pibbi's /implement and
