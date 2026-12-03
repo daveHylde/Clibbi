@@ -24,6 +24,11 @@
       "name": "context-nudge",
       "source": "./plugins/context-nudge",
       "description": "Hand off to a fresh session at 100k/175k, handoff-style compaction, /marathon opt-out"
+    },
+    {
+      "name": "style",
+      "source": "./plugins/style",
+      "description": "Working rules at session start: worktrees, ask-user, sitrep, subagents, one slice, smallest change"
     }
   ]
 }
