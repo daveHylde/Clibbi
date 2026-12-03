@@ -1,1 +1,1 @@
-{"name":"sitrep","version":"0.1.0","description":"Sitrep look for Claude Code: colored status marks, sitrep prompt rule, quiet transcript chrome, image thumbnails","license":"MIT","types":"./types/index.d.ts","author":{"name":"David Hyldgaard"}}
+{"name":"sitrep","version":"0.1.1","description":"Sitrep look for Claude Code: colored status marks, sitrep prompt rule, quiet transcript chrome, image thumbnails","license":"MIT","types":"./types/index.d.ts","author":{"name":"David Hyldgaard"}}
