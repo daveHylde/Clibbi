@@ -424,8 +424,8 @@ async function makeThumbs($: Api, key: string, sources: ImageSource[]): Promise<
 
 /**
  * Whether the terminal draws pictures (kitty placeholders): Ghostty, kitty or WezTerm with no multiplexer
- * between, or anywhere CLAUDE_CODE_FORCE_TERMINAL_IMAGES is set (herdr with `kitty_graphics` on passes them
- * through). Elsewhere (tmux, Alacritty) an Image draws only its alt, so the half-block Raster is used.
+ * between, or anywhere CLAUDE_CODE_FORCE_TERMINAL_IMAGES is set (a multiplexer that passes
+ * kitty graphics through). Elsewhere (tmux, Alacritty) an Image draws only its alt, so the half-block Raster is used.
  */
 let drawsPictures: Promise<boolean> | undefined
 function picturesDrawn($: Api): Promise<boolean> {
@@ -694,7 +694,7 @@ export const register: Register = on => {
     )
   })
 
-  // No hint line under the prompt: no mode pill, shortcuts, agent count or pii-guard label (status line has it).
+  // No hint line under the prompt: no mode pill, shortcuts, agent count or plugin labels (status line has it).
   on('ui.render', { component: 'PromptHint' }, ($, e, next) => {
     if (e.surface !== 'terminal') return next(e)
     const { Box } = $.ui.resolve(e)
