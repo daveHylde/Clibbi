@@ -48,6 +48,23 @@ the `auto-handoff` skill writes a handoff document and tells you what to send af
 Injected as `SessionStart` context while the plugin is enabled. Disable the plugin to turn it
 off; your own `CLAUDE.md` / `AGENTS.md` still applies on top.
 
+## Versions
+
+Each plugin has its own semver version in `.claude-plugin/plugin.json` and its own
+`CHANGELOG.md`. Every change to a plugin bumps its version and adds the changelog entry in the
+same commit.
+
+## Development
+
+- `tests/run.sh` runs the hook tests: each `tests/*.test.sh` feeds fixture JSON to a plugin's
+  hooks, as declared in its `hooks.json`, with temporary `CLAUDE_PLUGIN_ROOT` and
+  `CLAUDE_PLUGIN_DATA`, and checks what they print (kit in `tests/lib.sh`).
+- `claude plugin test plugins/sitrep` runs the mod tests.
+- `ci/check-private.sh` fails on email addresses, home-directory paths, and names listed in the
+  `PRIVATE_PATTERNS` CI secret.
+
+CI runs all three plus `claude plugin validate` on every pull request.
+
 ## Licence
 
 MIT, see `LICENSE`.

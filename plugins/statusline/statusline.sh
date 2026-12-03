@@ -89,16 +89,6 @@ if [ "$ctx_k" -ge 175 ]; then cc_col=$ALERT; elif [ "$ctx_k" -ge 100 ]; then cc_
 cap=250k; [ -e "${TMPDIR:-/tmp}/claude-marathon-$session_id" ] && cap="$(( size / 1000 ))k marathon"
 s=$'\U000F029A '"${ctx_k}k/${cap}"; add "${B}${cc_col}${s}${R}" ${#s}
 
-# PII guard as one shield icon whenever the plugin is installed: green when this session is masked,
-# red otherwise (the plugin's sessions.json; no entry yet counts as unmasked).
-if jq -e '.plugins["pii-guard@itf"]' "${CLAUDE_CONFIG_DIR:-$HOME/.claude}"/plugins/installed_plugins.json >/dev/null 2>&1; then
-  if [ "$(jq -r --arg s "$session_id" '.sessions[$s].masked' "${CLAUDE_CONFIG_DIR:-$HOME/.claude}"/plugins/data/pii-guard-itf/sessions.json 2>/dev/null)" = true ]; then
-    s=$'  \U000F0565'; add "${GREEN}${s}${R}" ${#s}
-  else
-    s=$'  \U000F099D'; add "${ALERT}${s}${R}" ${#s}
-  fi
-fi
-
 # Right: directory, git branch.
 right=""; right_len=0
 if [ -n "$cwd" ]; then

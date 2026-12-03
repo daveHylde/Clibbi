@@ -1,9 +1,20 @@
 # spec/3-clibbi-canonical-claude-twin
 
 - Issue: https://github.com/daveHylde/Clibbi/issues/3 (spec) — the source of truth for scope.
-- Worktree: /home/david/repos/Clibbi.spec-3-clibbi-canonical-claude-twin; work only there.
-- State: not started; kicked off from a planning session on 2026-12-03.
-- Next step: run `/implement-spec https://github.com/daveHylde/Clibbi/issues/3`.
-- Open decisions: none. Notes: ticket "Adopt Clibbi's combined rule set" is daveHylde/Pibbi#39 (other repo). Open PR #2 (branch style-plugin) holds the old prose style rules; ticket #5 replaces it, so close PR #2 or rework it into #5. Another session (repos-22) built tickets 1–3 of the old plan; check with it before you touch shared files.
+- Worktree: ~/repos/Clibbi.spec-3-clibbi-canonical-claude-twin; work only there.
+- Flow: spec-branch skill. One ticket per session, landed as one commit with a `Ticket: #<n>` trailer on
+  this branch; draft spec PR to main carries the checklist and Closes lines.
+- Done: #4 (hook test runner `tests/run.sh` + `tests/lib.sh`, CI `.github/workflows/ci.yml`,
+  `ci/check-private.sh`, per-plugin CHANGELOG.md + semver rule in README).
+- Frontier: #5 (style; rework PR #2, then close it), #6 (matt-skills), #8 (/clear pickup), #9 (sitrep
+  ask-user card), #10 (context7-mcp, ship-fix). #7 waits on #6 and Pibbi#39; #11 last.
+- Next step: pick one frontier ticket; add hook tests via `tests/<plugin>.test.sh` using `run_hook`.
+- Notes:
+  - Scope additions in ticket comments: #6 ships a Claude wrapper with Pibbi's /implement and
+    /implement-spec delta (daveHylde/Pibbi#40); #7 also compares that delta. Never reference the
+    deleted `kickoff` skill.
+  - `PRIVATE_PATTERNS` repo secret (newline-separated regexes of private names) feeds the private grep;
+    without it only emails and home paths are checked.
+  - Every plugin change bumps its version and adds a CHANGELOG entry.
 
 Update this file at every stopping point; delete it in the commit that finishes the work.
