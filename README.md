@@ -17,7 +17,7 @@ A Claude Code distro, packaged as a plugin marketplace.
 | `statusline` | Statusline script (needs one settings line, below). |
 | `agents` | Subagents: explore, researcher, browser, diagnoser, verifier, reviewers. |
 | `context-nudge` | Hooks that nudge a handoff at 100k / 175k / 250k tokens, plus the `auto-handoff` skill. |
-| `skills` | General-purpose skills (tdd, diagnosing-bugs, codebase-design, …). |
+| `skills` | `/skills:to-spec` and `/skills:to-tickets`: review drafts in your editor before publishing. General-purpose skills (tdd, diagnosing-bugs, codebase-design, …) to come. |
 | `style` | Working rules (ask-user, subagent use, one slice per session, smallest change, terse output), loaded at session start. |
 
 Plugins land as they are built; see `.claude-plugin/marketplace.json` for what ships today.
