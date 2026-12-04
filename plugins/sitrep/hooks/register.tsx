@@ -262,8 +262,8 @@ function iconRow(ui: Pick<UI, 'Box' | 'Text'>, W: number | undefined, icon: stri
   )
 }
 
-/** One Pi tool row: gutter, icon, head … summary, file touched. */
-function toolRow(ui: UI, call: Call, L: Layout, key?: string) {
+/** One Pi tool row: gutter, spinner while working, icon, head … summary, file touched. */
+function toolRow(ui: UI, call: Call, L: Layout, key?: string, spin?: string) {
   const { Box, Text } = ui
   const t = call.tool_use_id ? timing.get(call.tool_use_id) : undefined
   const input = (call.input && typeof call.input === 'object' ? call.input : {}) as Record<string, unknown>
@@ -278,6 +278,11 @@ function toolRow(ui: UI, call: Call, L: Layout, key?: string) {
         <Box width={L.gutter} flexShrink={0}>
           {L.gutter ? <Text dimColor>{gutterText(t?.startedAt, t?.ms)}</Text> : null}
         </Box>
+        {spin && L.start - L.gutter >= SPIN_COL ? (
+          <Box marginLeft={L.start - L.gutter - SPIN_COL} width={SPIN_COL} flexShrink={0}>
+            <Text color={st.color}>{spin}</Text>
+          </Box>
+        ) : null}
       </Box>
       <Box width={ICON_COL + L.center} flexShrink={0} flexDirection="row">
         <Box width={ICON_COL} flexShrink={0}>
@@ -562,31 +567,33 @@ async function withReadThumbs($: Api, ui: UI, L: Layout, row: ReturnType<typeof 
   )
 }
 
-// --- Background tasks: shells, monitors and agents left running, listed above the prompt in the right column.
-// No API lists them, so each is noted from the tool call that started it and dropped on its end notification
-// (or a TaskStop); an agent the engine reports ended is dropped too, in case its notification never came.
+// --- Working spinners: a tool row whose call is still running, or whose background task (a shell, monitor or
+// agent left running) has not ended, spins in a column left of its icon. No API lists background tasks, so each
+// is noted from the tool call that started it and dropped on its end notification (or a TaskStop); an agent the
+// engine reports ended is dropped too, in case its notification never came.
 
 const bgTasks = atom({ plugin: 'sitrep', key: 'backgroundTasks' } as const, [])
-/** Wall clock at the last tick: read while drawing, so elapsed times move each second. */
-const bgNow = atom({ plugin: 'sitrep', key: 'backgroundNow' } as const, 0)
+/** Spinner frame, advanced by the ticker; read only by rows that spin, so only they redraw. */
+const spinFrame = atom({ plugin: 'sitrep', key: 'spinFrame' } as const, 0)
 
-const BG_ICONS: Record<BgTask['kind'], string> = {
-  shell: ICONS.bash,
-  monitor: '\u{f06d0}', // eye_outline
-  agent: '\u{f167a}', // robot_outline
-}
+const SPINNER = ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏']
+const SPIN_MS = 120
+/** Cells the spinner column takes, left of the icon column (in the gap after the gutter). */
+export const SPIN_COL = 2
+
+/** Tool calls in flight now (foreground or not yet answered). */
+const inFlight = new Set<string>()
 
 /** The background task a finished tool call left running, if any. */
-export function backgroundTask(call: Record<string, unknown>, result: unknown, startedAt: number): BgTask | undefined {
+export function backgroundTask(call: Record<string, unknown>, result: unknown): BgTask | undefined {
   const out = (result && typeof result === 'object' ? result : {}) as Record<string, unknown>
-  const str = (v: unknown) => (typeof v === 'string' ? oneLine(v) : '')
-  const label = str(call.description) || str(call.command)
-  if (call.tool === 'Bash' && str(out.backgroundTaskId))
-    return { id: str(out.backgroundTaskId), kind: 'shell', label, startedAt }
-  if (call.tool === 'Monitor' && str(out.taskId)) return { id: str(out.taskId), kind: 'monitor', label, startedAt }
-  if (call.tool === 'Agent' && out.status === 'async_launched' && str(out.agentId))
-    return { id: str(out.agentId), kind: 'agent', label: str(out.description) || label, startedAt }
-  return undefined
+  const toolUseId = typeof call.tool_use_id === 'string' ? call.tool_use_id : ''
+  const id =
+    call.tool === 'Bash' ? out.backgroundTaskId
+    : call.tool === 'Monitor' ? out.taskId
+    : call.tool === 'Agent' && out.status === 'async_launched' ? out.agentId
+    : undefined
+  return typeof id === 'string' && id && toolUseId ? { id, toolUseId, isAgent: call.tool === 'Agent' } : undefined
 }
 
 /** Ids of the tasks a `<task-notification>` delivery says have ended (any status but `running`). */
@@ -605,57 +612,41 @@ async function dropTasks($: Api, ids: readonly string[]): Promise<void> {
 }
 
 let ticker: { cancel: () => void } | undefined
+let ticks = 0
 
-/** Ticks each second while any task is listed; stops itself once the list empties. */
+/** Ticks while anything spins; stops itself once nothing does. */
 function startTicker($: Api): void {
   if (ticker) return
-  ticker = $.clock.every(1000, () => void tick($).catch(() => undefined))
+  ticker = $.clock.every(SPIN_MS, () => void tick($).catch(() => undefined))
 }
 
 async function tick($: Api): Promise<void> {
-  const list = await read($, bgTasks)
-  if (!list.length) {
+  let list = await read($, bgTasks)
+  // A value stored before tasks named their row can never stop spinning: drop it.
+  if (list.some(t => !t.toolUseId)) list = await update($, bgTasks, all => all.filter(t => t.toolUseId))
+  if (!list.length && !inFlight.size) {
     ticker?.cancel()
     ticker = undefined
-    // A task noted while this tick read the list found the ticker still set: start it again.
-    if ((await read($, bgTasks)).length) startTicker($)
+    // Work noted while this tick read found the ticker still set: start it again.
+    if ((await read($, bgTasks)).length || inFlight.size) startTicker($)
     return
   }
-  if (list.some(t => t.kind === 'agent')) {
+  // About every 5 s: drop agents the engine says ended.
+  if (++ticks % 40 === 0 && list.some(t => t.isAgent)) {
     const ended = new Set(['completed', 'failed', 'killed'])
     const agents = await $.agent.list()
     await dropTasks($, agents.filter(a => ended.has(a.taskStatus)).map(a => a.id))
   }
-  const now = await $.clock.now()
-  await update($, bgNow, () => now)
+  await update($, spinFrame, f => (f + 1) % SPINNER.length)
 }
 
-/** One row per task: icon, label, elapsed; in the right column, or the content column where there is none. */
-function taskRows(ui: Pick<UI, 'Box' | 'Text'>, L: Layout, bodyColumns: number, list: readonly BgTask[], now: number) {
-  const { Box, Text } = ui
-  // The band can be narrower than the page (a docked pane): too little room right falls back to the content column.
-  const right = L.right ? L.start + ICON_COL + L.center + 2 : 0
-  const left = right && bodyColumns - right >= 20 ? right : L.start
-  const width = Math.max(1, Math.min(left === right ? L.right : ICON_COL + L.center, bodyColumns - left))
-  return (
-    <Box key="bg" flexDirection="column" marginLeft={left} width={width}>
-      {list.map(t => (
-        <Box key={t.id} flexDirection="row">
-          <Box width={ICON_COL} flexShrink={0}>
-            <Text color="magenta">{BG_ICONS[t.kind]}</Text>
-          </Box>
-          <Box flexGrow={1} flexShrink={1}>
-            <Text dimColor wrap="truncate-end">
-              {t.label || t.kind}
-            </Text>
-          </Box>
-          <Box flexShrink={0} marginLeft={1}>
-            <Text dimColor>{formatDuration(Math.max(0, now - t.startedAt))}</Text>
-          </Box>
-        </Box>
-      ))}
-    </Box>
-  )
+/** The spinner glyph for a call that is still working, else undefined. */
+async function spinnerFor($: Api, call: Pick<Call, 'tool_use_id' | 'isRunning'>): Promise<string | undefined> {
+  const id = call.tool_use_id
+  const list = await read($, bgTasks)
+  if (!call.isRunning && !(id && list.some(t => t.toolUseId === id))) return undefined
+  startTicker($)
+  return SPINNER[(await read($, spinFrame)) % SPINNER.length]
 }
 
 /** A mod's hot-reload notice: `sitrep: reloaded (…)`, `sitrep: plugin.json changed — reloaded (…)`. */
@@ -703,10 +694,11 @@ export const register: Register = on => {
   on('tool.call', async ($, e, next) => {
     const startedAt = await $.clock.now()
     timing.set(e.tool_use_id, { startedAt })
+    inFlight.add(e.tool_use_id)
     try {
       const r = await next(e)
-      // A subagent's own background work ends in its loop, not ours: no row that would never clear.
-      const task = e.agentId ? undefined : backgroundTask(e as Record<string, unknown>, r.result, startedAt)
+      // A subagent's own background work ends in its loop, not ours: no spinner that would never stop.
+      const task = e.agentId ? undefined : backgroundTask(e as Record<string, unknown>, r.result)
       if (task) {
         await update($, bgTasks, all => [...all.filter(t => t.id !== task.id), task])
         startTicker($)
@@ -718,6 +710,7 @@ export const register: Register = on => {
       }
       return r
     } finally {
+      inFlight.delete(e.tool_use_id)
       timing.set(e.tool_use_id, { startedAt, ms: (await $.clock.now()) - startedAt })
     }
   })
@@ -726,7 +719,7 @@ export const register: Register = on => {
     if (e.surface !== 'terminal' || !e.viewport || e.props.isExpanded) return next(e)
     const ui = $.ui.resolve(e)
     const L = layout(e.viewport.columns)
-    return withReadThumbs($, ui, L, toolRow(ui, e.props, L), [e.props])
+    return withReadThumbs($, ui, L, toolRow(ui, e.props, L, undefined, await spinnerFor($, e.props)), [e.props])
   })
 
   // The row carries the result's summary; ctrl+o shows the result itself.
@@ -740,7 +733,8 @@ export const register: Register = on => {
     if (e.surface !== 'terminal' || !e.viewport || e.props.isExpanded) return next(e)
     const ui = $.ui.resolve(e)
     const L = layout(e.viewport.columns)
-    const rows = <ui.Box flexDirection="column">{e.props.calls.map((c, i) => toolRow(ui, c, L, c.tool_use_id ?? String(i)))}</ui.Box>
+    const spins = await Promise.all(e.props.calls.map(c => spinnerFor($, c)))
+    const rows = <ui.Box flexDirection="column">{e.props.calls.map((c, i) => toolRow(ui, c, L, c.tool_use_id ?? String(i), spins[i]))}</ui.Box>
     return withReadThumbs($, ui, L, rows, e.props.calls)
   })
 
@@ -785,30 +779,25 @@ export const register: Register = on => {
     return r
   })
 
-  // A background task's end notification drops its row.
+  // A background task's end notification stops its spinner.
   on('prompt.submit', async ($, e, next) => {
     if (e.origin.kind === 'task-notification') await dropTasks($, endedTaskIds(e.text)).catch(() => undefined)
     return next(e)
   })
 
-  // Above the prompt box: the draft's images, so what is about to be sent can be checked, then the
-  // background tasks still running, always in view.
+  // The images of the draft, above the prompt box, so what is about to be sent can be checked.
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
     if (e.surface !== 'terminal' || !e.viewport) return next(e)
-    const L = layout(e.viewport.columns)
-    const tasks = await read($, bgTasks)
     const labels = await read($, draft)
-    const known = labels.length ? await read($, thumbs) : {}
+    if (!labels.length) return next(e)
+    const known = await read($, thumbs)
     const shown = labels.flatMap(l => known[`draft:${l}`] ?? [])
-    if (!shown.length && !tasks.length) return next(e)
-    if (tasks.length) startTicker($)
-    const now = Math.max(await read($, bgNow), await $.clock.now())
+    if (!shown.length) return next(e)
     const ui = $.ui.resolve(e)
     return (
       <ui.Box flexDirection="column">
         {await next(e)}
-        {shown.length ? thumbStrip(ui, L, shown, await picturesDrawn($)) : null}
-        {tasks.length ? taskRows(ui, L, e.props.bodyColumns, tasks, now) : null}
+        {thumbStrip(ui, layout(e.viewport.columns), shown, await picturesDrawn($))}
       </ui.Box>
     )
   })
