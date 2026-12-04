@@ -12,6 +12,17 @@ export type Thumb = {
   label: string
 }
 
+/** A background task still running: a Bash run in the background, a Monitor, or a background agent. */
+export type BgTask = {
+  /** Its task id (the agent id for an agent), as its `<task-notification>` names it. */
+  id: string
+  kind: 'shell' | 'monitor' | 'agent'
+  /** The call's description, else its command. */
+  label: string
+  /** Epoch ms the call started. */
+  startedAt: number
+}
+
 declare module 'claude-code' {
   interface PluginState {
     sitrep: {
@@ -19,6 +30,10 @@ declare module 'claude-code' {
       thumbnails: Record<string, Thumb[] | null>
       /** The `[Image #N]` chips in the prompt box's draft; their thumbnails sit under `draft:[Image #N]`. */
       draft: string[]
+      /** Background tasks still running, oldest first. */
+      backgroundTasks: BgTask[]
+      /** Epoch ms of the last background-task tick. */
+      backgroundNow: number
     }
   }
 }

@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
-import { boldHead, halfBlocks, thumbSize, duration, formatDuration, gutterText, hash, head, imageLabels, layout, pngSize, readImage, segment, summarize } from '../hooks/register'
+import { backgroundTask, endedTaskIds, boldHead, halfBlocks, thumbSize, duration, formatDuration, gutterText, hash, head, imageLabels, layout, pngSize, readImage, segment, summarize } from '../hooks/register'
 
 const REPLY = 'Intro line.\n\n✔ PR #2201 merged: CI green.\n\nℹ Two decisions:\n- one\n- two\n\n```\n✘ not a mark\n```\n\n➜ I remove the worktree.'
 
@@ -143,3 +143,34 @@ test('imageLabels lists each draft chip once, in order', () => {
   expect(imageLabels('no images')).toEqual([])
 })
 
+
+test('notes a task each background call left running', () => {
+  expect(backgroundTask({ tool: 'Bash', command: 'bun run test:ci', description: 'Rerun  gate' }, { backgroundTaskId: 'b1' }, 5))
+    .toEqual({ id: 'b1', kind: 'shell', label: 'Rerun gate', startedAt: 5 })
+  expect(backgroundTask({ tool: 'Bash', command: 'ls' }, { stdout: '' }, 5)).toBeUndefined()
+  expect(backgroundTask({ tool: 'Monitor', description: 'Watch CI' }, { taskId: 'm1' }, 5)?.kind).toBe('monitor')
+  expect(backgroundTask({ tool: 'Agent', description: 'x' }, { status: 'async_launched', agentId: 'a1', description: 'Find UI' }, 5))
+    .toEqual({ id: 'a1', kind: 'agent', label: 'Find UI', startedAt: 5 })
+  expect(backgroundTask({ tool: 'Agent' }, { status: 'completed', agentId: 'a1' }, 5)).toBeUndefined()
+})
+
+test('reads ended task ids off notifications', () => {
+  const note = (id: string, status: string) => `<task-notification>\n<task-id>${id}</task-id>\n<status>${status}</status>\n</task-notification>`
+  expect(endedTaskIds(`${note('b1', 'completed')}\n${note('b2', 'running')}\n${note('b3', 'killed')}`)).toEqual(['b1', 'b3'])
+  expect(endedTaskIds('<task-notification><task-id>m1</task-id><event>line</event></task-notification>')).toEqual([])
+})
+
+test('lists a background shell above the prompt in the right column until stopped', async ($, on) => {
+  on('clock.now', () => ({ value: 1000 }))
+  on('clock.every', () => ({ value: undefined }))
+  on('tool.call', (_, e) => ({ result: e.tool === 'Bash' ? { backgroundTaskId: 'b1', stdout: '', stderr: '', interrupted: false } : {} }))
+  await $.tool.call({ tool: 'Bash', command: 'bun run test:ci', description: 'Rerun local CI gate', run_in_background: true })
+  const ui = await $.ui.mount({ plugin: 'sitrep', surface: 'terminal', component: 'AbovePrompt',
+    props: { hasSurvey: false, isCollapsed: false, isWorking: false, maxRows: 10, bodyColumns: 195, scroll: { offset: 0, bodyRows: 10 }, view: {} },
+    viewport: { columns: 200, rows: 40 } })
+  expect((await ui.find({ type: 'Text', text: 'Rerun local CI gate' }))).toBeDefined()
+  expect((await ui.find({ type: 'Box', key: 'bg' }))?.props).toMatchObject({ marginLeft: 61 + 78 + 2, width: 36 })
+  await $.tool.call({ tool: 'TaskStop', task_id: 'b1' })
+  expect(await ui.find({ type: 'Text', text: 'Rerun local CI gate' })).toBeUndefined()
+  await ui.unmount()
+})
