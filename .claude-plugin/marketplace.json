@@ -8,7 +8,7 @@
     {
       "name": "sitrep",
       "source": "./plugins/sitrep",
-      "description": "Mod: colored status marks, sitrep prompt rule, quiet transcript chrome, image thumbnails, background tasks above the prompt"
+      "description": "Mod: colored status marks, sitrep prompt rule, quiet transcript chrome, image thumbnails, working spinners on tool rows"
     },
     {
       "name": "statusline",

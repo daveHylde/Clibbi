@@ -16,11 +16,9 @@ export type Thumb = {
 export type BgTask = {
   /** Its task id (the agent id for an agent), as its `<task-notification>` names it. */
   id: string
-  kind: 'shell' | 'monitor' | 'agent'
-  /** The call's description, else its command. */
-  label: string
-  /** Epoch ms the call started. */
-  startedAt: number
+  /** The tool call that started it: the row that spins. */
+  toolUseId: string
+  isAgent: boolean
 }
 
 declare module 'claude-code' {
@@ -32,8 +30,8 @@ declare module 'claude-code' {
       draft: string[]
       /** Background tasks still running, oldest first. */
       backgroundTasks: BgTask[]
-      /** Epoch ms of the last background-task tick. */
-      backgroundNow: number
+      /** The working spinner's frame. */
+      spinFrame: number
     }
   }
 }
