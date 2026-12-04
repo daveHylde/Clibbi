@@ -617,6 +617,8 @@ async function tick($: Api): Promise<void> {
   if (!list.length) {
     ticker?.cancel()
     ticker = undefined
+    // A task noted while this tick read the list found the ticker still set: start it again.
+    if ((await read($, bgTasks)).length) startTicker($)
     return
   }
   if (list.some(t => t.kind === 'agent')) {
@@ -631,8 +633,10 @@ async function tick($: Api): Promise<void> {
 /** One row per task: icon, label, elapsed; in the right column, or the content column where there is none. */
 function taskRows(ui: Pick<UI, 'Box' | 'Text'>, L: Layout, bodyColumns: number, list: readonly BgTask[], now: number) {
   const { Box, Text } = ui
-  const left = L.right ? L.start + ICON_COL + L.center + 2 : L.start
-  const width = Math.max(1, Math.min(L.right || ICON_COL + L.center, bodyColumns - left))
+  // The band can be narrower than the page (a docked pane): too little room right falls back to the content column.
+  const right = L.right ? L.start + ICON_COL + L.center + 2 : 0
+  const left = right && bodyColumns - right >= 20 ? right : L.start
+  const width = Math.max(1, Math.min(left === right ? L.right : ICON_COL + L.center, bodyColumns - left))
   return (
     <Box key="bg" flexDirection="column" marginLeft={left} width={width}>
       {list.map(t => (
@@ -701,7 +705,8 @@ export const register: Register = on => {
     timing.set(e.tool_use_id, { startedAt })
     try {
       const r = await next(e)
-      const task = backgroundTask(e as Record<string, unknown>, r.result, startedAt)
+      // A subagent's own background work ends in its loop, not ours: no row that would never clear.
+      const task = e.agentId ? undefined : backgroundTask(e as Record<string, unknown>, r.result, startedAt)
       if (task) {
         await update($, bgTasks, all => [...all.filter(t => t.id !== task.id), task])
         startTicker($)
