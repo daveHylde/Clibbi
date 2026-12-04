@@ -1,7 +1,7 @@
 import { atom, read, update } from 'claude-code'
 import type { Elements, Hook, Register } from 'claude-code'
 
-import type { Thumb } from '../types'
+import type { BgTask, Thumb } from '../types'
 
 // Pi's look (repos/Pi/extensions/status-icons.ts, core-rules.ts, tool-rows-lib.ts),
 // ported to Claude Code: colored status marks, the sitrep rule, quiet transcript chrome.
@@ -562,6 +562,98 @@ async function withReadThumbs($: Api, ui: UI, L: Layout, row: ReturnType<typeof 
   )
 }
 
+// --- Background tasks: shells, monitors and agents left running, listed above the prompt in the right column.
+// No API lists them, so each is noted from the tool call that started it and dropped on its end notification
+// (or a TaskStop); an agent the engine reports ended is dropped too, in case its notification never came.
+
+const bgTasks = atom({ plugin: 'sitrep', key: 'backgroundTasks' } as const, [])
+/** Wall clock at the last tick: read while drawing, so elapsed times move each second. */
+const bgNow = atom({ plugin: 'sitrep', key: 'backgroundNow' } as const, 0)
+
+const BG_ICONS: Record<BgTask['kind'], string> = {
+  shell: ICONS.bash,
+  monitor: '\u{f06d0}', // eye_outline
+  agent: '\u{f167a}', // robot_outline
+}
+
+/** The background task a finished tool call left running, if any. */
+export function backgroundTask(call: Record<string, unknown>, result: unknown, startedAt: number): BgTask | undefined {
+  const out = (result && typeof result === 'object' ? result : {}) as Record<string, unknown>
+  const str = (v: unknown) => (typeof v === 'string' ? oneLine(v) : '')
+  const label = str(call.description) || str(call.command)
+  if (call.tool === 'Bash' && str(out.backgroundTaskId))
+    return { id: str(out.backgroundTaskId), kind: 'shell', label, startedAt }
+  if (call.tool === 'Monitor' && str(out.taskId)) return { id: str(out.taskId), kind: 'monitor', label, startedAt }
+  if (call.tool === 'Agent' && out.status === 'async_launched' && str(out.agentId))
+    return { id: str(out.agentId), kind: 'agent', label: str(out.description) || label, startedAt }
+  return undefined
+}
+
+/** Ids of the tasks a `<task-notification>` delivery says have ended (any status but `running`). */
+export function endedTaskIds(text: string): string[] {
+  return [...text.matchAll(/<task-notification>([\s\S]*?)<\/task-notification>/g)].flatMap(([, body]) => {
+    const id = /<task-id>\s*([^<\s]+)\s*<\/task-id>/.exec(body ?? '')?.[1]
+    const status = /<status>\s*([^<\s]+)\s*<\/status>/.exec(body ?? '')?.[1]
+    return id && status && status !== 'running' ? [id] : []
+  })
+}
+
+async function dropTasks($: Api, ids: readonly string[]): Promise<void> {
+  if (!ids.length) return
+  const list = await read($, bgTasks)
+  if (list.some(t => ids.includes(t.id))) await update($, bgTasks, all => all.filter(t => !ids.includes(t.id)))
+}
+
+let ticker: { cancel: () => void } | undefined
+
+/** Ticks each second while any task is listed; stops itself once the list empties. */
+function startTicker($: Api): void {
+  if (ticker) return
+  ticker = $.clock.every(1000, () => void tick($).catch(() => undefined))
+}
+
+async function tick($: Api): Promise<void> {
+  const list = await read($, bgTasks)
+  if (!list.length) {
+    ticker?.cancel()
+    ticker = undefined
+    return
+  }
+  if (list.some(t => t.kind === 'agent')) {
+    const ended = new Set(['completed', 'failed', 'killed'])
+    const agents = await $.agent.list()
+    await dropTasks($, agents.filter(a => ended.has(a.taskStatus)).map(a => a.id))
+  }
+  const now = await $.clock.now()
+  await update($, bgNow, () => now)
+}
+
+/** One row per task: icon, label, elapsed; in the right column, or the content column where there is none. */
+function taskRows(ui: Pick<UI, 'Box' | 'Text'>, L: Layout, bodyColumns: number, list: readonly BgTask[], now: number) {
+  const { Box, Text } = ui
+  const left = L.right ? L.start + ICON_COL + L.center + 2 : L.start
+  const width = Math.max(1, Math.min(L.right || ICON_COL + L.center, bodyColumns - left))
+  return (
+    <Box key="bg" flexDirection="column" marginLeft={left} width={width}>
+      {list.map(t => (
+        <Box key={t.id} flexDirection="row">
+          <Box width={ICON_COL} flexShrink={0}>
+            <Text color="magenta">{BG_ICONS[t.kind]}</Text>
+          </Box>
+          <Box flexGrow={1} flexShrink={1}>
+            <Text dimColor wrap="truncate-end">
+              {t.label || t.kind}
+            </Text>
+          </Box>
+          <Box flexShrink={0} marginLeft={1}>
+            <Text dimColor>{formatDuration(Math.max(0, now - t.startedAt))}</Text>
+          </Box>
+        </Box>
+      ))}
+    </Box>
+  )
+}
+
 /** A mod's hot-reload notice: `sitrep: reloaded (…)`, `sitrep: plugin.json changed — reloaded (…)`. */
 export function isReloadNotice(text: string): boolean {
   return /^\W*[\w.@/-]+: (?:.* — )?reloaded\b/.test(text.trim())
@@ -608,7 +700,18 @@ export const register: Register = on => {
     const startedAt = await $.clock.now()
     timing.set(e.tool_use_id, { startedAt })
     try {
-      return await next(e)
+      const r = await next(e)
+      const task = backgroundTask(e as Record<string, unknown>, r.result, startedAt)
+      if (task) {
+        await update($, bgTasks, all => [...all.filter(t => t.id !== task.id), task])
+        startTicker($)
+      }
+      if (e.tool === 'TaskStop' && !r.isError) {
+        const stopped = e as { task_id?: unknown; shell_id?: unknown }
+        const id = typeof stopped.task_id === 'string' ? stopped.task_id : stopped.shell_id
+        if (typeof id === 'string') await dropTasks($, [id])
+      }
+      return r
     } finally {
       timing.set(e.tool_use_id, { startedAt, ms: (await $.clock.now()) - startedAt })
     }
@@ -677,19 +780,30 @@ export const register: Register = on => {
     return r
   })
 
-  // The images of the draft, above the prompt box, so what is about to be sent can be checked.
+  // A background task's end notification drops its row.
+  on('prompt.submit', async ($, e, next) => {
+    if (e.origin.kind === 'task-notification') await dropTasks($, endedTaskIds(e.text)).catch(() => undefined)
+    return next(e)
+  })
+
+  // Above the prompt box: the draft's images, so what is about to be sent can be checked, then the
+  // background tasks still running, always in view.
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
     if (e.surface !== 'terminal' || !e.viewport) return next(e)
+    const L = layout(e.viewport.columns)
+    const tasks = await read($, bgTasks)
     const labels = await read($, draft)
-    if (!labels.length) return next(e)
-    const known = await read($, thumbs)
+    const known = labels.length ? await read($, thumbs) : {}
     const shown = labels.flatMap(l => known[`draft:${l}`] ?? [])
-    if (!shown.length) return next(e)
+    if (!shown.length && !tasks.length) return next(e)
+    if (tasks.length) startTicker($)
+    const now = Math.max(await read($, bgNow), await $.clock.now())
     const ui = $.ui.resolve(e)
     return (
       <ui.Box flexDirection="column">
         {await next(e)}
-        {thumbStrip(ui, layout(e.viewport.columns), shown, await picturesDrawn($))}
+        {shown.length ? thumbStrip(ui, L, shown, await picturesDrawn($)) : null}
+        {tasks.length ? taskRows(ui, L, e.props.bodyColumns, tasks, now) : null}
       </ui.Box>
     )
   })
