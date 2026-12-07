@@ -109,10 +109,11 @@ where general-purpose subagents made more than 3 writes. Plain `/stats` is Claud
 Ships [Matt Pocock's skills](https://github.com/mattpocock/skills) unmodified, at the commit
 [Pibbi](https://github.com/daveHylde/Pibbi) pins; attribution, the commit and refresh steps are in
 `plugins/matt-skills/THIRD-PARTY.md`. `to-spec` and `to-tickets` are left out: the `skills`
-plugin's `/skills:to-spec` and `/skills:to-tickets` carry their steps, so each exists once. The everyday loop:
+plugin's `/skills:to-spec` and `/skills:to-tickets` carry their steps, so each exists once
+(install `skills` alongside `matt-skills`). The everyday loop:
 
 ```text
-/grill-me → /to-spec → /to-tickets → /work-ticket <n> → /code-review → /retro
+/grill-me → /skills:to-spec → /skills:to-tickets → /work-ticket <n> → /code-review → /retro
 ```
 
 `/work-ticket` and `/work-spec` run the vendored `implement` and `implement-spec` skills on their own

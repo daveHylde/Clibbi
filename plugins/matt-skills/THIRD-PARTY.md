@@ -11,6 +11,9 @@ The whole maintained suite ships verbatim: `engineering/`, `productivity/`, `mis
 those workflows are dead upstream and would only mislead the model. So are `engineering/to-spec` and
 `engineering/to-tickets`: the `skills` plugin's `/skills:to-spec` and `/skills:to-tickets` carry their
 steps verbatim plus Clibbi's editor review, and a second copy here would show up as a clashing command.
+Vendored files that still name them (`/to-spec`, `/to-tickets`, links from `engineering/README.md` and
+`in-progress/chief-of-staff`) stay verbatim: read them as the `skills` plugin's commands, which
+matt-skills now relies on. `/work-ticket` and `/work-spec` keep the bare names to match Pibbi.
 
 Skills are copied unmodified, with no edits inside a vendored skill. Clibbi's own delta (the
 `/work-ticket` and `/work-spec` commands) lives in `commands/`, outside `skills/`.
