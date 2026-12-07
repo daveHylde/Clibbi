@@ -46,3 +46,40 @@ test_silent_in_marathon() {
   expect_contains "$(jq -r .reason <<<"$OUT")" "Marathon on"
   nudge 180000; expect_empty "$OUT"
 }
+
+# handoff-pickup: /clear injects the newest recent handoff doc written for this project, once.
+
+# handoff NAME PROJECT [AGE-MINUTES]: a handoff doc the auto-handoff skill wrote.
+handoff() {
+  local dir="$T/data/context-nudge/handoffs"
+  mkdir -p "$dir" && printf 'Project: %s\n\n# Goal\ndoc %s\n' "$2" "$1" >"$dir/$1.md"
+  touch -d "-${3:-1} minutes" "$dir/$1.md"
+}
+# start SOURCE [CWD]: a session starting with SOURCE in CWD (default /work/app).
+start() {
+  run_hook context-nudge SessionStart "$1" <<<"$(jq -nc --arg s "$1" --arg c "${2:-/work/app}" \
+    '{hook_event_name: "SessionStart", session_id: "s2", source: $s, cwd: $c}')"
+  [ "$CODE" -eq 0 ] || fail "exit $CODE: $ERR"
+}
+
+test_clear_injects_newest_doc_for_project() {
+  handoff old /work/app 30; handoff new /work/app 5; handoff other /work/else 1
+  start clear; expect_contains "$(context)" "doc new"
+  expect_contains "$(context)" "$T/data/context-nudge/handoffs/new.md.used"
+  expect_eq "$(jq -r .hookSpecificOutput.hookEventName <<<"$OUT")" SessionStart
+  start clear; expect_contains "$(context)" "doc old"
+  start clear; expect_empty "$OUT"
+}
+
+test_clear_skips_stale_doc() {
+  handoff stale /work/app 180; start clear; expect_empty "$OUT"
+}
+
+test_clear_skips_other_project() {
+  handoff other /work/else 1; start clear; expect_empty "$OUT"
+}
+
+test_startup_injects_nothing() {
+  handoff new /work/app 1; start startup; expect_empty "$OUT"
+  start resume; expect_empty "$OUT"
+}

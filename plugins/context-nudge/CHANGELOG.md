@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.0 - 2026-12-07
+
+- `/clear` pickup: `auto-handoff` writes its doc to the plugin data dir; a SessionStart hook (source `clear`) injects the newest doc for the same project from the last hour, once.
+
 ## 0.2.0 - 2026-12-07
 
 - Soft hand-off note moved from 100k to 150k tokens (re-armed below 150k), matching Pibbi.

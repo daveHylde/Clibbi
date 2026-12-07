@@ -9,7 +9,7 @@ Long sessions degrade as context grows. Handing off is the main flow; compaction
 
 1. **Pick the moment.** Finish the step in progress (an edit with its check, a running command). Do not hand off mid-change or with a failing check you have not recorded. The switch ends this session, with its running background agents, workflows and shells, so wait for them and carry their results into the document. If you cannot wait, list what was dropped so the next session can rerun it.
 2. **Don't ask.** Handing off is the default: go straight to step 3. Stay in this session only if the user has said to keep going here, or no user is present (then mention the size in the final output).
-3. **Write the handoff document** to `$TMPDIR` (else `/tmp`), not the workspace. Sections:
+3. **Write the handoff document** to `${CLAUDE_PLUGIN_DATA}/handoffs/<YYYYMMDD-HHMMSS>.md` (create the directory), not the workspace. Its first line is exactly `Project: <absolute primary working directory>`; the `/clear` pickup matches on it. Sections:
    1. Goal: what the user is ultimately trying to achieve, in their words where possible.
    2. Current state: what is done, in progress, and verified (checks run and their result).
    3. Decisions and constraints: choices made and why, approaches ruled out, user corrections.
@@ -18,4 +18,4 @@ Long sessions degrade as context grows. Handing off is the main flow; compaction
    6. Suggested skills for the next session.
 
    Reference specs, plans, issues, commits and diffs by path or URL instead of copying them. Keep exact errors, commands and identifiers verbatim. Redact secrets and personal data.
-4. **Switch.** End your response with one line telling the user to run `/clear` and then send: `Read the handoff document at <absolute doc path> and continue the work it describes.` Nothing after it.
+4. **Switch.** End your response with one line telling the user to run `/clear`: the new session loads the newest handoff document for this project written in the last hour. Give the absolute doc path on that line for a manual pickup (`Read the handoff document at <path> and continue the work it describes.`). Nothing after it.

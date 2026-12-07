@@ -42,7 +42,9 @@ Compaction is the fallback, so give it the 250k line the nudges assume, in `~/.c
 ```
 
 `/context-nudge:marathon` switches the flow off (and on) for one session. When the nudge fires,
-the `auto-handoff` skill writes a handoff document and tells you what to send after `/clear`.
+the `auto-handoff` skill writes a handoff document to the plugin data dir and tells you to run
+`/clear`. The fresh session gets the newest doc for the same project written in the last hour, once;
+a normal startup or resume gets nothing. No terminal multiplexer needed.
 
 ### style
 
