@@ -211,6 +211,15 @@ test_apply_downgrade_removes_auto_compact_window_written_by_setup() {
   expect_eq "$(jq -c '{model, a: (has("autoCompactWindow"))}' "$SETTINGS")" '{"model":"opus","a":false}'
 }
 
+test_apply_downgrade_removes_legacy_250k_window() {
+  stub_claude '[{"name": "clibbi"}]'
+  installed $FULL
+  echo '{"autoCompactWindow": 250000}' >"$SETTINGS"
+  setup apply visuals
+  expect_eq "$CODE" 0
+  expect_eq "$(jq -c 'has("autoCompactWindow")' "$SETTINGS")" false
+}
+
 test_plan_downgrade_shows_auto_compact_window_removal() {
   stub_claude
   echo '{"autoCompactWindow": 150000}' >"$SETTINGS"

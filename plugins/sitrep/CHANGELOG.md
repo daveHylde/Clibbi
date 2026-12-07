@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.4 - 2026-12-07
+
+- `/sitrep:setup visuals` also removes the 250000 `autoCompactWindow` older full setups wrote.
+
 ## 0.8.3 - 2026-12-07
 
 - `/sitrep:setup full` sets `autoCompactWindow` to 150000 (was 250000), matching context-nudge.
