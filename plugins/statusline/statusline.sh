@@ -4,7 +4,7 @@
 #   centred: 5-hour rate limit as a bar on line 1, the 7-day one stacked under it on line 2
 #     ━━━───  12% <clock> 2h13m   (red from 90% used; max 40 columns each)
 #   (on a terminal too narrow for that, the two bars go on lines 2 and 3 instead)
-# Context is shown against the 250k autoCompactWindow (the fallback): yellow at 150k, red at 175k = time to
+# Context is shown against the 250k autoCompactWindow (the fallback): yellow at 125k, red at 150k = time to
 # auto-handoff (context-nudge plugin); /<window>k marathon while its /marathon is on.
 input=$(cat)
 
@@ -85,7 +85,7 @@ if [ -n "$effort" ]; then s=$'\U000F09D1 '"$effort "; add "${DIM}${s}${R}" ${#s}
 ctx=$(( in + cc + cr ))
 if [ "$ctx" -eq 0 ] && [ -n "$pct" ]; then ctx=$(awk -v p="$pct" -v s="$size" 'BEGIN{printf "%.0f", p*s/100}'); fi
 ctx_k=$(( (ctx + 500) / 1000 ))
-if [ "$ctx_k" -ge 175 ]; then cc_col=$ALERT; elif [ "$ctx_k" -ge 150 ]; then cc_col=$YELLOW; else cc_col=$GREEN; fi
+if [ "$ctx_k" -ge 150 ]; then cc_col=$ALERT; elif [ "$ctx_k" -ge 125 ]; then cc_col=$YELLOW; else cc_col=$GREEN; fi
 cap=250k; [ -e "${TMPDIR:-/tmp}/claude-marathon-$session_id" ] && cap="$(( size / 1000 ))k marathon"
 s=$'\U000F029A '"${ctx_k}k/${cap}"; add "${B}${cc_col}${s}${R}" ${#s}
 

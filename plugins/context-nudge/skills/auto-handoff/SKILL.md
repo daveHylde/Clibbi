@@ -1,9 +1,10 @@
 ---
 name: auto-handoff
-description: Move the work to a clean session when a context-budget notice says so (soft from 150k, firm from 175k). Use on such a notice, when the user says "auto-handoff", "context is getting big" or "start fresh", or at a natural break in a long session.
+description: Move the work to a clean session when a context-budget notice says so (from 150k), or start implementing once /to-tickets has published tickets. Use on such a notice, after /to-tickets, when the user says "auto-handoff", "context is getting big" or "start fresh", or at a natural break in a long session.
+allowed-tools: Bash(bash ${CLAUDE_PLUGIN_ROOT}/hooks/handoff-switch.sh *)
 ---
 
-Long sessions degrade as context grows. Handing off is the main flow; compaction at 250k is only the fallback. Past 150k, hand off at the next natural break; past 175k, hand off as soon as the step in progress is done. The nudge repeats every 25k until you do.
+Long sessions degrade as context grows. Handing off is the main flow; compaction at 250k is only the fallback. Past 150k, hand off as soon as the step in progress is done. The nudge repeats every 25k until you do.
 
 **Marathon.** The user can switch this whole flow off for a session with `/marathon`: no nudges, and no compaction until the window is (nearly) full. Only the user can switch it; without it, these steps apply.
 
@@ -18,4 +19,13 @@ Long sessions degrade as context grows. Handing off is the main flow; compaction
    6. Suggested skills for the next session.
 
    Reference specs, plans, issues, commits and diffs by path or URL instead of copying them. Keep exact errors, commands and identifiers verbatim. Redact secrets and personal data.
-4. **Switch.** End your response with one line telling the user to run `/clear`: the new session loads the newest handoff document for this project written in the last hour. Give the absolute doc path on that line for a manual pickup (`Read the handoff document at <path> and continue the work it describes.`). Nothing after it.
+4. **Switch.** Run `bash ${CLAUDE_PLUGIN_ROOT}/hooks/handoff-switch.sh here "Continue from the handoff document."` and end your response; write nothing after the tool result. Once the turn ends, the script runs `/clear` in this herdr pane (the new session loads the newest handoff document for this project written in the last hour) and submits the kickoff, with no input from the user.
+   If it reports that it is not inside herdr, end your response with one line telling the user to run `/clear`, with the absolute doc path on that line for a manual pickup (`Read the handoff document at <path> and continue the work it describes.`). Nothing after it.
+
+## Speccing → implementation
+
+When `/to-tickets` has published its tickets, speccing is done; implementation starts in a clean session. The kickoff is `/implement-spec <n>` with the spec's issue number when it has several tickets, else `/implement <n>` with the ticket's.
+
+1. **Ask** with one `AskUserQuestion` card, two options: **This session** (Recommended: hand off here) and **New tab** (implement in a new herdr tab; this session stays open). Outside herdr (`HERDR_PANE_ID` unset) skip the card and use **This session**.
+2. **This session:** write the handoff document as in step 3 above, with the kickoff as its next step, then run `bash ${CLAUDE_PLUGIN_ROOT}/hooks/handoff-switch.sh here "<kickoff>"` and end your response. Outside herdr, end with one line: run `/clear`, then `<kickoff>`.
+3. **New tab:** run `bash ${CLAUDE_PLUGIN_ROOT}/hooks/handoff-switch.sh tab <n>-<slug> "<kickoff>"` (slug: two or three words of the ticket title) and report the tab in one line. No handoff document: the ticket holds the work.
