@@ -10,9 +10,11 @@
   snapshot at Pibbi's pin, `ci/check-matt-skills.sh` diffs it against upstream; `/work-ticket` and
   `/work-spec` commands carry Pibbi's /implement delta under new names so they don't shadow the skills).
 - Frontier: #7 (Pibbi#39 unblocked), #8 (/clear pickup), #9 (sitrep
-  ask-user card), #10 (context7-mcp, ship-fix). #7: Pibbi drops its tier/profile lines or #7 ignores them; its parity check also compares the Matt pin (`plugins/matt-skills/THIRD-PARTY.md`) and the work-ticket/work-spec delta against Pibbi's `prompts/implement*.md` (compare the delta bullets only; descriptions, the skill-path line and `disable-model-invocation` differ on purpose). #11 last.
+  ask-user card), #10 (context7-mcp, ship-fix), #23 (remaining Pibbi features: drift sync, verify-gate, usage-stats, light-reviewer, spec-branch/autoship/catch, setup doctor, wider parity; large, may span sessions; blocked only by #4, done). #7: Pibbi drops its tier/profile lines or #7 ignores them; its parity check also compares the Matt pin (`plugins/matt-skills/THIRD-PARTY.md`) and the work-ticket/work-spec delta against Pibbi's `prompts/implement*.md` (compare the delta bullets only; descriptions, the skill-path line and `disable-model-invocation` differ on purpose). #11 last.
 - Next step: pick one frontier ticket; add hook tests via `tests/<plugin>.test.sh` using `run_hook`.
 - Notes:
+  - Spec #3 amended 2026-12-07 (see its last section). User wants all open tickets implemented. Its README skillOverrides line is moot: plugin skills ignore skillOverrides (see below).
+  - Rebased onto main 2026-12-07; sitrep CHANGELOG lacks main's 0.2.0/0.3.0 entries.
   - Scope additions in ticket comments: #6 ships a Claude wrapper with Pibbi's /implement and
     /implement-spec delta (daveHylde/Pibbi#40); #7 also compares that delta. Never reference the
     deleted `kickoff` skill.
