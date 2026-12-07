@@ -6,7 +6,7 @@ import type { BgTask, Thumb } from '../types'
 // Pi's look (repos/Pi/extensions/status-icons.ts, core-rules.ts, tool-rows-lib.ts),
 // ported to Claude Code: colored status marks, the sitrep rule, quiet transcript chrome.
 
-type Mark = { icon: string; color: 'success' | 'warning' | 'error' | 'suggestion' }
+type Mark = { icon: string; color: 'success' | 'warning' | 'error' | 'suggestion' | 'merged' }
 
 // Status mark -> Nerd Font Material Design glyph, same codepoints as Pi.
 const MARKS: Record<string, Mark> = {
@@ -14,7 +14,7 @@ const MARKS: Record<string, Mark> = {
   'ℹ': { icon: '\u{f02fd}', color: 'warning' }, // ℹ information_outline
   '✘': { icon: '\u{f015a}', color: 'error' }, // ✘ close_circle_outline
   '➜': { icon: '\u{f0057}', color: 'suggestion' }, // ➜ arrow_right_circle_outline
-  '⚑': { icon: '\u{f0211}', color: 'success' }, // ⚑ flag_checkered: all done, nothing left for the agent
+  '⚑': { icon: '\u{f0211}', color: 'merged' }, // ⚑ flag_checkered: all done, nothing left for the agent
 }
 
 // A mark that opens a line, optionally after indentation and a list bullet.

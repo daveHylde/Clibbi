@@ -37,7 +37,7 @@ for (const surface of ['terminal', 'desktop'] as const) {
       props: { text: '✔ Merged.\n\n⚑ All done, delete session', isFirstOfReply: true },
     })
     const done = await ui.find({ type: 'Text', text: /\u{f0211}/u })
-    expect(done?.props).toMatchObject({ color: 'success' })
+    expect(done?.props).toMatchObject({ color: 'merged' })
     await ui.unmount()
   })
 }

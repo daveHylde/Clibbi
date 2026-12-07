@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.1 - 2026-12-07
+
+- `⚑` icon uses the theme's purple (`merged`).
+
 ## 0.9.0 - 2026-12-07
 
 - New `⚑` mark (checkered flag, green) for the closing `⚑ All done, delete session` line.
