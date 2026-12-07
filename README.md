@@ -38,7 +38,7 @@ Install plugins one by one and add the settings yourself (see the per-plugin sec
 | `agents` | Subagents: explore, researcher, browser, diagnoser, verifier, reviewers (correctness, spec, light). |
 | `context-nudge` | Hooks that nudge a handoff at 150k / 175k / 250k tokens, plus the `auto-handoff` skill. |
 | `skills` | `/skills:to-spec` and `/skills:to-tickets`: review drafts in your editor before publishing. `/skills:ship-fix`: get a PR mergeable (conflicts, CI, review threads). Skills from Pibbi: `context7-mcp` (current library docs), `spec-branch` (one squash-merged PR per spec), `/skills:autoship` (PR to merge in one run), `/skills:catch` (catch ideas, then grill and publish specs). |
-| `matt-skills` | Matt Pocock's skills (grill-me, to-spec, to-tickets, implement, tdd, …), a verbatim pinned snapshot, plus `/work-ticket` and `/work-spec`. |
+| `matt-skills` | Matt Pocock's skills (grill-me, implement, tdd, …), a verbatim pinned snapshot minus to-spec and to-tickets (in `skills`), plus `/work-ticket` and `/work-spec`. |
 | `style` | Working rules (worktrees, own-process waits, ask-user, sitrep output, subagent use, one slice, ready-for-human steps, smallest change), loaded at session start. |
 | `verify-gate` | A `TASK DONE` line ends a coding task: the repo's check command runs, then a light or full subagent review of the diff. |
 | `usage-stats` | Local usage stats (tools, skills, commands, errors, handoffs, subagent writes, gate verdicts); `/usage-stats:stats [days]` reports them. |
@@ -108,7 +108,8 @@ where general-purpose subagents made more than 3 writes. Plain `/stats` is Claud
 
 Ships [Matt Pocock's skills](https://github.com/mattpocock/skills) unmodified, at the commit
 [Pibbi](https://github.com/daveHylde/Pibbi) pins; attribution, the commit and refresh steps are in
-`plugins/matt-skills/THIRD-PARTY.md`. The everyday loop:
+`plugins/matt-skills/THIRD-PARTY.md`. `to-spec` and `to-tickets` are left out: the `skills`
+plugin's `/skills:to-spec` and `/skills:to-tickets` carry their steps, so each exists once. The everyday loop:
 
 ```text
 /grill-me → /to-spec → /to-tickets → /work-ticket <n> → /code-review → /retro
@@ -121,7 +122,7 @@ spec. `/implement` and `/implement-spec` stay the plain upstream skills.
 
 Plugins cannot set `skillOverrides`, and Claude Code ignores it for plugin skills ("Plugin skills
 are not affected by `skillOverrides`"). Upstream's own frontmatter already makes the flow skills
-(to-spec, to-tickets, implement, grill-me, handoff, …) user-invocable only; `wizard` and `prototype`
+(implement, grill-me, handoff, …) user-invocable only; `wizard` and `prototype`
 stay model-invocable, as upstream and Pibbi have them.
 
 ## Versions

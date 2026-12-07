@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.0 - 2026-12-07
+
+- `/skills:to-spec` and `/skills:to-tickets` are self-contained: they carry the upstream `to-spec` / `to-tickets` steps (mattpocock/skills at the matt-skills pin, unmodified, MIT notice in THIRD-PARTY.md) instead of loading the matt-skills copies, which are gone. `catch` runs these commands.
+
 ## 0.3.0 - 2026-12-07
 
 - Added Pibbi's `spec-branch`, `autoship` and `catch` skills, adapted to Claude Code: `AskUserQuestion`, background `Explore` agents, `.claude/skills/autoship/SKILL.md` local override, and the verify-gate step ends a turn with `TASK DONE` instead of calling a tool. `autoship` and `catch` are user-only (`/skills:autoship`, `/skills:catch`).
