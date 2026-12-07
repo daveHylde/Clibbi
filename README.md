@@ -41,6 +41,7 @@ Install plugins one by one and add the settings yourself (see the per-plugin sec
 | `matt-skills` | Matt Pocock's skills (grill-me, to-spec, to-tickets, implement, tdd, …), a verbatim pinned snapshot, plus `/work-ticket` and `/work-spec`. |
 | `style` | Working rules (worktrees, own-process waits, ask-user, sitrep output, subagent use, one slice, smallest change), loaded at session start. |
 | `verify-gate` | A `TASK DONE` line ends a coding task: the repo's check command runs, then a light or full subagent review of the diff. |
+| `usage-stats` | Local usage stats (tools, skills, commands, errors, handoffs, subagent writes, gate verdicts); `/usage-stats:stats [days]` reports them. |
 
 Plugins land as they are built; see `.claude-plugin/marketplace.json` for what ships today.
 
@@ -93,6 +94,15 @@ optional:
 - A Stop hook cannot spawn subagents, so the gate blocks Stop, the model runs the reviewers, and the next Stop
   judges their last `FINDINGS:` / `VERDICT:` lines. A missing report or one past the round cap (5 / 10 min)
   leaves the work not verified.
+
+### usage-stats
+
+Hooks append one line per event to `~/.claude/clibbi-stats.jsonl` (`$CLAUDE_CONFIG_DIR` honoured): kind, name,
+session id and time, never content, never network. Kinds: `tool`, `tool_error`, `skill` (Skill tool or a
+`SKILL.md` read), `command` (a `/name` prompt), `compaction`, `handoff` (an `auto-handoff` doc written),
+`subagent_writes` (Edit/Write calls a finished subagent made), and `verdict` / `task_done` from verify-gate.
+`/usage-stats:stats [days]` (default 60) shows each kind's top names, gate outcomes per session, and sessions
+where general-purpose subagents made more than 3 writes. Plain `/stats` is Claude Code's own command.
 
 ### matt-skills
 

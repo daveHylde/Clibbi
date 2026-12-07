@@ -56,6 +56,14 @@ end_task() {
   exit 0
 }
 block() { jq -nc --arg r "$1" '{decision: "block", reason: $r}'; exit 0; }
+# Usage events for the usage-stats plugin, only once its stats file exists; best effort.
+stats=${CLAUDE_CONFIG_DIR:-$HOME/.claude}/clibbi-stats.jsonl
+usage() {
+  [ -f "$stats" ] && jq -nc --arg s "$session" --arg k "$1" --arg n "$2" \
+    '{ts: (now | todate), session: $s, kind: $k, name: $n}' >>"$stats" 2>/dev/null
+  return 0
+}
+conclude() { usage verdict "$1"; usage task_done "$1"; } # passed | problems found | not verified
 tell() { jq -nc --arg m "$1" '{systemMessage: $m}'; }
 
 if [ "$mode" = start ]; then
@@ -81,7 +89,9 @@ if [ -z "$pending" ] && [ -z "$(get .vfail)" ] && [ "$(get .tries)" = "" ]; then
 fi
 
 # Shown to the user only; the model cannot talk its way past it.
-not_verified_close() { tell "verify-gate: task closed NOT VERIFIED in $root — $1 Check it yourself."; end_task; }
+not_verified_close() { # REASON [VERDICT]
+  conclude "${2:-not verified}"; tell "verify-gate: task closed NOT VERIFIED in $root — $1 Check it yourself."; end_task
+}
 
 [ -n "$(get .ended)" ] && put 'del(.ended)' # a new round in the same turn reopens the task
 base=$(get .base)
@@ -95,11 +105,12 @@ if ! jq -e 'type == "object" and ((.command // "x") | type == "string" and lengt
   bad="$root/$config_path is invalid; it needs a JSON object whose optional \"command\" is a non-empty string."
   [ -n "$(get .badconfig)" ] && { now=$(snapshot); not_verified_close "$bad"; }
   put '.badconfig = true'
+  conclude "problems found"
   block "verify-gate: $bad Fix it (the gate reads it from the task's starting snapshot, so the fix counts from the next prompt) or tell the user."
 fi
 put 'del(.badconfig)'
 review=$(jq -r '.mode // "light"' <<<"$config")
-case $review in light | full) ;; off) end_task ;; *) review=light ;; esac
+case $review in light | full) ;; off) usage task_done "gate off"; end_task ;; *) review=light ;; esac
 command=$(jq -r '.command // empty' <<<"$config")
 quick_test=$(jq -r '.quickTest // empty | select(test("\\S"))' <<<"$config")
 
@@ -150,24 +161,28 @@ if [ -n "$pending" ]; then
     if ((round >= ROUNDS[$review])); then
       cap=${ROUNDS[$review]}; s=s; [ "$cap" = 1 ] && s=
       extra=; [ -n "$vfail" ] && extra=" NOT VERIFIED — the Verifier still fails."
+      conclude "problems found"
       tell "verify-gate round $round: problems found — stopping after $cap round$s; over to you.$extra"$'\n'"$summary"
       end_task
     fi
+    conclude "problems found"
     block "verify-gate round $round: problems found"$'\n'"$summary"$'\n\n'"Fix the real problems the reports above name, then end with TASK DONE again; the gate will re-check. Reviewer points you judge wrong may be ignored: say why, and end with TASK DONE without changing anything. A Verifier failure cannot be dismissed that way — fix it, or stop and tell the user why it cannot be fixed."
   fi
   if [ -n "$missing" ]; then
     put '.round = 0 | del(.checked)'
+    conclude "not verified"
     tell "verify-gate round $round: not verified — $missing, so this work is not verified; end a later task with TASK DONE to retry."$'\n'"$summary"
     exit 0
   fi
+  conclude passed
   tell "verify-gate round $round: passed"$'\n'"$summary"
   end_task
 fi
 
 # Nothing new since the last judged round: findings dismissed, unless the Verifier still fails.
 if [ ${#files[@]} -eq 0 ] || [ "$now" = "$(get .checked)" ]; then
-  [ -n "$(get .vfail)" ] && not_verified_close "the Verifier still fails and the agent closed without fixing it."
-  [ -n "$(get .tries)" ] || end_task
+  [ -n "$(get .vfail)" ] && not_verified_close "the Verifier still fails and the agent closed without fixing it." "problems found"
+  [ -n "$(get .tries)" ] || { usage task_done "no diff"; end_task; }
 fi
 
 # 1. The fixed command; a pass on this exact tree is remembered.
@@ -179,8 +194,9 @@ if [ -n "$command" ]; then
     code=$?
     if [ $code -ne 0 ]; then
       tries=$(($(get .tries) + 1))
-      ((tries >= COMMAND_TRIES)) && not_verified_close "\`$command\` still fails (exit $code)."
+      ((tries >= COMMAND_TRIES)) && not_verified_close "\`$command\` still fails (exit $code)." "problems found"
       put --argjson n "$tries" '.tries = $n'
+      conclude "problems found"
       block "verify-gate: \`$command\` failed in $root (exit $code). Fix the failure, then end with TASK DONE again, or stop and tell the user why it cannot be fixed. Last output:"$'\n'"$(tail -c 4000 <<<"$out")"
     fi
     echo "$now" >"$passed"
@@ -188,7 +204,7 @@ if [ -n "$command" ]; then
   put 'del(.tries)'
   gate_note="The repo's fixed gate \`$command\` already ran and passed; do not rerun it. "
 fi
-[ ${#files[@]} -eq 0 ] && end_task
+[ ${#files[@]} -eq 0 ] && { usage task_done "no diff"; end_task; }
 
 # 2. A review round: ask the model to run the reviewers, judge them at the next Stop.
 round=$((round + 1))

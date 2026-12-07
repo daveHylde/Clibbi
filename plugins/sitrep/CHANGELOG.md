@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.2 - 2026-12-07
+
+- `/sitrep:setup` full workflow also installs `usage-stats`.
+
 ## 0.8.1 - 2026-12-07
 
 - `/sitrep:setup` full workflow also installs `verify-gate`.

@@ -61,11 +61,22 @@
   consecutive failure → NOT VERIFIED; time cap = elapsed since the block > 5/10 min → not verified; SessionStart
   context teaches `TASK DONE` (Pibbi's task_done guidance); no `/verify` command, no verify_gate tool, no
   ff/merge base adjustment, single repo (hook cwd); usage events wait for the usage-stats slice.
+- Done 2026-12-07: #23 slice (usage-stats 0.1.0, new plugin; verify-gate 0.2.0 reports verdict/task_done; sitrep 0.8.2
+  full setup installs it; tests `tests/usage-stats.test.sh`). Decisions (no user asked): file
+  `${CLAUDE_CONFIG_DIR:-~/.claude}/clibbi-stats.jsonl` (shared, so verify-gate can append; SessionStart creates it and
+  verify-gate writes only when it exists = opt-in); command is `/usage-stats:stats` (plain `/stats` is built in);
+  report = one line per Pibbi kind (top 10 names), outcomes per session, general-purpose >3 writes; Pibbi's zero-use
+  and last-used inventory lines dropped (no hook can list installed skills/tools/commands); skill names kept as the
+  Skill tool gives them (`plugin:skill`); `/name` prompts all count as `command`; compaction name = PreCompact trigger;
+  handoff = Write of `context-nudge*/handoffs/*.md`; subagent_writes counts Edit/Write/MultiEdit/NotebookEdit in the
+  SubagentStop transcript; verify-gate verdicts: command failure, bad config, round problems and a still-failing
+  Verifier → problems found; missing report, time cap, invalid config twice → not verified; dismissed findings
+  closed unchanged → task_done "no diff" (Pibbi parity: nothing unchecked left). `days` capped at 5 digits.
 - Supervisor mandate 2026-12-07: one ticket per turn-chain, no user questions; log decisions here; end with
   `TICKET DONE #<n>`. Don't merge PR #12.
-- Decisions: #10 lands in `skills` (both are general-purpose). #23 still open: remaining slices are usage-stats
-  plugin (verify-gate done) (#7 CI is its own ticket; #17 doctor done).
-- Frontier: #7 (Pibbi#39 unblocked), #23 (remaining Pibbi features: usage-stats, wider parity; large, may span sessions; blocked only by #4, done). #7: Pibbi drops its tier/profile lines or #7 ignores them; its parity check also compares the Matt pin (`plugins/matt-skills/THIRD-PARTY.md`) and the work-ticket/work-spec delta against Pibbi's `prompts/implement*.md` (compare the delta bullets only; descriptions, the skill-path line and `disable-model-invocation` differ on purpose). #11 last.
+- Decisions: #10 lands in `skills` (both are general-purpose). #23: all build slices done; its parity-CI criterion
+  lands with #7.
+- Frontier: #7 (Pibbi#39 unblocked), #23 (slices done; closes with #7's parity CI). #7: Pibbi drops its tier/profile lines or #7 ignores them; its parity check also compares the Matt pin (`plugins/matt-skills/THIRD-PARTY.md`) and the work-ticket/work-spec delta against Pibbi's `prompts/implement*.md` (compare the delta bullets only; descriptions, the skill-path line and `disable-model-invocation` differ on purpose). #11 last.
 - Next step: pick one frontier ticket; add hook tests via `tests/<plugin>.test.sh` using `run_hook`.
 - Notes:
   - Spec #3 amended 2026-12-07 (see its last section). User wants all open tickets implemented. Its README skillOverrides line is moot: plugin skills ignore skillOverrides (see below).

@@ -44,6 +44,11 @@
       "name": "verify-gate",
       "source": "./plugins/verify-gate",
       "description": "TASK DONE runs the repo check command, then light or full subagent review of the diff"
+    },
+    {
+      "name": "usage-stats",
+      "source": "./plugins/usage-stats",
+      "description": "Local usage stats to one JSONL file; /usage-stats:stats [days] reports them by kind"
     }
   ]
 }

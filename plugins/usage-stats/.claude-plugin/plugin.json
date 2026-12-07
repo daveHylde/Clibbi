@@ -1,0 +1,1 @@
+{ "name": "usage-stats", "version": "0.1.0", "description": "Local usage stats: tools, tool errors, skills, commands, compactions, handoffs, subagent writes and gate verdicts to one JSONL file; /usage-stats:stats [days] reports them by kind", "author": { "name": "David Hyldgaard" }, "license": "MIT" }

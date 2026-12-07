@@ -2,6 +2,10 @@
 # runs first; then light (light-reviewer, 1 round) or full (verifier + correctness + spec reviewers, 2 rounds)
 # reviewers are dispatched by the model and judged from their final lines in the transcript.
 
+export CLAUDE_CONFIG_DIR=$T/claude # usage events go to $CLAUDE_CONFIG_DIR/clibbi-stats.jsonl when it exists
+[ -z "${T-}" ] || mkdir -p "$CLAUDE_CONFIG_DIR" # unset while run.sh lists the tests
+usage() { jq -c '[.kind, .name]' "$CLAUDE_CONFIG_DIR/clibbi-stats.jsonl" 2>/dev/null | paste -sd' '; }
+
 # A git repo in $T/repo with one committed code file; optional .claude/verify-gate.json body as $1.
 repo() {
   R=$T/repo; mkdir -p "$R" && cd "$R" || fail "no repo dir"
@@ -53,7 +57,7 @@ test_skips_docs_only_change() {
 }
 
 test_light_pass() {
-  repo; start; echo 'echo bye' >app.sh
+  repo; start; echo 'echo bye' >app.sh; : >"$CLAUDE_CONFIG_DIR/clibbi-stats.jsonl"
   stop; blocked
   expect_contains "$(reason)" "verify-gate round 1 (light)"
   expect_contains "$(reason)" "light-reviewer"
@@ -61,6 +65,7 @@ test_light_pass() {
   expect_contains "$(reason)" "FINDINGS: NONE"
   report agents:light-reviewer $'Looks right.\nFINDINGS: NONE'
   stop "Reviewer ran."; expect_contains "$(said)" "verify-gate round 1: passed"
+  expect_eq "$(usage)" '["verdict","passed"] ["task_done","passed"]'
   stop; expect_empty "$OUT" # task ended: nothing left to check
 }
 
@@ -73,9 +78,10 @@ test_light_problems_hand_over_at_once() {
 }
 
 test_missing_report_is_not_verified() {
-  repo; start; echo 'echo bye' >app.sh
+  repo; start; echo 'echo bye' >app.sh; : >"$CLAUDE_CONFIG_DIR/clibbi-stats.jsonl"
   stop; blocked
   stop "Skipped it."; expect_contains "$(said)" "not verified"
+  expect_eq "$(usage)" '["verdict","not verified"] ["task_done","not verified"]'
 }
 
 test_round_time_cap_is_not_verified() {
@@ -100,9 +106,10 @@ test_failing_quick_test_is_a_problem() {
 }
 
 test_command_failure_goes_back_then_not_verified() {
-  repo '{"command": "echo boom; exit 1"}'; start; echo 'echo bye' >app.sh
+  repo '{"command": "echo boom; exit 1"}'; start; echo 'echo bye' >app.sh; : >"$CLAUDE_CONFIG_DIR/clibbi-stats.jsonl"
   stop; blocked; expect_contains "$(reason)" "failed"; expect_contains "$(reason)" "boom"
   stop "Tried."; expect_contains "$(said)" "NOT VERIFIED"
+  expect_eq "$(usage)" '["verdict","problems found"] ["task_done","problems found"] ["verdict","problems found"] ["task_done","problems found"]'
 }
 
 test_command_pass_then_review() {
@@ -117,8 +124,9 @@ test_invalid_config_blocks() {
 }
 
 test_mode_off_skips() {
-  repo '{"mode": "off"}'; start; echo 'echo bye' >app.sh
+  repo '{"mode": "off"}'; start; echo 'echo bye' >app.sh; : >"$CLAUDE_CONFIG_DIR/clibbi-stats.jsonl"
   stop; expect_empty "$OUT"
+  expect_eq "$(usage)" '["task_done","gate off"]'
 }
 
 test_full_pass() {

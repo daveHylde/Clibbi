@@ -1,0 +1,42 @@
+#!/bin/bash
+# usage-stats: append one line per usage event to ${CLAUDE_CONFIG_DIR:-~/.claude}/clibbi-stats.jsonl:
+# {ts, session, kind, name[, count]}. Never content, never network. Kinds (Pibbi's usage-stats):
+#   tool (PreToolUse), skill (Skill tool, or a Read of a SKILL.md), tool_error (PostToolUseFailure),
+#   command (a /name prompt), compaction (PreCompact: auto|manual), handoff (Write of an auto-handoff doc),
+#   subagent_writes (SubagentStop: Edit/Write/NotebookEdit calls in the subagent's transcript, when > 0).
+#   verify-gate appends verdict and task_done itself, once this file exists (SessionStart creates it).
+# Best effort: prints nothing and always exits 0, so it never blocks or fails anything.
+file=${CLAUDE_CONFIG_DIR:-$HOME/.claude}/clibbi-stats.jsonl
+command -v jq >/dev/null || exit 0
+input=$(cat)
+event=$(jq -r '.hook_event_name // empty' <<<"$input" 2>/dev/null)
+if [ "$event" = SessionStart ]; then
+  mkdir -p "${file%/*}" 2>/dev/null && touch "$file" 2>/dev/null
+  exit 0
+fi
+count=
+if [ "$event" = SubagentStop ]; then
+  tr=$(jq -r '.agent_transcript_path // empty' <<<"$input")
+  count=$(jq -Rn '[inputs | fromjson? | .message.content? | arrays | .[]
+    | select(.type == "tool_use" and (.name | IN("Edit", "Write", "MultiEdit", "NotebookEdit")))] | length' "$tr" 2>/dev/null)
+  [ "${count:-0}" -gt 0 ] 2>/dev/null || exit 0
+fi
+jq -c --arg count "$count" '
+  def name_of($p): $p | strings | select(length > 0);
+  .session_id as $s | (now | todate) as $ts
+  | if .hook_event_name == "PreToolUse" then
+      {kind: "tool", name: .tool_name},
+      (if .tool_name == "Skill" then {kind: "skill", name: .tool_input.skill}
+       elif .tool_name == "Read" and (.tool_input.file_path // "" | test("(^|/)SKILL\\.md$"))
+       then {kind: "skill", name: (.tool_input.file_path | split("/") | .[-2])} else empty end)
+    elif .hook_event_name == "PostToolUseFailure" then {kind: "tool_error", name: .tool_name}
+    elif .hook_event_name == "PostToolUse" then
+      if .tool_name == "Write" and (.tool_input.file_path // "" | test("context-nudge[^/]*/handoffs/[^/]+\\.md$"))
+      then {kind: "handoff", name: "auto-handoff"} else empty end
+    elif .hook_event_name == "UserPromptSubmit" then
+      (.prompt // "" | capture("^/(?<n>[^\\s/]+)(\\s|$)")?.n) as $n | if $n then {kind: "command", name: $n} else empty end
+    elif .hook_event_name == "PreCompact" then {kind: "compaction", name: (.trigger // "session")}
+    elif .hook_event_name == "SubagentStop" then {kind: "subagent_writes", name: (.agent_type // "unknown"), count: ($count | tonumber)}
+    else empty end
+  | select(name_of(.name)) | {ts: $ts, session: ($s // "")} + .' <<<"$input" >>"$file" 2>/dev/null
+exit 0
