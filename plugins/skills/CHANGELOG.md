@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.1 - 2026-12-07
+
+- `catch` asks you to type `/to-spec` and `/to-tickets`: they are user-only, so it cannot run them itself.
+
 ## 0.5.0 - 2026-12-07
 
 - Removed `/skills:to-spec` and `/skills:to-tickets` and their editor review: matt-skills ships `/to-spec` and `/to-tickets` under upstream names again. `catch` runs those. Dropped the now-unused THIRD-PARTY notice.
