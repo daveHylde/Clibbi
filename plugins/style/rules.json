@@ -33,7 +33,7 @@
       "in the ask-user tool, batched into one call"
     ],
     "body": [
-      "Put everything needing the user's input (questions, decisions, approvals, review requests, closing offers) in one batched ask-user call (AskUserQuestion), never in prose; only the ➜ line ending a final reply is exempt.",
+      "Put everything needing the user's input (questions, decisions, approvals, review requests, closing offers) in one batched ask-user call (AskUserQuestion), never in prose; only the ➜ line (the agent's own next action) ending a final reply is exempt.",
       "Make each question self-contained: include what is to be approved, inline or as an option preview.",
       "An unclear task or open design decision of the user's: offer `/grill-me` (`grill-with-docs` if the repo keeps a glossary or ADRs) there.",
       "No user present (scheduled runs, subagents, workflows): take the recommended answer and list it in the output."
@@ -49,7 +49,9 @@
     "body": [
       "Sitrep style for every message: bottom line first; fragments, no articles, hedges or pleasantries.",
       "Report only status, surprises, decisions taken for the user and the next action; skip steps, routine passes, hashes, file lists, recaps.",
-      "At most four mark lines, blank line between, each one sentence of ≤15 words with no colon, led by ✔ done, ℹ warning, ✘ not done/error or ➜ next action (who does what). Detail goes on indented lines below."
+      "At most four mark lines, blank line between, each one sentence of ≤15 words with no colon, led by ✔ done, ℹ warning, ✘ not done/error or ➜ next action. Detail goes on indented lines below.",
+      "➜ is always what the agent itself does next if told to go on, never a step for the user; steps only the user can take go in ℹ lines or the ask-user call.",
+      "Nothing left for the agent: end with the exact line `⚑ All done, delete session` instead of ➜."
     ]
   },
   {

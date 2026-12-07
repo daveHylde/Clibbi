@@ -14,10 +14,11 @@ const MARKS: Record<string, Mark> = {
   'ℹ': { icon: '\u{f02fd}', color: 'warning' }, // ℹ information_outline
   '✘': { icon: '\u{f015a}', color: 'error' }, // ✘ close_circle_outline
   '➜': { icon: '\u{f0057}', color: 'suggestion' }, // ➜ arrow_right_circle_outline
+  '⚑': { icon: '\u{f0211}', color: 'success' }, // ⚑ flag_checkered: all done, nothing left for the agent
 }
 
 // A mark that opens a line, optionally after indentation and a list bullet.
-const MARK_LINE = /^(\s*)(?:[-*]\s+)?([✔ℹ✘➜])️?\s*(.*)$/
+const MARK_LINE = /^(\s*)(?:[-*]\s+)?([✔ℹ✘➜⚑])️?\s*(.*)$/
 const FENCE = /^\s*(```|~~~)/
 
 const ICONS = {

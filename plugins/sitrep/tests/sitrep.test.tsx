@@ -30,6 +30,16 @@ for (const surface of ['terminal', 'desktop'] as const) {
     expect(await ui.find({ type: 'Text', text: /\u{f015a}/u })).toBeUndefined()
     await ui.unmount()
   })
+
+  test(`${surface}: the all-done mark becomes a checkered flag`, async $ => {
+    const ui = await $.ui.mount({
+      plugin: 'sitrep', surface, component: 'AssistantMessage',
+      props: { text: '✔ Merged.\n\n⚑ All done, delete session', isFirstOfReply: true },
+    })
+    const done = await ui.find({ type: 'Text', text: /\u{f0211}/u })
+    expect(done?.props).toMatchObject({ color: 'success' })
+    await ui.unmount()
+  })
 }
 
 test('layout centers the 75-column block and drops gutter and right column when narrow', () => {
