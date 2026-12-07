@@ -3,7 +3,7 @@
 # the fallback. Past 150k, one soft note: hand off at the next natural break. Past 175k, and again
 # every further 25k, a firm nudge — unless the user switched marathon on (marathon.sh).
 # Dropping back under 150k (compaction) re-arms the notes.
-SOFT=150000 HANDOFF=175000 STEP=25000   # Pibbi's context-nudge-lib.ts; ci/check-pibbi-parity.sh compares them
+SOFT=150000 HANDOFF=175000 STEP=25000
 input=$(cat)
 transcript=$(jq -r '.transcript_path // empty' <<<"$input")
 event=$(jq -r '.hook_event_name // empty' <<<"$input")

@@ -811,7 +811,7 @@ export const register: Register = on => {
     )
   })
 
-  // An AskUserQuestion dialog as a card, after Pibbi's ask-user band: a dim rule edge to edge above it and,
+  // An AskUserQuestion dialog as a card: a dim rule edge to edge above it and,
   // in the terminal, its rows in the transcript's icon column and center block. The engine still draws
   // and answers the dialog; this only frames it.
   on('ui.render', { component: 'AskUserQuestion' }, async ($, e, next) => {

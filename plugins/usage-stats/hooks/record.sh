@@ -1,6 +1,6 @@
 #!/bin/bash
 # usage-stats: append one line per usage event to ${CLAUDE_CONFIG_DIR:-~/.claude}/clibbi-stats.jsonl:
-# {ts, session, kind, name[, count]}. Never content, never network. Kinds (Pibbi's usage-stats):
+# {ts, session, kind, name[, count]}. Never content, never network. Kinds:
 #   tool (PreToolUse), skill (Skill tool, or a Read of a SKILL.md), tool_error (PostToolUseFailure),
 #   command (a /name prompt), compaction (PreCompact: auto|manual), handoff (Write of an auto-handoff doc),
 #   subagent_writes (SubagentStop: Edit/Write/NotebookEdit calls in the subagent's transcript, when > 0).
