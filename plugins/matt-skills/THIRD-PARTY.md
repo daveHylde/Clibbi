@@ -2,8 +2,7 @@
 
 - Source: <https://github.com/mattpocock/skills>
 - License: MIT, Copyright (c) 2026 Matt Pocock — full text in [`skills/LICENSE`](skills/LICENSE)
-- Vendored commit: `fe3b143d813e0d9f0b22531e4e4c5f239745d643` (2026-11-30, upstream v1.3.2), the commit
-  [Pibbi](https://github.com/daveHylde/Pibbi) pins
+- Vendored commit: `fe3b143d813e0d9f0b22531e4e4c5f239745d643` (2026-11-30, upstream v1.3.2)
 - Vendored into: `skills/`
 
 The whole maintained suite ships verbatim: `engineering/`, `productivity/`, `misc/` and
@@ -13,7 +12,7 @@ those workflows are dead upstream and would only mislead the model. So are `engi
 steps verbatim plus Clibbi's editor review, and a second copy here would show up as a clashing command.
 Vendored files that still name them (`/to-spec`, `/to-tickets`, links from `engineering/README.md` and
 `in-progress/chief-of-staff`) stay verbatim: read them as the `skills` plugin's commands, which
-matt-skills now relies on. `/work-ticket` and `/work-spec` keep the bare names to match Pibbi.
+matt-skills now relies on.
 
 Skills are copied unmodified, with no edits inside a vendored skill. Clibbi's own delta (the
 `/work-ticket` and `/work-spec` commands) lives in `commands/`, outside `skills/`.
@@ -21,11 +20,11 @@ Skills are copied unmodified, with no edits inside a vendored skill. Clibbi's ow
 
 ## Refreshing the snapshot
 
-Refresh when Pibbi moves its pin, to the same commit, from the repository root:
+Refresh to a newer upstream commit from the repository root:
 
 ```bash
 rm -rf /tmp/mp-skills && git clone https://github.com/mattpocock/skills /tmp/mp-skills
-git -C /tmp/mp-skills checkout <commit>       # the commit Pibbi's THIRD-PARTY.md pins
+git -C /tmp/mp-skills checkout <commit>       # the upstream commit to vendor
 cd plugins/matt-skills
 rm -rf skills/engineering skills/productivity skills/misc skills/in-progress
 git -C /tmp/mp-skills archive HEAD \

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Verify gate, Claude Code twin of Pibbi's extensions/verify-gate.
+# Verify gate.
 #   verify-gate.sh session (SessionStart): tells the model to end a finished coding task with a `TASK DONE` line.
 #   verify-gate.sh start   (UserPromptSubmit): snapshot the repo's working tree once per task (the base).
 #   verify-gate.sh stop    (Stop): on a `TASK DONE` final line, or while a round or failure is pending, check the
@@ -17,7 +17,7 @@ set -u
 mode=${1:?session|start|stop}
 config_path=.claude/verify-gate.json
 state_dir=${CLAUDE_PLUGIN_DATA:-${XDG_STATE_HOME:-$HOME/.local/state}/clibbi-verify-gate}/gate
-# Pibbi lib.ts LIMITS: rounds before handing over, per-round time cap (s); quickTest and command caps (s).
+# Limits: rounds before handing over, per-round time cap (s); quickTest and command caps (s).
 declare -A ROUNDS=([light]=1 [full]=2) TIMEOUT=([light]=300 [full]=600)
 QUICK_TIMEOUT=180 COMMAND_TIMEOUT=900 COMMAND_TRIES=2
 

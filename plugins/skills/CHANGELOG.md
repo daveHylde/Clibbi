@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.1 - 2026-12-07
+
+- Description no longer frames the skills as Pibbi's; Clibbi keeps its own copies.
+
 ## 0.4.0 - 2026-12-07
 
 - `/skills:to-spec` and `/skills:to-tickets` are self-contained: they carry the upstream `to-spec` / `to-tickets` steps (mattpocock/skills at the matt-skills pin, unmodified, MIT notice in THIRD-PARTY.md) instead of loading the matt-skills copies, which are gone. `catch` runs these commands.

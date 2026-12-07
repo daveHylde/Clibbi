@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.1 - 2026-12-07
+
+- The upstream pin is Clibbi's own; refresh no longer follows Pibbi's pin.
+
 ## 0.2.0 - 2026-12-07
 
 - Dropped `to-spec` and `to-tickets` from the snapshot (38 skills): the `skills` plugin's `/skills:to-spec` and `/skills:to-tickets` now carry their steps, so the command list has one of each. `ci/check-matt-skills.sh` skips them.
