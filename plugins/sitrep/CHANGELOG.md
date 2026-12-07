@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.7.0 - 2026-12-07
+
+- `/sitrep:setup` converges on rerun: plan lists plugins to install and uninstall; apply installs only
+  missing ones and, on full → visuals, uninstalls the user-scope Clibbi workflow plugins and drops
+  `autoCompactWindow` if it still equals 250000. A same-mode rerun with nothing drifted changes nothing.
+
 ## 0.6.0 - 2026-12-07
 
 - `/sitrep:setup` full workflow mode: installs every Clibbi marketplace plugin at user scope and writes

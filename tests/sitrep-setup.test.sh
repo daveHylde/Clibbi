@@ -1,17 +1,19 @@
 # sitrep setup: plugins/sitrep/setup/setup.sh plan|apply <mode>, run against a temp HOME and a stub
 # `claude` on PATH that logs its calls.
 
-# stub_claude [MARKETPLACES-JSON]: put a logging `claude` first on PATH. Installs of plugins named in
-# $FAIL_INSTALL exit 1.
+# stub_claude [MARKETPLACES-JSON]: put a logging `claude` first on PATH. `plugin list --json` prints
+# $T/installed.json (see installed). Installs or uninstalls of plugins named in $FAIL_INSTALL exit 1.
 stub_claude() {
   mkdir -p "$T/bin" "$T/home/.claude"
   printf '%s\n' "${1:-[]}" >"$T/marketplaces.json"
+  echo '[]' >"$T/installed.json"
   cat >"$T/bin/claude" <<EOF
 #!/bin/bash
 echo "\$*" >>"$T/calls"
 case "\$*" in
   "plugin marketplace list --json") cat "$T/marketplaces.json" ;;
-  "plugin install "*) for p in \$FAIL_INSTALL; do [[ "\$3" == "\$p@clibbi" ]] && exit 1; done ;;
+  "plugin list --json") cat "$T/installed.json" ;;
+  "plugin install "*|"plugin uninstall "*) for p in \$FAIL_INSTALL; do [[ "\$3" == "\$p@clibbi" ]] && exit 1; done ;;
 esac
 exit 0
 EOF
@@ -28,6 +30,15 @@ setup() {
 }
 
 calls() { cat "$T/calls" 2>/dev/null; }
+
+# installed NAME...: the stub reports these Clibbi plugins as installed at user scope, plus a
+# project-scope Clibbi plugin and another marketplace's plugin that setup must ignore.
+installed() {
+  printf '%s\n' "$@" | jq -R 'select(. != "") | {id: (. + "@clibbi"), scope: "user"}' | jq -s \
+    '. + [{id: "agents@clibbi", scope: "project"}, {id: "other@elsewhere", scope: "user"}]' >"$T/installed.json"
+}
+
+FULL="sitrep statusline agents context-nudge skills style matt-skills"
 
 test_plan_visuals_lists_plugins_and_diff_and_writes_nothing() {
   stub_claude
@@ -165,4 +176,103 @@ test_apply_visuals_leaves_auto_compact_window_alone() {
   echo '{"autoCompactWindow": 123}' >"$SETTINGS"
   setup apply visuals
   expect_eq "$(jq .autoCompactWindow "$SETTINGS")" 123
+}
+
+test_plan_downgrade_lists_plugins_to_uninstall() {
+  stub_claude
+  installed $FULL
+  setup plan visuals
+  expect_eq "$CODE" 0
+  expect_contains "$OUT" "Install (user scope): none"
+  expect_contains "$OUT" "Uninstall (user scope): agents context-nudge skills style matt-skills"
+  [[ "$(calls)" != *install* ]] || fail "plan ran: $(calls)"
+}
+
+test_apply_downgrade_uninstalls_workflow_plugins_at_user_scope() {
+  stub_claude '[{"name": "clibbi"}]'
+  installed $FULL
+  setup apply visuals
+  expect_eq "$CODE" 0
+  local p
+  for p in agents context-nudge skills style matt-skills; do
+    expect_contains "$(calls)" "plugin uninstall $p@clibbi -s user"
+  done
+  [[ "$(calls)" != *"plugin install"* ]] || fail "reinstalled: $(calls)"
+  [[ "$(calls)" != *"uninstall sitrep"* && "$(calls)" != *"uninstall statusline"* ]] || fail "removed visuals"
+  [[ "$(calls)" != *"other@elsewhere"* ]] || fail "touched another marketplace"
+}
+
+test_apply_downgrade_removes_auto_compact_window_written_by_setup() {
+  stub_claude '[{"name": "clibbi"}]'
+  installed $FULL
+  echo '{"model": "opus", "autoCompactWindow": 250000}' >"$SETTINGS"
+  setup apply visuals
+  expect_eq "$CODE" 0
+  expect_eq "$(jq -c '{model, a: (has("autoCompactWindow"))}' "$SETTINGS")" '{"model":"opus","a":false}'
+}
+
+test_plan_downgrade_shows_auto_compact_window_removal() {
+  stub_claude
+  echo '{"autoCompactWindow": 250000}' >"$SETTINGS"
+  setup plan visuals
+  expect_contains "$OUT" '-  "autoCompactWindow": 250000'
+  expect_eq "$(grep -c '^+.*autoCompactWindow' <<<"$OUT")" 0
+}
+
+test_apply_downgrade_keeps_users_own_auto_compact_window() {
+  stub_claude '[{"name": "clibbi"}]'
+  installed $FULL
+  echo '{"autoCompactWindow": 123}' >"$SETTINGS"
+  setup apply visuals
+  expect_eq "$(jq .autoCompactWindow "$SETTINGS")" 123
+}
+
+test_apply_upgrade_installs_only_missing_plugins() {
+  stub_claude '[{"name": "clibbi"}]'
+  installed sitrep statusline
+  setup apply full
+  expect_eq "$CODE" 0
+  expect_eq "$(grep -c '^plugin install ' "$T/calls")" 5
+  [[ "$(calls)" != *"install sitrep@"* && "$(calls)" != *"install statusline@"* ]] || fail "reinstalled: $(calls)"
+  [[ "$(calls)" != *uninstall* ]] || fail "uninstalled: $(calls)"
+}
+
+# same_mode_rerun MODE PLUGINS SETTINGS: the state setup leaves behind; a rerun touches nothing.
+same_mode_rerun() {
+  stub_claude '[{"name": "clibbi"}]'
+  installed $2
+  echo "$3" >"$SETTINGS"
+  setup apply "$1"
+  expect_eq "$CODE" 0
+  expect_eq "$(grep -cE '^plugin (un)?install ' "$T/calls")" 0
+  expect_eq "$(cat "$SETTINGS")" "$3"
+  [ ! -e "$SETTINGS.bak" ] || fail "wrote a backup"
+  expect_contains "$OUT" "nothing to change"
+}
+
+test_same_mode_rerun_visuals_changes_nothing() {
+  same_mode_rerun visuals "sitrep statusline" "$(jq -n '{statusLine: {type: "command", command: "bash ~/.claude/plugins/data/statusline-clibbi/statusline.sh", hideVimModeIndicator: true}}')"
+}
+
+test_same_mode_rerun_full_changes_nothing() {
+  same_mode_rerun full "$FULL" "$(jq -n '{statusLine: {type: "command", command: "bash ~/.claude/plugins/data/statusline-clibbi/statusline.sh", hideVimModeIndicator: true}, autoCompactWindow: 250000}')"
+}
+
+test_same_mode_rerun_fixes_drift() {
+  stub_claude '[{"name": "clibbi"}]'
+  installed sitrep
+  setup apply visuals
+  expect_eq "$CODE" 0
+  expect_eq "$(grep '^plugin install ' "$T/calls")" "plugin install statusline@clibbi -s user"
+  expect_eq "$(jq -r .statusLine.type "$SETTINGS")" command
+}
+
+test_failed_uninstall_is_reported_and_settings_untouched() {
+  stub_claude '[{"name": "clibbi"}]'
+  installed $FULL
+  echo '{"autoCompactWindow": 250000}' >"$SETTINGS"
+  FAIL_INSTALL=style setup apply visuals
+  expect_eq "$CODE" 1
+  expect_contains "$OUT" "failed to uninstall: style"
+  expect_eq "$(cat "$SETTINGS")" '{"autoCompactWindow": 250000}'
 }

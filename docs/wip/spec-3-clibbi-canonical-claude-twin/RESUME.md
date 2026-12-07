@@ -32,6 +32,12 @@
   full list hard-coded in setup.sh (spec says hard-coded; drift test guards it), order = manifest order;
   full mode overwrites any existing `autoCompactWindow` with 250000 (shown in the diff before confirm);
   visuals leaves `autoCompactWindow` untouched (downgrade removal is #16).
+- Done 2026-12-07: #16 (sitrep 0.7.0: setup converges; plan prints `Install`/`Uninstall (user scope)` lines,
+  `none` when empty; apply diffs against `claude plugin list --json`). Decisions (no user asked): "installed" =
+  user-scope `@clibbi` entries only (project-scope and other marketplaces ignored); downgrade uninstalls every
+  user-scope Clibbi plugin outside the mode, default data handling (no `--keep-data`); install/uninstall failure →
+  names reported, exit 1, settings untouched; marketplace add only when something is installed; same-mode no-op
+  prints "nothing to change", no reload line; plan now calls `claude plugin list` (read-only).
 - Supervisor mandate 2026-12-07: one ticket per turn-chain, no user questions; log decisions here; end with
   `TICKET DONE #<n>`. Don't merge PR #12.
 - Decisions: #10 lands in `skills` (both are general-purpose). #23 still open: remaining slices are skills
@@ -39,7 +45,7 @@
   are their own tickets). verify-gate note: Pibbi's spawns reviewers itself; a Claude Stop hook can't, so light/full
   modes must block Stop with a reason telling the model to dispatch light-reviewer / verifier+reviewers, capped by
   round/time state. Base on dotfiles' hooks/verify-gate.sh (command-only) plus Pibbi lib.ts LIMITS.
-- Frontier: #7 (Pibbi#39 unblocked), #16/#17 (/sitrep:setup; #14 done; #13 closes with them), #23 (remaining Pibbi features: drift sync, verify-gate, usage-stats, light-reviewer, spec-branch/autoship/catch, setup doctor, wider parity; large, may span sessions; blocked only by #4, done). #7: Pibbi drops its tier/profile lines or #7 ignores them; its parity check also compares the Matt pin (`plugins/matt-skills/THIRD-PARTY.md`) and the work-ticket/work-spec delta against Pibbi's `prompts/implement*.md` (compare the delta bullets only; descriptions, the skill-path line and `disable-model-invocation` differ on purpose). #11 last.
+- Frontier: #7 (Pibbi#39 unblocked), #17 (/sitrep:setup doctor; #14-#16 done; #13 closes with it), #23 (remaining Pibbi features: drift sync, verify-gate, usage-stats, light-reviewer, spec-branch/autoship/catch, setup doctor, wider parity; large, may span sessions; blocked only by #4, done). #7: Pibbi drops its tier/profile lines or #7 ignores them; its parity check also compares the Matt pin (`plugins/matt-skills/THIRD-PARTY.md`) and the work-ticket/work-spec delta against Pibbi's `prompts/implement*.md` (compare the delta bullets only; descriptions, the skill-path line and `disable-model-invocation` differ on purpose). #11 last.
 - Next step: pick one frontier ticket; add hook tests via `tests/<plugin>.test.sh` using `run_hook`.
 - Notes:
   - Spec #3 amended 2026-12-07 (see its last section). User wants all open tickets implemented. Its README skillOverrides line is moot: plugin skills ignore skillOverrides (see below).

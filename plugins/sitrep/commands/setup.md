@@ -8,8 +8,8 @@ Set up Clibbi. The script `${CLAUDE_PLUGIN_ROOT}/setup/setup.sh` does all the wo
 1. Ask the mode with the AskUserQuestion tool, one question, options:
    - "Visuals only": sitrep + statusline (mode `visuals`).
    - "Full workflow": every Clibbi plugin (mode `full`).
-2. Run `bash "${CLAUDE_PLUGIN_ROOT}/setup/setup.sh" plan <mode>` and show its output verbatim (the plugin
-   list and the settings.json diff) in the next AskUserQuestion: "Apply this setup?" with "Apply" and
+2. Run `bash "${CLAUDE_PLUGIN_ROOT}/setup/setup.sh" plan <mode>` and show its output verbatim (plugins to
+   install and uninstall, and the settings.json diff) in the next AskUserQuestion: "Apply this setup?" with "Apply" and
    "Cancel". If plan exits non-zero, show its output and stop.
 3. On "Apply", run `bash "${CLAUDE_PLUGIN_ROOT}/setup/setup.sh" apply <mode>` and show its output verbatim,
    including the closing `/reload-plugins` line. On "Cancel", stop; nothing was changed.
