@@ -2,6 +2,8 @@
 
 ## 0.4.0 - 2026-12-07
 
+- Hand off from 150k: the firm nudge moves from 175k to 150k (repeating every 25k) and the soft 150k note is gone.
+
 - Auto-handoff needs no keystroke inside herdr: `handoff-switch.sh` runs `/clear` in the same pane once the turn ends, then submits the kickoff. Outside herdr you still get the `/clear` line.
 - After `/to-tickets`, a hook points the model at the skill's speccing → implementation step: one card offers this session (in-place handoff, kickoff `/implement <n>` or `/implement-spec <n>`) or a new herdr tab running `claude "<kickoff>"`.
 

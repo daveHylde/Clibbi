@@ -10,7 +10,7 @@ mode=${1:?usage: handoff-switch.sh here <kickoff> | tab <label> <kickoff>}; shif
 kickoff=${1:?missing kickoff prompt}
 settle=${HANDOFF_SETTLE:-2}   # seconds for Claude Code to finish the turn end and the /clear
 
-if [ "${HERDR_ENV:-}" != 1 ] || [ -z "${HERDR_PANE_ID:-}" ] || ! command -v herdr >/dev/null; then
+if [ -z "${HERDR_PANE_ID:-}" ] || ! command -v herdr >/dev/null; then
   echo "Not inside herdr: end your response telling the user to run /clear, then send: $kickoff"
   exit 0
 fi

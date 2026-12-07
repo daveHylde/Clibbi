@@ -1,5 +1,4 @@
-# context-nudge: silent below 150k, one soft note past 150k, firm at 175k and every 25k after,
-# re-armed by dropping below 150k.
+# context-nudge: silent below 150k, a nudge at 150k and every 25k after, re-armed by dropping below 150k.
 
 # nudge TOKENS [EXTRA-JSON]: a prompt submitted with the last main-thread turn at TOKENS context.
 nudge() {
@@ -14,19 +13,13 @@ test_silent_below_150k() {
   nudge 149999; expect_empty "$OUT"
 }
 
-test_soft_note_once_past_150k() {
-  nudge 155000; expect_contains "$(context)" "~155k tokens. At the next natural break"
+test_nudge_at_150k_then_every_25k() {
+  nudge 150000; expect_contains "$(context)" "past the 150k hand-off line"
   expect_eq "$(jq -r .hookSpecificOutput.hookEventName <<<"$OUT")" UserPromptSubmit
-  nudge 170000; expect_empty "$OUT"
-}
-
-test_firm_at_175k_then_every_25k() {
-  nudge 155000
-  nudge 175000; expect_contains "$(context)" "past the 175k hand-off line"
-  nudge 199999; expect_empty "$OUT"
+  nudge 174999; expect_empty "$OUT"
+  nudge 175000; expect_contains "$(context)" "~175k tokens and you have not handed off yet"
+  nudge 199000; expect_empty "$OUT"
   nudge 200000; expect_contains "$(context)" "~200k tokens and you have not handed off yet"
-  nudge 224000; expect_empty "$OUT"
-  nudge 225000; expect_contains "$(context)" "~225k tokens and you have not handed off yet"
 }
 
 test_rearms_below_150k() {
@@ -107,14 +100,14 @@ calls() {
 }
 
 test_switch_outside_herdr_says_run_clear() {
-  HERDR_ENV="" switch here "/implement 7"
+  HERDR_PANE_ID="" switch here "/implement 7"
   expect_contains "$OUT" "/clear"
   expect_contains "$OUT" "/implement 7"
   expect_empty "$(calls 0)"
 }
 
 test_switch_here_clears_this_pane_then_submits_kickoff() {
-  HERDR_ENV=1 HERDR_PANE_ID=w1:p1 switch here "/implement 7"
+  HERDR_PANE_ID=w1:p1 switch here "/implement 7"
   expect_contains "$OUT" "Handoff queued"
   expect_eq "$(calls 4)" "agent wait w1:p1 --until idle --until done --timeout 1800000
 pane send-text w1:p1 /clear 
@@ -123,7 +116,7 @@ agent prompt w1:p1 /implement 7"
 }
 
 test_switch_tab_starts_claude_with_kickoff_in_new_tab() {
-  HERDR_ENV=1 HERDR_PANE_ID=w1:p1 CLAUDE_CONFIG_DIR=/cfg switch tab 7-slug "/implement 7"
+  HERDR_PANE_ID=w1:p1 CLAUDE_CONFIG_DIR=/cfg switch tab 7-slug "/implement 7"
   expect_contains "$OUT" "w1:p9"
   expect_eq "$(calls 2)" "tab create --cwd $PWD --label 7-slug --focus
 pane run w1:p9 CLAUDE_CONFIG_DIR=/cfg command claude /implement\\ 7"

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.3 - 2026-12-07
+
+- Context gauge turns yellow at 125k and red at 150k, matching context-nudge's hand-off line.
+
 ## 0.1.2 - 2026-12-07
 
 - Context gauge turns yellow at 150k, matching context-nudge's soft note.
