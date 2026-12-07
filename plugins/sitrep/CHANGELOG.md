@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.0 - 2026-12-07
+
+- New `⚑` mark (checkered flag, green) for the closing `⚑ All done, delete session` line.
+
 ## 0.8.4 - 2026-12-07
 
 - `/sitrep:setup visuals` also removes the 250000 `autoCompactWindow` older full setups wrote.

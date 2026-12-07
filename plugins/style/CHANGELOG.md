@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.4.0 - 2026-12-07
+
+- `➜` is always the agent's own next action, never a step for the user; user-only steps go in `ℹ` or the ask-user call.
+- Nothing left for the agent: end with `⚑ All done, delete session`.
+
 ## 0.3.1 - 2026-12-07
 
 - Rules are Clibbi's own: the Pibbi parity check (`ci/check-pibbi-parity.sh`) is gone, so they may diverge.
