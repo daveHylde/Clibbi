@@ -56,10 +56,12 @@ current='{}'
 if [ -s "$SETTINGS" ]; then
   current=$(jq . "$SETTINGS") || { echo "✘ $SETTINGS is not valid JSON; nothing changed." >&2; exit 1; }
 fi
+# Downgrade drops a window setup wrote: 150000, or 250000 before sitrep 0.8.3.
 wanted=$(jq --argjson s "$STATUSLINE" --arg mode "$mode" \
   '.statusLine = $s
    | if $mode == "full" then .autoCompactWindow = 150000
-     elif .autoCompactWindow == 150000 then del(.autoCompactWindow) else . end' <<<"$current")
+     elif .autoCompactWindow == 150000 or .autoCompactWindow == 250000 then del(.autoCompactWindow)
+     else . end' <<<"$current")
 
 # Clibbi plugins installed at user scope, by name.
 have=$(claude plugin list --json | jq -r --arg m "@$MARKETPLACE" \
