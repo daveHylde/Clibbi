@@ -72,11 +72,21 @@
   SubagentStop transcript; verify-gate verdicts: command failure, bad config, round problems and a still-failing
   Verifier → problems found; missing report, time cap, invalid config twice → not verified; dismissed findings
   closed unchanged → task_done "no diff" (Pibbi parity: nothing unchecked left). `days` capped at 5 digits.
+- Done 2026-12-07: #7 (parity CI `ci/check-pibbi-parity.sh [pibbi-dir]`, CI step; style 0.3.0, context-nudge 0.3.1;
+  tests `tests/pibbi-parity.test.sh`, clone Pibbi main or use `$PIBBI_DIR`). #23 closes with it. Decisions (no user
+  asked): Pibbi main had rewritten the rules (#87, after #39), so Pibbi is now the source and Clibbi copies its 9 rules
+  (adds human-steps; smallest-change marker changed); harness names mapped by `ci/pibbi-tool-names.sed` (ask-user call
+  + "(AskUserQuestion)", `/skill:grill-me`→`/grill-me`, PascalCase agents→kebab, thinking/provider dropped); rules
+  compared as jq-sorted JSON of id/title/markers/body lines (Pibbi's `tag` ignored); Rules parsed by cutting the
+  CORE_RULES literal out of core-rules.ts and evaluating it in node; nudge = Pibbi SOFT/HANDOFF/STEP/COMPACT_AT vs
+  literals in context-nudge.sh (now named vars), statusline.sh and setup.sh; Matt pin scoped to Pibbi's
+  "## Matt Pocock's skills" heading; delta = lines after "<X> adds, before the skill's first step:"; drift exits 1,
+  fetch failure exits 2; tests hit the network (clone per test, ~7 s).
 - Supervisor mandate 2026-12-07: one ticket per turn-chain, no user questions; log decisions here; end with
   `TICKET DONE #<n>`. Don't merge PR #12.
 - Decisions: #10 lands in `skills` (both are general-purpose). #23: all build slices done; its parity-CI criterion
   lands with #7.
-- Frontier: #7 (Pibbi#39 unblocked), #23 (slices done; closes with #7's parity CI). #7: Pibbi drops its tier/profile lines or #7 ignores them; its parity check also compares the Matt pin (`plugins/matt-skills/THIRD-PARTY.md`) and the work-ticket/work-spec delta against Pibbi's `prompts/implement*.md` (compare the delta bullets only; descriptions, the skill-path line and `disable-model-invocation` differ on purpose). #11 last.
+- Frontier: #11 (local-path marketplace), last open ticket.
 - Next step: pick one frontier ticket; add hook tests via `tests/<plugin>.test.sh` using `run_hook`.
 - Notes:
   - Spec #3 amended 2026-12-07 (see its last section). User wants all open tickets implemented. Its README skillOverrides line is moot: plugin skills ignore skillOverrides (see below).

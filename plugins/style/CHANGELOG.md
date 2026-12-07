@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.0 - 2026-12-07
+
+- Rules now copy Pibbi main word for word, harness names aside: shorter texts, sitrep rule carries the four-mark-line format, new "Manual steps go in ready-for-human issues" rule, smallest-change marker is "finish every caller, test and fixture the change breaks". CI fails on drift (`ci/check-pibbi-parity.sh`).
+
 ## 0.2.0 - 2026-12-07
 
 - Ask-user rule offers `/grill-me` (or `/grill-with-docs`) when a task is unclear, matching Pibbi.

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.1 - 2026-12-07
+
+- Thresholds named (`SOFT`, `HANDOFF`, `STEP`) so CI can check them against Pibbi; behaviour unchanged.
+
 ## 0.3.0 - 2026-12-07
 
 - `/clear` pickup: `auto-handoff` writes its doc to the plugin data dir; a SessionStart hook (source `clear`) injects the newest doc for the same project from the last hour, once.

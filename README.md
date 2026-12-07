@@ -39,7 +39,7 @@ Install plugins one by one and add the settings yourself (see the per-plugin sec
 | `context-nudge` | Hooks that nudge a handoff at 150k / 175k / 250k tokens, plus the `auto-handoff` skill. |
 | `skills` | `/skills:to-spec` and `/skills:to-tickets`: review drafts in your editor before publishing. `/skills:ship-fix`: get a PR mergeable (conflicts, CI, review threads). Skills from Pibbi: `context7-mcp` (current library docs), `spec-branch` (one squash-merged PR per spec), `/skills:autoship` (PR to merge in one run), `/skills:catch` (catch ideas, then grill and publish specs). |
 | `matt-skills` | Matt Pocock's skills (grill-me, to-spec, to-tickets, implement, tdd, …), a verbatim pinned snapshot, plus `/work-ticket` and `/work-spec`. |
-| `style` | Working rules (worktrees, own-process waits, ask-user, sitrep output, subagent use, one slice, smallest change), loaded at session start. |
+| `style` | Working rules (worktrees, own-process waits, ask-user, sitrep output, subagent use, one slice, ready-for-human steps, smallest change), loaded at session start. |
 | `verify-gate` | A `TASK DONE` line ends a coding task: the repo's check command runs, then a light or full subagent review of the diff. |
 | `usage-stats` | Local usage stats (tools, skills, commands, errors, handoffs, subagent writes, gate verdicts); `/usage-stats:stats [days]` reports them. |
 
@@ -138,8 +138,12 @@ same commit.
 - `claude plugin test plugins/sitrep` runs the mod tests.
 - `ci/check-private.sh` fails on email addresses, home-directory paths, and names listed in the
   `PRIVATE_PATTERNS` CI secret.
+- `ci/check-pibbi-parity.sh [pibbi-dir]` fetches Pibbi main and fails on drift in the rules
+  (`plugins/style/rules.json` vs Pibbi's `extensions/core-rules.ts`, harness names mapped by
+  `ci/pibbi-tool-names.sed`), the vendored Matt commit, the context-nudge thresholds and the
+  `/work-ticket` and `/work-spec` delta. Pibbi is the source: change a rule there, then copy it.
 
-CI runs all three plus `claude plugin validate` on every pull request.
+CI runs these plus `claude plugin validate` on every pull request.
 
 ## Licence
 

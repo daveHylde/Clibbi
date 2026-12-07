@@ -9,6 +9,7 @@ TITLES=(
   "Dispatch subagents with no model override"
   "Main thread writes; subagents read and review"
   "One slice per session"
+  "Manual steps go in ready-for-human issues"
   "Smallest complete change"
 )
 
@@ -31,7 +32,7 @@ test_injects_every_rule_under_10000_chars() {
 
 test_includes_the_pre_edit_orientation_rule() {
   rules
-  expect_contains "$CTX" "Orientation before an edit"
+  expect_contains "$CTX" "orientation before an edit (references, consumers"
   expect_contains "$CTX" "one Explore call with a combined brief"
 }
 
@@ -46,7 +47,7 @@ test_skips_a_rule_the_user_claude_md_has() {
 test_skips_a_rule_found_through_an_import() {
   mkdir -p "$T/home/.claude" "$T/home/.agents"
   echo '@~/.agents/AGENTS.md' >"$T/home/.claude/CLAUDE.md"
-  echo '# Smallest complete change' >"$T/home/.agents/AGENTS.md"
+  echo '- Finish every caller, test and fixture the change breaks.' >"$T/home/.agents/AGENTS.md"
   rules
   [[ "$CTX" != *"Smallest complete change"* ]] || fail "smallest-change rule still injected"
   expect_contains "$CTX" "## One slice per session"
@@ -69,7 +70,7 @@ test_prints_nothing_when_every_rule_is_skipped() {
 
 test_skips_a_rule_from_a_user_rules_file() {
   mkdir -p "$T/home/.claude/rules"
-  echo 'Smallest complete change.' >"$T/home/.claude/rules/change.md"
+  echo 'Finish every  caller, test and fixture the change breaks.' >"$T/home/.claude/rules/change.md"
   rules
   [[ "$CTX" != *"## Smallest complete change"* ]] || fail "smallest-change rule still injected"
 }
