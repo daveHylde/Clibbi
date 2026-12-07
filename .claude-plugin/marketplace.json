@@ -18,17 +18,37 @@
     {
       "name": "agents",
       "source": "./plugins/agents",
-      "description": "Subagents: Explore, researcher, browser, diagnoser, verifier, correctness and spec reviewers"
+      "description": "Subagents: Explore, researcher, browser, diagnoser, verifier, correctness, spec and light reviewers"
     },
     {
       "name": "context-nudge",
       "source": "./plugins/context-nudge",
-      "description": "Hand off to a fresh session at 100k/175k, handoff-style compaction, /marathon opt-out"
+      "description": "Hand off to a fresh session at 150k/175k, handoff-style compaction, /marathon opt-out"
     },
     {
       "name": "skills",
       "source": "./plugins/skills",
-      "description": "/to-spec and /to-tickets with editor review before publishing"
+      "description": "/to-spec and /to-tickets with editor review, /ship-fix for PRs, context7-mcp skill"
+    },
+    {
+      "name": "style",
+      "source": "./plugins/style",
+      "description": "Working rules at session start: worktrees, ask-user, sitrep, subagents, one slice, smallest change"
+    },
+    {
+      "name": "matt-skills",
+      "source": "./plugins/matt-skills",
+      "description": "Matt Pocock's skills, verbatim pinned snapshot (40 skills), plus /work-ticket and /work-spec"
+    },
+    {
+      "name": "verify-gate",
+      "source": "./plugins/verify-gate",
+      "description": "TASK DONE runs the repo check command, then light or full subagent review of the diff"
+    },
+    {
+      "name": "usage-stats",
+      "source": "./plugins/usage-stats",
+      "description": "Local usage stats to one JSONL file; /usage-stats:stats [days] reports them by kind"
     }
   ]
 }

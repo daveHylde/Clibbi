@@ -1,0 +1,145 @@
+# usage-stats: hooks append one JSONL line per usage event to $CLAUDE_CONFIG_DIR/clibbi-stats.jsonl;
+# `stats.sh [days]` (the /usage-stats:stats command) reports them by kind.
+
+export CLAUDE_CONFIG_DIR=$T/claude
+[ -z "${T-}" ] || mkdir -p "$CLAUDE_CONFIG_DIR" # unset while run.sh lists the tests
+STATS=$CLAUDE_CONFIG_DIR/clibbi-stats.jsonl
+
+hook() { # hook EVENT MATCH JSON-FIELDS
+  run_hook usage-stats "$1" "$2" <<<"$(jq -nc --arg e "$1" --argjson f "$3" '{hook_event_name: $e, session_id: "s1"} + $f')"
+  [ "$CODE" -eq 0 ] || fail "exit $CODE: $ERR"
+  expect_empty "$OUT"
+}
+lines() { jq -c "select(.kind == \"$1\") | [.name, .count] | map(select(. != null))" "$STATS" 2>/dev/null | paste -sd' '; }
+report() { OUT=$(bash "$REPO/plugins/usage-stats/stats.sh" "$@"); }
+# line DAYS-AGO SESSION KIND NAME [COUNT]: a stats line written DAYS-AGO days back.
+line() {
+  jq -nc --argjson d "$1" --arg s "$2" --arg k "$3" --arg n "$4" --arg c "${5-}" \
+    '{ts: (now - $d * 86400 | todate), session: $s, kind: $k, name: $n} + (if $c == "" then {} else {count: ($c | tonumber)} end)' >>"$STATS"
+}
+
+test_session_start_creates_the_file() {
+  hook SessionStart startup '{"source": "startup"}'
+  [ -f "$STATS" ] || fail "no stats file"
+}
+
+test_tool_call_logs_tool() {
+  hook PreToolUse Bash '{"tool_name": "Bash", "tool_input": {"command": "ls"}}'
+  expect_eq "$(lines tool)" '["Bash"]'
+  jq -e '.session == "s1" and (.ts | test("^\\d{4}-\\d\\d-\\d\\dT"))' "$STATS" >/dev/null || fail "bad line: $(cat "$STATS")"
+  grep -q ls "$STATS" && fail "content logged"
+  return 0
+}
+
+test_skill_tool_and_skill_file_read_log_skill() {
+  hook PreToolUse Skill '{"tool_name": "Skill", "tool_input": {"skill": "skills:catch"}}'
+  hook PreToolUse Read '{"tool_name": "Read", "tool_input": {"file_path": "/x/skills/tdd/SKILL.md"}}'
+  hook PreToolUse Read '{"tool_name": "Read", "tool_input": {"file_path": "/x/README.md"}}'
+  expect_eq "$(lines skill)" '["skills:catch"] ["tdd"]'
+  expect_eq "$(lines tool)" '["Skill"] ["Read"] ["Read"]'
+}
+
+test_tool_failure_logs_tool_error() {
+  hook PostToolUseFailure Bash '{"tool_name": "Bash", "error": "Exit code 1"}'
+  expect_eq "$(lines tool_error)" '["Bash"]'
+}
+
+test_slash_prompt_logs_command() {
+  hook UserPromptSubmit '' '{"prompt": "/sitrep:setup full"}'
+  hook UserPromptSubmit '' '{"prompt": "fix the /tmp path"}'
+  hook UserPromptSubmit '' '{"prompt": "/home/x/foo is broken"}'
+  expect_eq "$(lines command)" '["sitrep:setup"]'
+}
+
+test_compaction_logs_trigger() {
+  hook PreCompact auto '{"trigger": "auto"}'
+  expect_eq "$(lines compaction)" '["auto"]'
+}
+
+test_handoff_doc_write_logs_handoff() {
+  hook PostToolUse Write '{"tool_name": "Write", "tool_input": {"file_path": "/h/.claude/plugins/data/context-nudge-clibbi/handoffs/20261207-101500.md"}}'
+  hook PostToolUse Write '{"tool_name": "Write", "tool_input": {"file_path": "/repo/docs/handoffs/x.md"}}'
+  expect_eq "$(lines handoff)" '["auto-handoff"]'
+}
+
+test_subagent_stop_counts_writes() {
+  local tr=$T/agent.jsonl
+  for name in Read Edit Write Bash NotebookEdit; do
+    jq -nc --arg n "$name" '{type: "assistant", message: {content: [{type: "tool_use", id: "x", name: $n, input: {}}]}}' >>"$tr"
+  done
+  echo '{"torn' >>"$tr"
+  hook SubagentStop '' "$(jq -nc --arg t "$tr" '{agent_type: "general-purpose", agent_transcript_path: $t}')"
+  expect_eq "$(lines subagent_writes)" '["general-purpose",3]'
+}
+
+test_subagent_without_writes_logs_nothing() {
+  local tr=$T/agent.jsonl
+  jq -nc '{type: "assistant", message: {content: [{type: "tool_use", id: "x", name: "Read", input: {}}]}}' >"$tr"
+  hook SubagentStop '' "$(jq -nc --arg t "$tr" '{agent_type: "Explore", agent_transcript_path: $t}')"
+  hook SubagentStop '' '{"agent_type": "Explore", "agent_transcript_path": "/nope"}'
+  expect_empty "$(lines subagent_writes)"
+}
+
+test_unwritable_file_never_fails_the_hook() {
+  rm -rf "$CLAUDE_CONFIG_DIR"; : >"$CLAUDE_CONFIG_DIR" # a file where the dir should be
+  hook PreToolUse Bash '{"tool_name": "Bash", "tool_input": {}}'
+}
+
+test_report_without_file() {
+  report; expect_contains "$OUT" "No usage recorded yet"
+}
+
+test_report_rejects_bad_days() {
+  report abc; expect_contains "$OUT" "Usage: /usage-stats:stats [days]"
+  report 99999999999999; expect_contains "$OUT" "Usage: /usage-stats:stats [days]"
+}
+
+test_report_by_kind_over_days() {
+  line 1 s1 tool Bash; line 2 s1 tool Bash; line 2 s1 tool Read; line 90 s1 tool Grep
+  line 1 s1 skill tdd; line 1 s1 command sitrep:setup; line 1 s1 tool_error Bash
+  line 1 s1 compaction auto; line 1 s1 handoff auto-handoff
+  line 1 s1 subagent_writes general-purpose 2; line 1 s2 subagent_writes general-purpose 5
+  line 1 s1 verdict passed; line 1 s1 task_done passed; line 0 s2 task_done "no diff"
+  echo 'torn{' >>"$STATS"
+  report
+  expect_contains "$OUT" "Usage stats, last 60 days (13 events):"
+  expect_contains "$OUT" "tool: Bash 2, Read 1"$'\n'
+  expect_contains "$OUT" "tool_error: Bash 1"
+  expect_contains "$OUT" "skill: tdd 1"
+  expect_contains "$OUT" "command: sitrep:setup 1"
+  expect_contains "$OUT" "compaction: auto 1"
+  expect_contains "$OUT" "handoff: auto-handoff 1"
+  expect_contains "$OUT" "subagent_writes: general-purpose 7"
+  expect_contains "$OUT" "verdict: passed 1"
+  expect_contains "$OUT" "task_done: no diff 1, passed 1"
+  expect_contains "$OUT" "  s2: verdicts none; task_done no diff 1"$'\n'"  s1: verdicts passed 1; task_done passed 1"
+  expect_contains "$OUT" "more than 3 writes: s2 (5)"
+  report 100; expect_contains "$OUT" "tool: Bash 2, Grep 1, Read 1"
+}
+
+test_report_empty_kinds_say_none() {
+  line 1 s1 tool Bash
+  report 7
+  expect_contains "$OUT" "last 7 days (1 events)"
+  expect_contains "$OUT" "verdict: none"
+  expect_contains "$OUT" "Outcomes per session: none"
+}
+
+# verify-gate reports its verdicts here once the stats file exists (usage-stats installed).
+test_verify_gate_reports_verdict_and_task_done() {
+  : >"$STATS"
+  R=$T/repo; mkdir -p "$R" && cd "$R" && git init -q && git config user.email t@t && git config user.name t
+  echo 'echo hi' >app.sh && git add -A && git commit -qm init
+  ev() { jq -nc --arg e "$1" --arg c "$R" --arg m "${2-}" '{hook_event_name: $e, session_id: "s9", cwd: $c, transcript_path: "/none", last_assistant_message: $m}'; }
+  run_hook verify-gate UserPromptSubmit <<<"$(ev UserPromptSubmit)"
+  run_hook verify-gate Stop <<<"$(ev Stop "TASK DONE")" # no change: no diff
+  expect_eq "$(jq -c '[.session, .kind, .name]' "$STATS")" '["s9","task_done","no diff"]'
+}
+
+test_verify_gate_silent_without_stats_file() {
+  R=$T/repo; mkdir -p "$R" && cd "$R" && git init -q && git config user.email t@t && git config user.name t
+  echo 'echo hi' >app.sh && git add -A && git commit -qm init
+  run_hook verify-gate Stop <<<"$(jq -nc --arg c "$R" '{hook_event_name: "Stop", session_id: "s9", cwd: $c, last_assistant_message: "TASK DONE"}')"
+  [ -e "$STATS" ] && fail "stats file created"
+  return 0
+}

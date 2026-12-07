@@ -1,0 +1,9 @@
+# Changelog
+
+## 0.1.0 - 2026-12-07
+
+- First release, Pibbi usage-stats parity as Claude hooks. One JSONL line per event in
+  `~/.claude/clibbi-stats.jsonl` (`$CLAUDE_CONFIG_DIR` honoured): `tool`, `tool_error`, `skill`, `command`,
+  `compaction`, `handoff`, `subagent_writes`, and `verdict` / `task_done` from verify-gate. Never content, never
+  network. `/usage-stats:stats [days]` (default 60) reports each kind's top names, outcomes per session and
+  sessions where general-purpose subagents made more than 3 writes.

@@ -429,8 +429,8 @@ async function makeThumbs($: Api, key: string, sources: ImageSource[]): Promise<
 
 /**
  * Whether the terminal draws pictures (kitty placeholders): Ghostty, kitty or WezTerm with no multiplexer
- * between, or anywhere CLAUDE_CODE_FORCE_TERMINAL_IMAGES is set (herdr with `kitty_graphics` on passes them
- * through). Elsewhere (tmux, Alacritty) an Image draws only its alt, so the half-block Raster is used.
+ * between, or anywhere CLAUDE_CODE_FORCE_TERMINAL_IMAGES is set (a multiplexer that passes
+ * kitty graphics through). Elsewhere (tmux, Alacritty) an Image draws only its alt, so the half-block Raster is used.
  */
 let drawsPictures: Promise<boolean> | undefined
 function picturesDrawn($: Api): Promise<boolean> {
@@ -654,6 +654,15 @@ export function isReloadNotice(text: string): boolean {
   return /^\W*[\w.@/-]+: (?:.* — )?reloaded\b/.test(text.trim())
 }
 
+/** The ask-user card's rule where the surface gives no width: the icon column plus the center block. */
+const CARD_RULE = ICON_COL + CENTER
+
+/** The ask-user card's padding on a terminal `W` wide: its rows start in the icon column, end with the center. */
+export function cardPad(W: number): { left: number; right: number } {
+  const L = layout(W)
+  return { left: L.start, right: Math.max(0, W - L.start - ICON_COL - L.center) }
+}
+
 export const register: Register = on => {
   on('ui.render', { component: 'AssistantMessage' }, ($, e, next) => {
     const L = e.surface === 'terminal' && e.viewport ? layout(e.viewport.columns) : undefined
@@ -802,7 +811,24 @@ export const register: Register = on => {
     )
   })
 
-  // No hint line under the prompt: no mode pill, shortcuts, agent count or pii-guard label (status line has it).
+  // An AskUserQuestion dialog as a card, after Pibbi's ask-user band: a dim rule edge to edge above it and,
+  // in the terminal, its rows in the transcript's icon column and center block. The engine still draws
+  // and answers the dialog; this only frames it.
+  on('ui.render', { component: 'AskUserQuestion' }, async ($, e, next) => {
+    const { Box, Text } = $.ui.resolve(e)
+    const W = e.surface === 'terminal' ? e.viewport?.columns : undefined
+    const pad = W ? cardPad(W) : { left: 0, right: 0 }
+    return (
+      <Box flexDirection="column">
+        <Text dimColor>{'\u2500'.repeat(W ?? CARD_RULE)}</Text>
+        <Box flexDirection="column" paddingLeft={pad.left} paddingRight={pad.right}>
+          {await next(e)}
+        </Box>
+      </Box>
+    )
+  })
+
+  // No hint line under the prompt: no mode pill, shortcuts, agent count or plugin labels (status line has it).
   on('ui.render', { component: 'PromptHint' }, ($, e, next) => {
     if (e.surface !== 'terminal') return next(e)
     const { Box } = $.ui.resolve(e)

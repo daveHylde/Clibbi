@@ -178,3 +178,30 @@ test('a background shell row spins left of its icon until stopped', async ($, on
   expect(await done.find({ type: 'Text', text: /^[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏]$/ })).toBeUndefined()
   await done.unmount()
 })
+
+const ASK = {
+  tool: 'AskUserQuestion',
+  tool_use_id: 'ask1',
+  questions: [{ question: 'Pick one?', header: 'Pick', multiSelect: false, options: [{ label: 'Alpha', description: 'first' }, { label: 'Beta', description: 'second' }] }],
+}
+
+test('terminal: the ask-user card rules the full width and keeps the engine dialog in the center block', async $ => {
+  const ui = await $.ui.mount({
+    plugin: 'sitrep', surface: 'terminal', component: 'AskUserQuestion', props: ASK,
+    viewport: { columns: 200, rows: 40 },
+  })
+  expect((await ui.find({ type: 'Text', text: /^─+$/ }))?.props).toMatchObject({ dimColor: true })
+  expect((await ui.find({ type: 'Text', text: /^─+$/ }))?.text).toHaveLength(200)
+  const tree = JSON.stringify(await ui.drawn())
+  expect(tree).toContain('"paddingLeft":61,"paddingRight":61')
+  // The engine still draws, and so answers, the dialog.
+  expect(tree).toContain('"type":"engine"')
+  await ui.unmount()
+})
+
+test('desktop: the ask-user card rules the center width around the engine dialog', async $ => {
+  const ui = await $.ui.mount({ plugin: 'sitrep', surface: 'desktop', component: 'AskUserQuestion', props: ASK })
+  expect((await ui.find({ type: 'Text', text: /^─+$/ }))?.text).toHaveLength(78)
+  expect(JSON.stringify(await ui.drawn())).toContain('"type":"engine"')
+  await ui.unmount()
+})

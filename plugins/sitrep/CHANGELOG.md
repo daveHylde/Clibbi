@@ -1,0 +1,54 @@
+# Changelog
+
+## 0.8.2 - 2026-12-07
+
+- `/sitrep:setup` full workflow also installs `usage-stats`.
+
+## 0.8.1 - 2026-12-07
+
+- `/sitrep:setup` full workflow also installs `verify-gate`.
+
+## 0.8.0 - 2026-12-07
+
+- `/sitrep:setup` checks dependencies. Without `jq` nothing is installed or written: brew users get
+  `brew install jq` on apply, pacman/apt users the exact `! sudo …` command, others manual steps; then
+  rerun. Plan always states the Nerd Font notice; full mode also reports missing `gh`, `wt`, `node`.
+
+## 0.7.0 - 2026-12-07
+
+- `/sitrep:setup` converges on rerun: plan lists plugins to install and uninstall; apply installs only
+  missing ones and, on full → visuals, uninstalls the user-scope Clibbi workflow plugins and drops
+  `autoCompactWindow` if it still equals 250000. A same-mode rerun with nothing drifted changes nothing.
+
+## 0.6.0 - 2026-12-07
+
+- `/sitrep:setup` full workflow mode: installs every Clibbi marketplace plugin at user scope and writes
+  `autoCompactWindow: 250000` next to `statusLine`. A test keeps the full list equal to the marketplace
+  manifest.
+
+## 0.5.0 - 2026-12-07
+
+- `/sitrep:setup`: pick a mode, see the plugin list and settings.json diff, confirm, apply. Visuals only
+  installs sitrep and statusline at user scope and writes `statusLine` (backup at `settings.json.bak`).
+  Logic in `setup/setup.sh plan|apply <mode>`.
+
+## 0.4.0 - 2026-12-07
+
+- AskUserQuestion dialogs draw as a card after Pibbi's ask-user band: a dim rule edge to edge above,
+  rows in the transcript's icon column and center block. The engine still draws and answers the dialog.
+
+## 0.3.0
+
+- Tool rows still working spin, background tasks included; the band above the prompt is gone.
+
+## 0.2.0
+
+- Background tasks listed above the prompt, in the right column.
+
+## 0.1.1 - 2026-12-03
+
+- Code comments no longer name private tools. No behaviour change.
+
+## 0.1.0 - 2026-12-03
+
+- First release: colored status marks, sitrep prompt rule, quiet transcript chrome, image thumbnails.

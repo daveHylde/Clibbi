@@ -1,0 +1,13 @@
+# Changelog
+
+## 0.1.2 - 2026-12-07
+
+- Context gauge turns yellow at 150k, matching context-nudge's soft note.
+
+## 0.1.1 - 2026-12-03
+
+- Removed a status icon that read a private plugin's state.
+
+## 0.1.0 - 2026-12-03
+
+- First release: model, effort, context gauge against the 250k compaction line, 5-hour and 7-day rate-limit bars, directory and git branch.

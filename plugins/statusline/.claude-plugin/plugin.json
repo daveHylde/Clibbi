@@ -1,1 +1,1 @@
-{"name":"statusline","version":"0.1.0","description":"Two-line statusline: model, effort, context gauge, rate-limit bars, directory and git branch","license":"MIT","author":{"name":"David Hyldgaard"}}
+{"name":"statusline","version":"0.1.2","description":"Two-line statusline: model, effort, context gauge, rate-limit bars, directory and git branch","license":"MIT","author":{"name":"David Hyldgaard"}}

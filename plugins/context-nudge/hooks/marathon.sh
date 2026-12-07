@@ -13,7 +13,7 @@ flag="${TMPDIR:-/tmp}/claude-marathon-$session"
 case $(jq -r '.hook_event_name // empty' <<<"$input") in
 UserPromptExpansion)
   rm -f "${TMPDIR:-/tmp}/claude-context-nudge-$session"   # switching off re-nudges right away
-  if [ -e "$flag" ]; then rm -f "$flag"; msg="Marathon off: hand-off notes from 100k, nudges from 175k, compaction at 250k."
+  if [ -e "$flag" ]; then rm -f "$flag"; msg="Marathon off: hand-off notes from 150k, nudges from 175k, compaction at 250k."
   else touch "$flag"; msg="Marathon on: no hand-off nudges, no compaction until ~900k. /marathon again to switch it off."; fi
   jq -n --arg m "$msg" '{decision: "block", reason: $m}' ;;
 PreCompact)
