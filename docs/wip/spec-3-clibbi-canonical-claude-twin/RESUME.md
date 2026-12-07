@@ -86,8 +86,10 @@
   `TICKET DONE #<n>`. Don't merge PR #12.
 - Decisions: #10 lands in `skills` (both are general-purpose). #23: all build slices done; its parity-CI criterion
   lands with #7.
-- Frontier: #11 (local-path marketplace), last open ticket.
-- Next step: pick one frontier ticket; add hook tests via `tests/<plugin>.test.sh` using `run_hook`.
+- Frontier: none for agents. #11 (local-path marketplace) relabelled `ready-for-human` 2026-12-07 with a checklist
+  comment. Decision (no user asked): blocked on merging PR #12 (main lacks style, matt-skills, verify-gate, usage-stats;
+  worktree path dies after merge) and it rewrites live stowed config shared by all sessions; needs a fresh-session check.
+- Next step: user merges PR #12, then works #11's checklist; next agent session runs the full suite + plugin validate.
 - Notes:
   - Spec #3 amended 2026-12-07 (see its last section). User wants all open tickets implemented. Its README skillOverrides line is moot: plugin skills ignore skillOverrides (see below).
   - Rebased onto main 2026-12-07.
