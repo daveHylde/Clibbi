@@ -23,7 +23,7 @@
     {
       "name": "context-nudge",
       "source": "./plugins/context-nudge",
-      "description": "Hand off to a fresh session from 150k, handoff-style compaction, /marathon opt-out"
+      "description": "Handoff-style compaction at 150k, /marathon opt-out, auto-handoff with implementation kickoff"
     },
     {
       "name": "skills",

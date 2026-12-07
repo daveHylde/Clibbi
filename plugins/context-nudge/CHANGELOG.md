@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.0 - 2026-12-07
+
+- Compaction at 150k (handoff-shaped summary) is the main flow: the hand-off nudge hook is gone. `auto-handoff` is only for the planning → implementation kickoff after `/to-tickets`; `/marathon` now only toggles compaction.
+
 ## 0.4.0 - 2026-12-07
 
 - Hand off from 150k: the firm nudge moves from 175k to 150k (repeating every 25k) and the soft 150k note is gone.

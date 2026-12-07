@@ -1,7 +1,6 @@
 #!/bin/bash
-# /marathon (user-typed only): toggles the hand-off flow off for this session — no context nudges
-# (context-nudge.sh) and no auto-compaction at the 250k autoCompactWindow, so context runs
-# toward the full window.
+# /marathon (user-typed only): toggles auto-compaction at the 150k autoCompactWindow off for this
+# session, so context runs toward the full window.
 #   UserPromptExpansion (matcher marathon): flip the per-session flag and block the expansion, so
 #     the command never reaches the model. The model cannot trigger this event.
 #   PreCompact (matcher auto): while the flag is set, block proactive auto-compaction below 900k.
@@ -12,9 +11,8 @@ session=$(jq -r '.session_id // "x"' <<<"$input")
 flag="${TMPDIR:-/tmp}/claude-marathon-$session"
 case $(jq -r '.hook_event_name // empty' <<<"$input") in
 UserPromptExpansion)
-  rm -f "${TMPDIR:-/tmp}/claude-context-nudge-$session"   # switching off re-nudges right away
-  if [ -e "$flag" ]; then rm -f "$flag"; msg="Marathon off: hand-off nudges from 150k, compaction at 250k."
-  else touch "$flag"; msg="Marathon on: no hand-off nudges, no compaction until ~900k. /marathon again to switch it off."; fi
+  if [ -e "$flag" ]; then rm -f "$flag"; msg="Marathon off: compaction at 150k."
+  else touch "$flag"; msg="Marathon on: no compaction until ~900k. /marathon again to switch it off."; fi
   jq -n --arg m "$msg" '{decision: "block", reason: $m}' ;;
 PreCompact)
   [ -e "$flag" ] || exit 0

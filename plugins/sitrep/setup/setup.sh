@@ -58,8 +58,8 @@ if [ -s "$SETTINGS" ]; then
 fi
 wanted=$(jq --argjson s "$STATUSLINE" --arg mode "$mode" \
   '.statusLine = $s
-   | if $mode == "full" then .autoCompactWindow = 250000
-     elif .autoCompactWindow == 250000 then del(.autoCompactWindow) else . end' <<<"$current")
+   | if $mode == "full" then .autoCompactWindow = 150000
+     elif .autoCompactWindow == 150000 then del(.autoCompactWindow) else . end' <<<"$current")
 
 # Clibbi plugins installed at user scope, by name.
 have=$(claude plugin list --json | jq -r --arg m "@$MARKETPLACE" \

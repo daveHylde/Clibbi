@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.0 - 2026-12-07
+
+- Context gauge reads against the 150k autoCompactWindow: yellow at 100k, red at 125k.
+
 ## 0.1.3 - 2026-12-07
 
 - Context gauge turns yellow at 125k and red at 150k, matching context-nudge's hand-off line.
