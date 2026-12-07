@@ -276,3 +276,99 @@ test_failed_uninstall_is_reported_and_settings_untouched() {
   expect_contains "$OUT" "failed to uninstall: style"
   expect_eq "$(cat "$SETTINGS")" '{"autoCompactWindow": 250000}'
 }
+
+# Dependency doctor (#17). without TOOL...: PATH keeps $T/bin and a copy of /usr/bin minus TOOLs,
+# so the script cannot find them. stub_manager NAME: a logging package manager in $T/bin; brew's
+# `install jq` puts the real jq into $T/bin.
+without() {
+  mkdir -p "$T/sys"
+  local f n
+  for f in /usr/bin/*; do
+    n=${f##*/}
+    [[ " $* " == *" $n "* ]] || ln -s "$f" "$T/sys/$n"
+  done
+  export PATH="$T/bin:$T/sys"
+}
+
+stub_manager() {
+  cat >"$T/bin/$1" <<EOS
+#!/bin/bash
+echo "$1 \$*" >>"$T/calls"
+[ "$1 \$*" = "brew install jq" ] && ln -s "$(command -v jq)" "$T/bin/jq"
+exit 0
+EOS
+  chmod +x "$T/bin/$1"
+}
+
+NO_JQ="jq brew pacman apt"
+
+test_plan_without_jq_brew_offers_brew_install() {
+  stub_claude; without $NO_JQ; stub_manager brew
+  setup plan visuals
+  expect_eq "$CODE" 0
+  expect_contains "$OUT" "jq"
+  expect_contains "$OUT" "brew install jq"
+  [[ "$(calls)" != *"brew "* ]] || fail "plan ran brew"
+}
+
+test_apply_without_jq_brew_installs_jq_and_defers_settings() {
+  stub_claude; without $NO_JQ; stub_manager brew
+  echo '{"model": "opus"}' >"$SETTINGS"
+  setup apply visuals
+  expect_eq "$CODE" 0
+  expect_contains "$(calls)" "brew install jq"
+  expect_eq "$(cat "$SETTINGS")" '{"model": "opus"}'
+  [[ "$(calls)" != *"plugin install"* ]] || fail "installed plugins without jq: $(calls)"
+  expect_contains "$OUT" "rerun /sitrep:setup"
+}
+
+test_without_jq_pacman_prints_sudo_command_never_runs_it() {
+  stub_claude; without $NO_JQ; stub_manager pacman
+  setup plan visuals
+  expect_eq "$CODE" 1
+  expect_contains "$OUT" "! sudo pacman -S jq"
+  setup apply visuals
+  expect_eq "$CODE" 1
+  expect_contains "$OUT" "! sudo pacman -S jq"
+  expect_contains "$OUT" "rerun /sitrep:setup"
+  [[ "$(calls)" != *pacman* && "$(calls)" != *"plugin install"* ]] || fail "ran: $(calls)"
+  [ ! -e "$SETTINGS" ] || fail "settings written without jq"
+}
+
+test_without_jq_apt_prints_sudo_command_never_runs_it() {
+  stub_claude; without $NO_JQ; stub_manager apt
+  echo '{"model": "opus"}' >"$SETTINGS"
+  setup apply visuals
+  expect_eq "$CODE" 1
+  expect_contains "$OUT" "! sudo apt install jq"
+  expect_eq "$(cat "$SETTINGS")" '{"model": "opus"}'
+  [[ "$(calls)" != *apt* && "$(calls)" != *"plugin install"* ]] || fail "ran: $(calls)"
+}
+
+test_without_jq_and_no_manager_prints_manual_steps() {
+  stub_claude; without $NO_JQ
+  setup plan visuals
+  expect_eq "$CODE" 1
+  expect_contains "$OUT" "https://jqlang.org/download"
+  expect_contains "$OUT" "rerun /sitrep:setup"
+}
+
+test_plan_states_nerd_font_notice() {
+  stub_claude
+  setup plan visuals
+  expect_contains "$OUT" "Nerd Font"
+  without $NO_JQ
+  setup plan visuals
+  expect_contains "$OUT" "Nerd Font"
+}
+
+test_plan_full_reports_missing_workflow_tools() {
+  stub_claude; without gh wt node
+  setup plan full
+  expect_eq "$CODE" 0
+  expect_contains "$OUT" "gh not found"
+  expect_contains "$OUT" "wt not found"
+  expect_contains "$OUT" "node not found"
+  setup plan visuals
+  [[ "$OUT" != *"not found"* ]] || fail "visuals reported workflow tools: $OUT"
+}

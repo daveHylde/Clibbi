@@ -16,7 +16,9 @@ diff, and applies them after you confirm (backup at `settings.json.bak`). Then r
 - **Visuals only**: `sitrep` and `statusline`, plus the `statusLine` setting.
 - **Full workflow**: every plugin below, plus `statusLine` and `autoCompactWindow: 250000`.
 
-The statusline needs `jq` and a Nerd Font for its icons.
+Setup checks for `jq` first: with Homebrew it offers `brew install jq`; with pacman or apt it prints the
+`! sudo …` command for you to run; then rerun `/sitrep:setup`. Icons need a Nerd Font (optional; setup
+only mentions it). Full workflow also reports a missing `gh`, `wt` or `node`.
 
 ### Manual install (advanced)
 

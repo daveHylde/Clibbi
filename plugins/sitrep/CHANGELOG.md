@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.8.0 - 2026-12-07
+
+- `/sitrep:setup` checks dependencies. Without `jq` nothing is installed or written: brew users get
+  `brew install jq` on apply, pacman/apt users the exact `! sudo …` command, others manual steps; then
+  rerun. Plan always states the Nerd Font notice; full mode also reports missing `gh`, `wt`, `node`.
+
 ## 0.7.0 - 2026-12-07
 
 - `/sitrep:setup` converges on rerun: plan lists plugins to install and uninstall; apply installs only

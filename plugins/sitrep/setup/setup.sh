@@ -6,6 +6,8 @@
 #                           uninstall user-scope Clibbi plugins outside the mode, write settings
 # Modes: visuals (sitrep + statusline), full (every plugin in the Clibbi marketplace; tests keep the
 # list equal to .claude-plugin/marketplace.json).
+# Doctor: without jq nothing is installed or written; brew users get `brew install jq` on apply, others
+# the command to run themselves. Plan also states the Nerd Font notice and, in full mode, missing gh, wt, node.
 set -o pipefail
 
 MARKETPLACE=clibbi
@@ -24,6 +26,31 @@ case "$mode" in
 esac
 
 command -v claude >/dev/null || { echo "✘ claude CLI not found on PATH; nothing changed." >&2; exit 1; }
+
+NERD_FONT="ℹ statusline and sitrep icons need a Nerd Font in your terminal (optional; setup does not install one)."
+
+if ! command -v jq >/dev/null; then
+  echo "✘ jq not found; setup and the statusline need it."
+  if command -v brew >/dev/null; then
+    if [ "$action" = plan ]; then
+      echo "Apply runs: brew install jq"
+      echo "Plugins and settings wait until jq is installed; then rerun /sitrep:setup."
+      echo "$NERD_FONT"
+      exit 0
+    fi
+    brew install jq || { echo "✘ brew install jq failed; nothing else changed." >&2; exit 1; }
+    echo "✔ jq installed. Plugins and settings not touched yet."
+    echo "➜ rerun /sitrep:setup to finish."
+    exit 0
+  fi
+  if command -v pacman >/dev/null; then echo "➜ run: ! sudo pacman -S jq"
+  elif command -v apt >/dev/null; then echo "➜ run: ! sudo apt install jq"
+  else echo "➜ install jq with your package manager or a binary from https://jqlang.org/download, and put it on PATH."
+  fi
+  echo "Nothing changed; rerun /sitrep:setup after installing jq."
+  [ "$action" = plan ] && echo "$NERD_FONT"
+  exit 1
+fi
 
 current='{}'
 if [ -s "$SETTINGS" ]; then
@@ -49,6 +76,12 @@ settings_diff() {
 }
 
 if [ "$action" = plan ]; then
+  if [ "$mode" = full ]; then
+    command -v gh >/dev/null || echo "ℹ gh not found; ship, PR and issue skills need the GitHub CLI."
+    command -v wt >/dev/null || echo "ℹ wt not found; worktree skills need worktrunk."
+    command -v node >/dev/null || echo "ℹ node not found; npx-based MCP servers (context7) need it."
+  fi
+  echo "$NERD_FONT"
   echo "Install (user scope): ${install[*]:-none}"
   echo "Uninstall (user scope): ${uninstall[*]:-none}"
   if [ "$current" = "$wanted" ]; then echo "Settings: no change"
