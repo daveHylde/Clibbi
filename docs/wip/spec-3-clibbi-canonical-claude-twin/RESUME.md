@@ -9,8 +9,18 @@
   `rules.json` + `hooks/style.sh` marker skip; PR #2 closed as replaced). #6 (`matt-skills`: verbatim
   snapshot at Pibbi's pin, `ci/check-matt-skills.sh` diffs it against upstream; `/work-ticket` and
   `/work-spec` commands carry Pibbi's /implement delta under new names so they don't shadow the skills).
+- Done 2026-12-07: #10 (`skills` 0.2.0: `context7-mcp` skill from Pibbi main, `/skills:ship-fix` from the private config,
+  unchanged; private grep clean). #23 partial: drift sync landed (context-nudge 0.2.0 150k soft/re-arm, statusline 0.1.2
+  yellow at 150k, style 0.2.0 grill rule in the ask-user rule; style test `relative_cwd` now runs from $T).
+- Supervisor mandate 2026-12-07: one ticket per turn-chain, no user questions; log decisions here; end with
+  `TICKET DONE #<n>`. Don't merge PR #12.
+- Decisions: #10 lands in `skills` (both are general-purpose). #23 still open: remaining slices are skills
+  spec-branch/autoship/catch, agents light-reviewer, verify-gate plugin, usage-stats plugin (#17 doctor and #7 CI
+  are their own tickets). verify-gate note: Pibbi's spawns reviewers itself; a Claude Stop hook can't, so light/full
+  modes must block Stop with a reason telling the model to dispatch light-reviewer / verifier+reviewers, capped by
+  round/time state. Base on dotfiles' hooks/verify-gate.sh (command-only) plus Pibbi lib.ts LIMITS.
 - Frontier: #7 (Pibbi#39 unblocked), #8 (/clear pickup), #9 (sitrep
-  ask-user card), #10 (context7-mcp, ship-fix), #23 (remaining Pibbi features: drift sync, verify-gate, usage-stats, light-reviewer, spec-branch/autoship/catch, setup doctor, wider parity; large, may span sessions; blocked only by #4, done). #7: Pibbi drops its tier/profile lines or #7 ignores them; its parity check also compares the Matt pin (`plugins/matt-skills/THIRD-PARTY.md`) and the work-ticket/work-spec delta against Pibbi's `prompts/implement*.md` (compare the delta bullets only; descriptions, the skill-path line and `disable-model-invocation` differ on purpose). #11 last.
+  ask-user card), #23 (remaining Pibbi features: drift sync, verify-gate, usage-stats, light-reviewer, spec-branch/autoship/catch, setup doctor, wider parity; large, may span sessions; blocked only by #4, done). #7: Pibbi drops its tier/profile lines or #7 ignores them; its parity check also compares the Matt pin (`plugins/matt-skills/THIRD-PARTY.md`) and the work-ticket/work-spec delta against Pibbi's `prompts/implement*.md` (compare the delta bullets only; descriptions, the skill-path line and `disable-model-invocation` differ on purpose). #11 last.
 - Next step: pick one frontier ticket; add hook tests via `tests/<plugin>.test.sh` using `run_hook`.
 - Notes:
   - Spec #3 amended 2026-12-07 (see its last section). User wants all open tickets implemented. Its README skillOverrides line is moot: plugin skills ignore skillOverrides (see below).

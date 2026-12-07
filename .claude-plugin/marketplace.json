@@ -28,7 +28,7 @@
     {
       "name": "skills",
       "source": "./plugins/skills",
-      "description": "/to-spec and /to-tickets with editor review before publishing"
+      "description": "/to-spec and /to-tickets with editor review, /ship-fix for PRs, context7-mcp skill"
     },
     {
       "name": "style",

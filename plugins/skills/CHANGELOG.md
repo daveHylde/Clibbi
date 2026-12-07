@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.0 - 2026-12-07
+
+- Added `/skills:ship-fix`: fix merge conflicts and failed CI, answer and resolve every review thread. A repo's own `.claude/skills/ship-fix/SKILL.md` wins.
+- Added the `context7-mcp` skill (Pibbi's): fetch current library docs through Context7.
+
 ## 0.1.0 - 2026-12-04
 
 - First release: `/skills:to-spec` and `/skills:to-tickets` run the `to-spec` / `to-tickets` skills, write the draft to one file, open it in your editor (`$VISUAL`, else `$EDITOR`) in a new terminal window, ask Publish / Edit again / Cancel, and end by showing everything published in full. Same delta as Pibbi 2.2.0.
