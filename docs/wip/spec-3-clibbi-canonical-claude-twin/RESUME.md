@@ -52,13 +52,20 @@
   `tests/agents.test.sh` checks name = filename for every agent, light-reviewer read-only). Decisions (no user asked):
   body verbatim bar "bash" → "Bash"; tools Read, Grep, Glob, Bash, LSP (Pibbi's read/bash/grep/find/ls/lsp); effort low,
   color orange; name kebab-case like the other agents.
+- Done 2026-12-07: #23 slice (verify-gate 0.1.0, new plugin; sitrep 0.8.1 full setup installs it; tests
+  `tests/verify-gate.test.sh`). Decisions (no user asked): one config file `.claude/verify-gate.json` `{mode, command,
+  quickTest}`, all optional, mode light default (Pibbi keeps mode in settings.json); a Stop hook can't spawn agents, so
+  the gate blocks Stop with reviewer prompts and judges the Agent tool results after the block's transcript line at the
+  next Stop; docs/lockfile-only diffs skip the whole gate (acceptance "skip-on-docs"; dotfiles behaviour); fixed
+  `command` runs in light and full before the review (Pibbi runs it only in full), failure back to the model, 2nd
+  consecutive failure → NOT VERIFIED; time cap = elapsed since the block > 5/10 min → not verified; SessionStart
+  context teaches `TASK DONE` (Pibbi's task_done guidance); no `/verify` command, no verify_gate tool, no
+  ff/merge base adjustment, single repo (hook cwd); usage events wait for the usage-stats slice.
 - Supervisor mandate 2026-12-07: one ticket per turn-chain, no user questions; log decisions here; end with
   `TICKET DONE #<n>`. Don't merge PR #12.
-- Decisions: #10 lands in `skills` (both are general-purpose). #23 still open: remaining slices are verify-gate
-  plugin, usage-stats plugin (#7 CI is its own ticket; #17 doctor done). verify-gate note: Pibbi's spawns reviewers itself; a Claude Stop hook can't, so light/full
-  modes must block Stop with a reason telling the model to dispatch light-reviewer / verifier+reviewers, capped by
-  round/time state. Base on dotfiles' hooks/verify-gate.sh (command-only) plus Pibbi lib.ts LIMITS.
-- Frontier: #7 (Pibbi#39 unblocked), #23 (remaining Pibbi features: verify-gate, usage-stats, wider parity; large, may span sessions; blocked only by #4, done). #7: Pibbi drops its tier/profile lines or #7 ignores them; its parity check also compares the Matt pin (`plugins/matt-skills/THIRD-PARTY.md`) and the work-ticket/work-spec delta against Pibbi's `prompts/implement*.md` (compare the delta bullets only; descriptions, the skill-path line and `disable-model-invocation` differ on purpose). #11 last.
+- Decisions: #10 lands in `skills` (both are general-purpose). #23 still open: remaining slices are usage-stats
+  plugin (verify-gate done) (#7 CI is its own ticket; #17 doctor done).
+- Frontier: #7 (Pibbi#39 unblocked), #23 (remaining Pibbi features: usage-stats, wider parity; large, may span sessions; blocked only by #4, done). #7: Pibbi drops its tier/profile lines or #7 ignores them; its parity check also compares the Matt pin (`plugins/matt-skills/THIRD-PARTY.md`) and the work-ticket/work-spec delta against Pibbi's `prompts/implement*.md` (compare the delta bullets only; descriptions, the skill-path line and `disable-model-invocation` differ on purpose). #11 last.
 - Next step: pick one frontier ticket; add hook tests via `tests/<plugin>.test.sh` using `run_hook`.
 - Notes:
   - Spec #3 amended 2026-12-07 (see its last section). User wants all open tickets implemented. Its README skillOverrides line is moot: plugin skills ignore skillOverrides (see below).

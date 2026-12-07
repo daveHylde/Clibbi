@@ -40,6 +40,7 @@ Install plugins one by one and add the settings yourself (see the per-plugin sec
 | `skills` | `/skills:to-spec` and `/skills:to-tickets`: review drafts in your editor before publishing. `/skills:ship-fix`: get a PR mergeable (conflicts, CI, review threads). Skills from Pibbi: `context7-mcp` (current library docs), `spec-branch` (one squash-merged PR per spec), `/skills:autoship` (PR to merge in one run), `/skills:catch` (catch ideas, then grill and publish specs). |
 | `matt-skills` | Matt Pocock's skills (grill-me, to-spec, to-tickets, implement, tdd, …), a verbatim pinned snapshot, plus `/work-ticket` and `/work-spec`. |
 | `style` | Working rules (worktrees, own-process waits, ask-user, sitrep output, subagent use, one slice, smallest change), loaded at session start. |
+| `verify-gate` | A `TASK DONE` line ends a coding task: the repo's check command runs, then a light or full subagent review of the diff. |
 
 Plugins land as they are built; see `.claude-plugin/marketplace.json` for what ships today.
 
@@ -73,6 +74,25 @@ Injected as `SessionStart` context while the plugin is enabled; the rules live i
 whitespace ignored) already appears in your own instructions: `~/.claude/CLAUDE.md` and `rules/*.md`, any
 `CLAUDE.md`, `CLAUDE.local.md`, `.claude/CLAUDE.md`, `.claude/rules/*.md` or `AGENTS.md` from the working directory up,
 and the files they `@import`. Disable the plugin to turn it off.
+
+### verify-gate
+
+Needs the `agents` plugin (the reviewers). At session start the model learns to end a finished coding task
+with a `TASK DONE` line. The Stop hook then diffs the working tree against its snapshot from the prompt; docs
+and lockfiles alone skip the gate. Configure per repo in a committed `.claude/verify-gate.json`, all keys
+optional:
+
+```json
+{ "mode": "light", "command": "npm test", "quickTest": "npx vitest related --run \"$@\"" }
+```
+
+- `command` runs first; a failure goes back to the model, a second one ends the task NOT VERIFIED.
+- `light` (default): `quickTest` runs on the changed files, then `light-reviewer`; findings go to you after 1 round.
+- `full`: `verifier`, `correctness-reviewer` and `spec-reviewer`; problems go back to the model, over to you after
+  2 rounds. A Verifier failure cannot be dismissed. `off` disables the gate.
+- A Stop hook cannot spawn subagents, so the gate blocks Stop, the model runs the reviewers, and the next Stop
+  judges their last `FINDINGS:` / `VERDICT:` lines. A missing report or one past the round cap (5 / 10 min)
+  leaves the work not verified.
 
 ### matt-skills
 

@@ -38,7 +38,7 @@ installed() {
     '. + [{id: "agents@clibbi", scope: "project"}, {id: "other@elsewhere", scope: "user"}]' >"$T/installed.json"
 }
 
-FULL="sitrep statusline agents context-nudge skills style matt-skills"
+FULL="sitrep statusline agents context-nudge skills style matt-skills verify-gate"
 
 test_plan_visuals_lists_plugins_and_diff_and_writes_nothing() {
   stub_claude
@@ -232,7 +232,7 @@ test_apply_upgrade_installs_only_missing_plugins() {
   installed sitrep statusline
   setup apply full
   expect_eq "$CODE" 0
-  expect_eq "$(grep -c '^plugin install ' "$T/calls")" 5
+  expect_eq "$(grep -c '^plugin install ' "$T/calls")" 6
   [[ "$(calls)" != *"install sitrep@"* && "$(calls)" != *"install statusline@"* ]] || fail "reinstalled: $(calls)"
   [[ "$(calls)" != *uninstall* ]] || fail "uninstalled: $(calls)"
 }

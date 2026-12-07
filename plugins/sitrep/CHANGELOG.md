@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.1 - 2026-12-07
+
+- `/sitrep:setup` full workflow also installs `verify-gate`.
+
 ## 0.8.0 - 2026-12-07
 
 - `/sitrep:setup` checks dependencies. Without `jq` nothing is installed or written: brew users get

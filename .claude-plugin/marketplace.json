@@ -39,6 +39,11 @@
       "name": "matt-skills",
       "source": "./plugins/matt-skills",
       "description": "Matt Pocock's skills, verbatim pinned snapshot (40 skills), plus /work-ticket and /work-spec"
+    },
+    {
+      "name": "verify-gate",
+      "source": "./plugins/verify-gate",
+      "description": "TASK DONE runs the repo check command, then light or full subagent review of the diff"
     }
   ]
 }
