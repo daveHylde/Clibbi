@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.2 - 2026-12-07
+
+- Context gauge turns yellow at 150k, matching context-nudge's soft note.
+
 ## 0.1.1 - 2026-12-03
 
 - Removed a status icon that read a private plugin's state.

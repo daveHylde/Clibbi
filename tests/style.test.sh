@@ -84,7 +84,10 @@ test_reads_a_claude_md_over_the_argv_limit() {
 
 test_relative_cwd_terminates() {
   export HOME="$T/home"; mkdir -p "$HOME"
+  # From $T: run from the repo, the walk up would reach the real ~/.claude/CLAUDE.md.
+  cd "$T" || fail "cd $T"
   run_hook style SessionStart <<<'{"hook_event_name": "SessionStart", "cwd": "rel/dir"}'
+  cd - >/dev/null || fail "cd back"
   [ "$CODE" -eq 0 ] || fail "exit $CODE: $ERR"
   expect_contains "$(context)" "## One slice per session"
 }

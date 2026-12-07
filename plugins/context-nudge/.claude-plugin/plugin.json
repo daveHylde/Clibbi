@@ -1,1 +1,1 @@
-{ "name": "context-nudge", "version": "0.1.0", "description": "Hand off to a fresh session before context degrades: notes at 100k, nudges from 175k, handoff-style compaction at 250k, /marathon to opt out", "author": { "name": "David Hyldgaard" }, "license": "MIT" }
+{ "name": "context-nudge", "version": "0.2.0", "description": "Hand off to a fresh session before context degrades: notes at 150k, nudges from 175k, handoff-style compaction at 250k, /marathon to opt out", "author": { "name": "David Hyldgaard" }, "license": "MIT" }

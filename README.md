@@ -16,7 +16,7 @@ A Claude Code distro, packaged as a plugin marketplace.
 | `sitrep` | Mod: sitrep-style prompt bar. |
 | `statusline` | Statusline script (needs one settings line, below). |
 | `agents` | Subagents: explore, researcher, browser, diagnoser, verifier, reviewers. |
-| `context-nudge` | Hooks that nudge a handoff at 100k / 175k / 250k tokens, plus the `auto-handoff` skill. |
+| `context-nudge` | Hooks that nudge a handoff at 150k / 175k / 250k tokens, plus the `auto-handoff` skill. |
 | `skills` | `/skills:to-spec` and `/skills:to-tickets`: review drafts in your editor before publishing. General-purpose skills (tdd, diagnosing-bugs, codebase-design, …) to come. |
 | `matt-skills` | Matt Pocock's skills (grill-me, to-spec, to-tickets, implement, tdd, …), a verbatim pinned snapshot, plus `/work-ticket` and `/work-spec`. |
 | `style` | Working rules (worktrees, own-process waits, ask-user, sitrep output, subagent use, one slice, smallest change), loaded at session start. |
