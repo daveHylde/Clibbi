@@ -21,11 +21,11 @@ test_no_pi_tool_names_or_paths_remain() {
   expect_empty "$hits"
 }
 
-test_to_spec_and_to_tickets_exist_once_and_self_contained() {
+test_to_spec_and_to_tickets_ship_once_under_upstream_names() {
   local s
   for s in to-spec to-tickets; do
-    [ ! -e "$REPO/plugins/matt-skills/skills/engineering/$s" ] || fail "matt-skills still ships $s"
-    grep -q '^## Process' "$REPO/plugins/skills/commands/$s.md" || fail "$s command lacks the upstream steps"
-    ! grep -q "Use the \`$s\` skill" "$REPO/plugins/skills/commands/$s.md" || fail "$s command still loads the skill"
+    [ -f "$REPO/plugins/matt-skills/skills/engineering/$s/SKILL.md" ] || fail "matt-skills lacks $s"
+    [ ! -e "$REPO/plugins/skills/commands/$s.md" ] || fail "skills plugin still ships $s"
   done
+  [ ! -e "$REPO/plugins/matt-skills/commands" ] || fail "matt-skills still ships wrapper commands"
 }

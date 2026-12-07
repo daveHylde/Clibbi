@@ -29,7 +29,7 @@ Done when every item sits in exactly one theme and the user has picked the kept 
 For each kept theme, in the order the user prefers (ask if more than one):
 
 1. **Grill** it: use the `grilling` skill and follow it, scoped to this theme's items, using the Explore findings as facts.
-2. **Spec**: run `/skills:to-spec` through the `Skill` tool and follow it for this theme.
-3. **Tickets**: run `/skills:to-tickets` through the `Skill` tool and follow it, breaking that spec into tickets.
+2. **Spec**: run `/to-spec` through the `Skill` tool and follow it for this theme.
+3. **Tickets**: run `/to-tickets` through the `Skill` tool and follow it, breaking that spec into tickets.
 
 Done when every kept theme has a published spec and its tickets. Close with one line per theme: the spec link and its ticket links.
