@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.4.0 - 2026-12-07
+
+- AskUserQuestion dialogs draw as a card after Pibbi's ask-user band: a dim rule edge to edge above,
+  rows in the transcript's icon column and center block. The engine still draws and answers the dialog.
+
+## 0.3.0
+
+- Tool rows still working spin, background tasks included; the band above the prompt is gone.
+
+## 0.2.0
+
+- Background tasks listed above the prompt, in the right column.
+
 ## 0.1.1 - 2026-12-03
 
 - Code comments no longer name private tools. No behaviour change.
