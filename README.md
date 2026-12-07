@@ -36,7 +36,7 @@ Install plugins one by one and add the settings yourself (see the per-plugin sec
 | `sitrep` | Mod: sitrep-style prompt bar. |
 | `statusline` | Statusline script (needs one settings line, below). |
 | `agents` | Subagents: explore, researcher, browser, diagnoser, verifier, reviewers (correctness, spec, light). |
-| `context-nudge` | Hooks that nudge a handoff at 150k / 175k / 250k tokens, plus the `auto-handoff` skill. |
+| `context-nudge` | Hooks that nudge a handoff at 150k / 175k / 250k tokens, plus the `auto-handoff` skill (in-place `/clear` inside herdr, implementation kickoff after `/to-tickets`). |
 | `skills` | `/skills:ship-fix`: get a PR mergeable (conflicts, CI, review threads). Also `context7-mcp` (current library docs), `spec-branch` (one squash-merged PR per spec), `/skills:autoship` (PR to merge in one run), `/skills:catch` (catch ideas, then grill and publish specs). |
 | `matt-skills` | Matt Pocock's skills (grill-me, implement, tdd, …), a verbatim pinned snapshot under upstream names. |
 | `style` | Working rules (worktrees, own-process waits, ask-user, sitrep output, subagent use, one slice, ready-for-human steps, smallest change), loaded at session start. |
@@ -64,9 +64,14 @@ Compaction is the fallback, so give it the 250k line the nudges assume, in `~/.c
 ```
 
 `/context-nudge:marathon` switches the flow off (and on) for one session. When the nudge fires,
-the `auto-handoff` skill writes a handoff document to the plugin data dir and tells you to run
-`/clear`. The fresh session gets the newest doc for the same project written in the last hour, once;
-a normal startup or resume gets nothing. No terminal multiplexer needed.
+the `auto-handoff` skill writes a handoff document to the plugin data dir. Inside
+[herdr](https://herdr.dev) it then runs `/clear` in the same pane once the turn ends and tells the
+fresh session to continue, with no keystroke from you; elsewhere it tells you to run `/clear`. The
+fresh session gets the newest doc for the same project written in the last hour, once; a normal
+startup or resume gets nothing.
+
+After `/to-tickets` publishes tickets, the skill asks whether to implement in this session (the
+same in-place handoff, kicking off `/implement <n>` or `/implement-spec <n>`) or in a new herdr tab.
 
 ### style
 
