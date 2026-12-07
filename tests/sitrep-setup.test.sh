@@ -157,7 +157,7 @@ test_plan_full_shows_auto_compact_window_in_diff() {
   echo '{"model": "opus"}' >"$SETTINGS"
   setup plan full
   expect_eq "$CODE" 0
-  expect_contains "$OUT" '+  "autoCompactWindow": 250000'
+  expect_contains "$OUT" '+  "autoCompactWindow": 150000'
   expect_contains "$OUT" '+  "statusLine": {'
   expect_eq "$(cat "$SETTINGS")" '{"model": "opus"}'
 }
@@ -168,7 +168,7 @@ test_apply_full_writes_auto_compact_window_keeps_other_keys() {
   setup apply full
   expect_eq "$CODE" 0
   expect_eq "$(jq -c '{model, autoCompactWindow, t: .statusLine.type}' "$SETTINGS")" \
-    '{"model":"opus","autoCompactWindow":250000,"t":"command"}'
+    '{"model":"opus","autoCompactWindow":150000,"t":"command"}'
 }
 
 test_apply_visuals_leaves_auto_compact_window_alone() {
@@ -205,7 +205,7 @@ test_apply_downgrade_uninstalls_workflow_plugins_at_user_scope() {
 test_apply_downgrade_removes_auto_compact_window_written_by_setup() {
   stub_claude '[{"name": "clibbi"}]'
   installed $FULL
-  echo '{"model": "opus", "autoCompactWindow": 250000}' >"$SETTINGS"
+  echo '{"model": "opus", "autoCompactWindow": 150000}' >"$SETTINGS"
   setup apply visuals
   expect_eq "$CODE" 0
   expect_eq "$(jq -c '{model, a: (has("autoCompactWindow"))}' "$SETTINGS")" '{"model":"opus","a":false}'
@@ -213,9 +213,9 @@ test_apply_downgrade_removes_auto_compact_window_written_by_setup() {
 
 test_plan_downgrade_shows_auto_compact_window_removal() {
   stub_claude
-  echo '{"autoCompactWindow": 250000}' >"$SETTINGS"
+  echo '{"autoCompactWindow": 150000}' >"$SETTINGS"
   setup plan visuals
-  expect_contains "$OUT" '-  "autoCompactWindow": 250000'
+  expect_contains "$OUT" '-  "autoCompactWindow": 150000'
   expect_eq "$(grep -c '^+.*autoCompactWindow' <<<"$OUT")" 0
 }
 
@@ -255,7 +255,7 @@ test_same_mode_rerun_visuals_changes_nothing() {
 }
 
 test_same_mode_rerun_full_changes_nothing() {
-  same_mode_rerun full "$FULL" "$(jq -n '{statusLine: {type: "command", command: "bash ~/.claude/plugins/data/statusline-clibbi/statusline.sh", hideVimModeIndicator: true}, autoCompactWindow: 250000}')"
+  same_mode_rerun full "$FULL" "$(jq -n '{statusLine: {type: "command", command: "bash ~/.claude/plugins/data/statusline-clibbi/statusline.sh", hideVimModeIndicator: true}, autoCompactWindow: 150000}')"
 }
 
 test_same_mode_rerun_fixes_drift() {
@@ -270,11 +270,11 @@ test_same_mode_rerun_fixes_drift() {
 test_failed_uninstall_is_reported_and_settings_untouched() {
   stub_claude '[{"name": "clibbi"}]'
   installed $FULL
-  echo '{"autoCompactWindow": 250000}' >"$SETTINGS"
+  echo '{"autoCompactWindow": 150000}' >"$SETTINGS"
   FAIL_INSTALL=style setup apply visuals
   expect_eq "$CODE" 1
   expect_contains "$OUT" "failed to uninstall: style"
-  expect_eq "$(cat "$SETTINGS")" '{"autoCompactWindow": 250000}'
+  expect_eq "$(cat "$SETTINGS")" '{"autoCompactWindow": 150000}'
 }
 
 # Dependency doctor (#17). without TOOL...: PATH keeps $T/bin and a copy of /usr/bin minus TOOLs,

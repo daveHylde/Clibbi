@@ -14,7 +14,7 @@ A Claude Code distro, packaged as a plugin marketplace.
 diff, and applies them after you confirm (backup at `settings.json.bak`). Then run `/reload-plugins`.
 
 - **Visuals only**: `sitrep` and `statusline`, plus the `statusLine` setting.
-- **Full workflow**: every plugin below, plus `statusLine` and `autoCompactWindow: 250000`.
+- **Full workflow**: every plugin below, plus `statusLine` and `autoCompactWindow: 150000`.
 
 Setup checks for `jq` first: with Homebrew it offers `brew install jq`; with pacman or apt it prints the
 `! sudo …` command for you to run; then rerun `/sitrep:setup`. Icons need a Nerd Font (optional; setup
@@ -36,7 +36,7 @@ Install plugins one by one and add the settings yourself (see the per-plugin sec
 | `sitrep` | Mod: sitrep-style prompt bar. |
 | `statusline` | Statusline script (needs one settings line, below). |
 | `agents` | Subagents: explore, researcher, browser, diagnoser, verifier, reviewers (correctness, spec, light). |
-| `context-nudge` | Hooks that nudge a handoff from 150k tokens, compaction at 250k, plus the `auto-handoff` skill (in-place `/clear` inside herdr, implementation kickoff after `/to-tickets`). |
+| `context-nudge` | Handoff-shaped compaction at 150k tokens, `/marathon` to opt out, plus the `auto-handoff` skill (in-place `/clear` inside herdr, implementation kickoff after `/to-tickets`). |
 | `skills` | `/skills:ship-fix`: get a PR mergeable (conflicts, CI, review threads). Also `context7-mcp` (current library docs), `spec-branch` (one squash-merged PR per spec), `/skills:autoship` (PR to merge in one run), `/skills:catch` (catch ideas, then grill and publish specs). |
 | `matt-skills` | Matt Pocock's skills (grill-me, implement, tdd, …), a verbatim pinned snapshot under upstream names. |
 | `style` | Working rules (worktrees, own-process waits, ask-user, sitrep output, subagent use, one slice, ready-for-human steps, smallest change), loaded at session start. |
@@ -57,21 +57,21 @@ the first session with the plugin enabled). Needs `jq` and a Nerd Font.
 
 ### context-nudge setup
 
-Compaction is the fallback, so give it the 250k line the nudges assume, in `~/.claude/settings.json`:
+Long sessions compact at 150k; a PreCompact hook makes the summary a handoff document. Set the
+line in `~/.claude/settings.json`:
 
 ```json
-{ "autoCompactWindow": 250000 }
+{ "autoCompactWindow": 150000 }
 ```
 
-`/context-nudge:marathon` switches the flow off (and on) for one session. When the nudge fires,
-the `auto-handoff` skill writes a handoff document to the plugin data dir. Inside
-[herdr](https://herdr.dev) it then runs `/clear` in the same pane once the turn ends and tells the
-fresh session to continue, with no keystroke from you; elsewhere it tells you to run `/clear`. The
-fresh session gets the newest doc for the same project written in the last hour, once; a normal
-startup or resume gets nothing.
+`/context-nudge:marathon` switches compaction off (and on) for one session.
 
-After `/to-tickets` publishes tickets, the skill asks whether to implement in this session (the
-same in-place handoff, kicking off `/implement <n>` or `/implement-spec <n>`) or in a new herdr tab.
+Handoff is only for planning → implementation. After `/to-tickets` publishes tickets, the
+`auto-handoff` skill asks whether to implement in this session or in a new herdr tab; the kickoff is
+`/implement <n>` or `/implement-spec <n>`. In this session it writes a handoff document to the plugin
+data dir, then inside [herdr](https://herdr.dev) runs `/clear` in the same pane once the turn ends and
+submits the kickoff, with no keystroke from you; elsewhere it tells you to run `/clear`. The fresh
+session gets the newest doc for the same project written in the last hour, once.
 
 ### style
 

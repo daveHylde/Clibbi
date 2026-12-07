@@ -20,7 +20,7 @@ test_renders_model_effort_context_and_branch() {
   status
   expect_contains "$LINE" "Opus"
   expect_contains "$LINE" "high"
-  expect_contains "$LINE" "42k/250k"
+  expect_contains "$LINE" "42k/150k"
   expect_contains "$LINE" "feat-x"
 }
 
