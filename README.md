@@ -37,8 +37,8 @@ Install plugins one by one and add the settings yourself (see the per-plugin sec
 | `statusline` | Statusline script (needs one settings line, below). |
 | `agents` | Subagents: explore, researcher, browser, diagnoser, verifier, reviewers (correctness, spec, light). |
 | `context-nudge` | Hooks that nudge a handoff at 150k / 175k / 250k tokens, plus the `auto-handoff` skill. |
-| `skills` | `/skills:to-spec` and `/skills:to-tickets`: review drafts in your editor before publishing. `/skills:ship-fix`: get a PR mergeable (conflicts, CI, review threads). Also `context7-mcp` (current library docs), `spec-branch` (one squash-merged PR per spec), `/skills:autoship` (PR to merge in one run), `/skills:catch` (catch ideas, then grill and publish specs). |
-| `matt-skills` | Matt Pocock's skills (grill-me, implement, tdd, …), a verbatim pinned snapshot minus to-spec and to-tickets (in `skills`), plus `/work-ticket` and `/work-spec`. |
+| `skills` | `/skills:ship-fix`: get a PR mergeable (conflicts, CI, review threads). Also `context7-mcp` (current library docs), `spec-branch` (one squash-merged PR per spec), `/skills:autoship` (PR to merge in one run), `/skills:catch` (catch ideas, then grill and publish specs). |
+| `matt-skills` | Matt Pocock's skills (grill-me, implement, tdd, …), a verbatim pinned snapshot under upstream names. |
 | `style` | Working rules (worktrees, own-process waits, ask-user, sitrep output, subagent use, one slice, ready-for-human steps, smallest change), loaded at session start. |
 | `verify-gate` | A `TASK DONE` line ends a coding task: the repo's check command runs, then a light or full subagent review of the diff. |
 | `usage-stats` | Local usage stats (tools, skills, commands, errors, handoffs, subagent writes, gate verdicts); `/usage-stats:stats [days]` reports them. |
@@ -107,18 +107,14 @@ where general-purpose subagents made more than 3 writes. Plain `/stats` is Claud
 ### matt-skills
 
 Ships [Matt Pocock's skills](https://github.com/mattpocock/skills) unmodified at a pinned commit; attribution, the commit and refresh steps are in
-`plugins/matt-skills/THIRD-PARTY.md`. `to-spec` and `to-tickets` are left out: the `skills`
-plugin's `/skills:to-spec` and `/skills:to-tickets` carry their steps, so each exists once
-(install `skills` alongside `matt-skills`). The everyday loop:
+`plugins/matt-skills/THIRD-PARTY.md`. Skills keep their upstream names; Clibbi adds no copies or
+wrappers. The everyday loop:
 
 ```text
-/grill-me → /skills:to-spec → /skills:to-tickets → /work-ticket <n> → /code-review → /retro
+/grill-me → /to-spec → /to-tickets → /implement <n> → /code-review → /retro
 ```
 
-`/work-ticket` and `/work-spec` run the vendored `implement` and `implement-spec` skills on their own
-branch and worktree (`<n>-<slug>`, or `spec/<n>-<slug>` with ticket branches off it), resume an
-existing branch from `docs/wip/<branch>/RESUME.md` (`/` in the branch becomes `-`), and refuse work that has no published ticket or
-spec. `/implement` and `/implement-spec` stay the plain upstream skills.
+`/implement-spec <n>` works through a whole spec's tickets.
 
 Plugins cannot set `skillOverrides`, and Claude Code ignores it for plugin skills ("Plugin skills
 are not affected by `skillOverrides`"). Upstream's own frontmatter already makes the flow skills

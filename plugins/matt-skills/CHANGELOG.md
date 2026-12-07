@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.0 - 2026-12-07
+
+- Restored `to-spec` and `to-tickets` verbatim (40 skills): Matt's skills keep upstream names. Removed the `/work-ticket` and `/work-spec` wrappers; use upstream `/implement` and `/implement-spec`.
+
 ## 0.2.1 - 2026-12-07
 
 - The upstream pin is Clibbi's own; refresh no longer follows Pibbi's pin.

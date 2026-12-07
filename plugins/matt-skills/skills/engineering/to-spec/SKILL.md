@@ -1,11 +1,8 @@
 ---
+name: to-spec
 description: "Turn the current conversation into a spec and publish it to the project issue tracker: no interview, just synthesis of what you've already discussed."
-argument-hint: "[context]"
+disable-model-invocation: true
 ---
-
-Follow the `to-spec` steps below. Context: $ARGUMENTS
-
-<!-- Steps: mattpocock/skills `skills/engineering/to-spec/SKILL.md` at fe3b143d813e0d9f0b22531e4e4c5f239745d643, unmodified; MIT, see ../THIRD-PARTY.md. -->
 
 This skill takes the current conversation context and codebase understanding and produces a spec. Do NOT interview the user; just synthesize what you already know.
 
@@ -76,8 +73,3 @@ A description of the things that are out of scope for this spec.
 Any further notes about the feature.
 
 </spec-template>
-
-Clibbi adds, in place of publishing straight after writing the spec in step 3:
-
-- **Editor review before publishing.** Write the spec to one markdown file in a temp directory. Open it in the user's editor inside a new terminal window, which waits until the window closes and suits terminal and window editors alike: `xdg-terminal-exec sh -c '${VISUAL:-${EDITOR:-vi}} "$1"' _ <file> >/dev/null 2>&1` (else `$TERMINAL -e` the same way; editing takes minutes, so run it in the background if foreground commands are capped). No terminal can open (SSH, no display) → give the user the path. Re-read the file: the user's edits win. Then ask through the ask-user tool: _Publish_, _Edit again_ (reopen), or _Cancel_. Publish exactly the file's content.
-- **Show what was published.** End the final reply with the published spec in full: title and link, then the body rendered as markdown.

@@ -28,7 +28,7 @@
     {
       "name": "skills",
       "source": "./plugins/skills",
-      "description": "/to-spec and /to-tickets with editor review, /ship-fix for PRs, context7-mcp skill"
+      "description": "/ship-fix for PRs; spec-branch, autoship, catch and context7-mcp skills"
     },
     {
       "name": "style",
@@ -38,7 +38,7 @@
     {
       "name": "matt-skills",
       "source": "./plugins/matt-skills",
-      "description": "Matt Pocock's skills, verbatim pinned snapshot (38 skills; to-spec and to-tickets are in skills), plus /work-ticket and /work-spec"
+      "description": "Matt Pocock's skills, verbatim pinned snapshot (40 skills) under upstream names"
     },
     {
       "name": "verify-gate",
