@@ -180,6 +180,7 @@ test('a background shell row spins left of its icon until stopped', async ($, on
 })
 
 const ASK = {
+  tool: 'AskUserQuestion',
   tool_use_id: 'ask1',
   questions: [{ question: 'Pick one?', header: 'Pick', multiSelect: false, options: [{ label: 'Alpha', description: 'first' }, { label: 'Beta', description: 'second' }] }],
 }
