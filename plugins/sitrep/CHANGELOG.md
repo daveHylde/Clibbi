@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.6.0 - 2026-12-07
+
+- `/sitrep:setup` full workflow mode: installs every Clibbi marketplace plugin at user scope and writes
+  `autoCompactWindow: 250000` next to `statusLine`. A test keeps the full list equal to the marketplace
+  manifest.
+
 ## 0.5.0 - 2026-12-07
 
 - `/sitrep:setup`: pick a mode, see the plugin list and settings.json diff, confirm, apply. Visuals only

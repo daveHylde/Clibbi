@@ -2,7 +2,8 @@
 # Clibbi setup, run by /sitrep:setup.
 #   setup.sh plan <mode>    print the plugins to install and the settings.json diff; writes nothing
 #   setup.sh apply <mode>   add the marketplace, install the plugins at user scope, write settings
-# Modes: visuals (sitrep + statusline).
+# Modes: visuals (sitrep + statusline), full (every plugin in the Clibbi marketplace; tests keep the
+# list equal to .claude-plugin/marketplace.json).
 set -o pipefail
 
 MARKETPLACE=clibbi
@@ -10,12 +11,13 @@ MARKETPLACE_SOURCE=daveHylde/Clibbi
 SETTINGS="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json"
 STATUSLINE='{"type": "command", "command": "bash ~/.claude/plugins/data/statusline-clibbi/statusline.sh", "hideVimModeIndicator": true}'
 
-usage() { echo "usage: setup.sh plan|apply visuals" >&2; exit 2; }
+usage() { echo "usage: setup.sh plan|apply visuals|full" >&2; exit 2; }
 
 action=$1 mode=$2
 [[ "$action" == plan || "$action" == apply ]] || usage
 case "$mode" in
   visuals) plugins=(sitrep statusline) ;;
+  full) plugins=(sitrep statusline agents context-nudge skills style matt-skills) ;;
   *) usage ;;
 esac
 
@@ -25,7 +27,8 @@ current='{}'
 if [ -s "$SETTINGS" ]; then
   current=$(jq . "$SETTINGS") || { echo "✘ $SETTINGS is not valid JSON; nothing changed." >&2; exit 1; }
 fi
-wanted=$(jq --argjson s "$STATUSLINE" '.statusLine = $s' <<<"$current")
+wanted=$(jq --argjson s "$STATUSLINE" --arg mode "$mode" \
+  '.statusLine = $s | if $mode == "full" then .autoCompactWindow = 250000 else . end' <<<"$current")
 
 settings_diff() {
   diff -u --label "$SETTINGS" --label "$SETTINGS (new)" <(echo "$current") <(echo "$wanted")

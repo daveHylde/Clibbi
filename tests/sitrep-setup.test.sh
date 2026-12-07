@@ -119,3 +119,50 @@ test_invalid_settings_json_changes_nothing() {
   expect_eq "$(cat "$SETTINGS")" '{oops'
   [[ "$(calls)" != *install* ]] || fail "installed despite bad settings"
 }
+
+# full_plugins: the full-mode list as plan prints it, one per line, sorted.
+full_plugins() {
+  setup plan full
+  sed -n 's/^Install (user scope): //p' <<<"$OUT" | tr ' ' '\n' | sort
+}
+
+test_full_mode_matches_marketplace_manifest() {
+  stub_claude
+  expect_eq "$(full_plugins)" "$(jq -r '.plugins[].name' "$REPO/.claude-plugin/marketplace.json" | sort)"
+}
+
+test_apply_full_installs_every_marketplace_plugin_at_user_scope() {
+  stub_claude
+  setup apply full
+  expect_eq "$CODE" 0
+  local p
+  for p in $(jq -r '.plugins[].name' "$REPO/.claude-plugin/marketplace.json"); do
+    expect_contains "$(calls)" "plugin install $p@clibbi -s user"
+  done
+}
+
+test_plan_full_shows_auto_compact_window_in_diff() {
+  stub_claude
+  echo '{"model": "opus"}' >"$SETTINGS"
+  setup plan full
+  expect_eq "$CODE" 0
+  expect_contains "$OUT" '+  "autoCompactWindow": 250000'
+  expect_contains "$OUT" '+  "statusLine": {'
+  expect_eq "$(cat "$SETTINGS")" '{"model": "opus"}'
+}
+
+test_apply_full_writes_auto_compact_window_keeps_other_keys() {
+  stub_claude
+  echo '{"model": "opus", "autoCompactWindow": 1}' >"$SETTINGS"
+  setup apply full
+  expect_eq "$CODE" 0
+  expect_eq "$(jq -c '{model, autoCompactWindow, t: .statusLine.type}' "$SETTINGS")" \
+    '{"model":"opus","autoCompactWindow":250000,"t":"command"}'
+}
+
+test_apply_visuals_leaves_auto_compact_window_alone() {
+  stub_claude
+  echo '{"autoCompactWindow": 123}' >"$SETTINGS"
+  setup apply visuals
+  expect_eq "$(jq .autoCompactWindow "$SETTINGS")" 123
+}

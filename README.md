@@ -6,6 +6,24 @@ A Claude Code distro, packaged as a plugin marketplace.
 
 ```
 /plugin marketplace add daveHylde/Clibbi
+/plugin install sitrep@clibbi
+/sitrep:setup
+```
+
+`/sitrep:setup` asks for a mode, shows the plugins it will install and the `~/.claude/settings.json`
+diff, and applies them after you confirm (backup at `settings.json.bak`). Then run `/reload-plugins`.
+
+- **Visuals only**: `sitrep` and `statusline`, plus the `statusLine` setting.
+- **Full workflow**: every plugin below, plus `statusLine` and `autoCompactWindow: 250000`.
+
+The statusline needs `jq` and a Nerd Font for its icons.
+
+### Manual install (advanced)
+
+Install plugins one by one and add the settings yourself (see the per-plugin sections below):
+
+```
+/plugin marketplace add daveHylde/Clibbi
 /plugin install <plugin>@clibbi
 ```
 
