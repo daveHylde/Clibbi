@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.5.0 - 2026-12-07
+
+- `/sitrep:setup`: pick a mode, see the plugin list and settings.json diff, confirm, apply. Visuals only
+  installs sitrep and statusline at user scope and writes `statusLine` (backup at `settings.json.bak`).
+  Logic in `setup/setup.sh plan|apply <mode>`.
+
 ## 0.4.0 - 2026-12-07
 
 - AskUserQuestion dialogs draw as a card after Pibbi's ask-user band: a dim rule edge to edge above,
