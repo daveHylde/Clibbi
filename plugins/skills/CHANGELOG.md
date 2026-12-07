@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.0 - 2026-12-07
+
+- Added Pibbi's `spec-branch`, `autoship` and `catch` skills, adapted to Claude Code: `AskUserQuestion`, background `Explore` agents, `.claude/skills/autoship/SKILL.md` local override, and the verify-gate step ends a turn with `TASK DONE` instead of calling a tool. `autoship` and `catch` are user-only (`/skills:autoship`, `/skills:catch`).
+
 ## 0.2.0 - 2026-12-07
 
 - Added `/skills:ship-fix`: fix merge conflicts and failed CI, answer and resolve every review thread. A repo's own `.claude/skills/ship-fix/SKILL.md` wins.

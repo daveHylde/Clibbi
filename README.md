@@ -37,7 +37,7 @@ Install plugins one by one and add the settings yourself (see the per-plugin sec
 | `statusline` | Statusline script (needs one settings line, below). |
 | `agents` | Subagents: explore, researcher, browser, diagnoser, verifier, reviewers. |
 | `context-nudge` | Hooks that nudge a handoff at 150k / 175k / 250k tokens, plus the `auto-handoff` skill. |
-| `skills` | `/skills:to-spec` and `/skills:to-tickets`: review drafts in your editor before publishing. `/skills:ship-fix`: get a PR mergeable (conflicts, CI, review threads). `context7-mcp` skill for current library docs. |
+| `skills` | `/skills:to-spec` and `/skills:to-tickets`: review drafts in your editor before publishing. `/skills:ship-fix`: get a PR mergeable (conflicts, CI, review threads). Skills from Pibbi: `context7-mcp` (current library docs), `spec-branch` (one squash-merged PR per spec), `/skills:autoship` (PR to merge in one run), `/skills:catch` (catch ideas, then grill and publish specs). |
 | `matt-skills` | Matt Pocock's skills (grill-me, to-spec, to-tickets, implement, tdd, …), a verbatim pinned snapshot, plus `/work-ticket` and `/work-spec`. |
 | `style` | Working rules (worktrees, own-process waits, ask-user, sitrep output, subagent use, one slice, smallest change), loaded at session start. |
 
