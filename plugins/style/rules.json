@@ -77,7 +77,8 @@
     "body": [
       "Main owns decisions and writes the code; delegate reading and waiting, inlining only a single targeted check.",
       "Codebase questions and orientation before an edit (references, consumers, patterns, rules) → one Explore call with a combined brief stating breadth; web and docs → researcher; browser → browser; hard bug → diagnoser. Run independent read-only agents in parallel.",
-      "General-purpose subagents only make small, fully specified mechanical writes (codegen, bulk rename, fixture update), one writer per change; open reading goes to Explore or researcher.",
+      "General-purpose subagents only make small, fully specified mechanical writes (codegen, bulk rename, fixture update) or `/implement-spec` tickets, one writer per change; open reading goes to Explore or researcher.",
+      "`/implement-spec`, `/implement` and `/to-tickets` also follow the `spec-owner` skill.",
       "Filter bulk output before reading; keep subagent reports ≤12 lines, verify a claim with one targeted check.",
       "After code changes → verifier; on non-trivial diffs also correctness-reviewer and spec-reviewer, in parallel."
     ]

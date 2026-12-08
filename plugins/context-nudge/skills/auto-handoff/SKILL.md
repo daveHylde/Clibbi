@@ -1,10 +1,10 @@
 ---
 name: auto-handoff
 description: Hand off from planning to implementation once /to-tickets has published tickets. Use only then; long sessions otherwise compact at 150k.
-allowed-tools: Bash(bash ${CLAUDE_PLUGIN_ROOT}/hooks/handoff-switch.sh *)
+allowed-tools: Bash(bash ${CLAUDE_PLUGIN_ROOT}/hooks/handoff-switch.sh *), Bash(herdr *)
 ---
 
-Handing off is only for the move from planning to implementation: once `/to-tickets` has published tickets, start with the card in **Speccing → implementation** below. Anything else that runs long compacts at 150k with a handoff-shaped summary. Steps 1–3 are the in-place handoff that card's **This session** uses.
+Handing off is only for the move from planning to implementation: once `/to-tickets` has published tickets, start with the card in **Speccing → implementation** below. Anything else that runs long compacts at 150k with a handoff-shaped summary. Steps 1–3 are the in-place handoff that card's **This session** and **Subagents** use.
 
 1. **Pick the moment.** Finish the step in progress (an edit with its check, a running command). Do not hand off mid-change or with a failing check you have not recorded. The switch ends this session, with its running background agents, workflows and shells, so wait for them and carry their results into the document. If you cannot wait, list what was dropped so the next session can rerun it.
 2. **Write the handoff document** to `${CLAUDE_PLUGIN_DATA}/handoffs/<YYYYMMDD-HHMMSS>.md` (create the directory), not the workspace. Its first line is exactly `Project: <absolute primary working directory>`; the `/clear` pickup matches on it. Sections:
@@ -23,6 +23,9 @@ Handing off is only for the move from planning to implementation: once `/to-tick
 
 When `/to-tickets` has published its tickets, speccing is done; implementation starts in a clean session. The kickoff is `/implement-spec <n>` with the spec's issue number when it has several tickets, else `/implement <n>` with the ticket's.
 
-1. **Ask** with one `AskUserQuestion` card, two options: **This session** (Recommended: hand off here) and **New tab** (implement in a new herdr tab; this session stays open). Outside herdr (`HERDR_PANE_ID` unset) skip the card and use **This session**.
-2. **This session:** do steps 1–3 above, with the kickoff as the document's next step.
-3. **New tab:** run `bash ${CLAUDE_PLUGIN_ROOT}/hooks/handoff-switch.sh tab <n>-<slug> "<kickoff>"` (slug: two or three words of the ticket title) and report the tab in one line. No handoff document: the ticket holds the work.
+1. **Ask** with one `AskUserQuestion` card. Outside herdr (`HERDR_PANE_ID` unset) skip the card and use **This session** (**Subagents** for `/implement-spec`).
+   - `/implement-spec` kickoff, two options: **Subagents** (Recommended: hand off here; this session owns the spec and runs each ticket in a subagent) and **New window** (a new herdr workspace holds a spec-owner agent and one tab per ticket).
+   - `/implement` kickoff, two options: **This session** (Recommended: hand off here) and **New tab** (implement in a new herdr tab; this session stays open).
+2. **This session** or **Subagents:** do steps 1–3 above, with the kickoff as the document's next step; after **Subagents** the kickoff is `/implement-spec <n> subagents`.
+3. **New window:** follow the `spec-owner` skill's `window` steps from this session. No handoff and no handoff document: the spec holds the work.
+4. **New tab:** run `bash ${CLAUDE_PLUGIN_ROOT}/hooks/handoff-switch.sh tab <n>-<slug> "<kickoff>"` (slug: two or three words of the ticket title) and report the tab in one line. No handoff document: the ticket holds the work.
