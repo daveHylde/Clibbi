@@ -3,7 +3,7 @@
 SKILLS="$REPO/plugins/skills/skills"
 
 test_ships_its_skills_with_matching_names() {
-  for s in spec-branch autoship catch context7-mcp; do
+  for s in spec-branch spec-owner autoship catch context7-mcp; do
     [ -f "$SKILLS/$s/SKILL.md" ] || fail "missing $s/SKILL.md"
     expect_eq "$(sed -n 's/^name: //p' "$SKILLS/$s/SKILL.md" | head -1)" "$s"
   done
