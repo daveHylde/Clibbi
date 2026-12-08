@@ -3,6 +3,7 @@
 ## 0.6.0 - 2026-12-08
 
 - Added `spin-up-local` and `stop-local`: run the current branch locally for the user to test (deps, backends, frontend), and tear that run down keeping data. Pibbi's copies, adapted to Claude Code (`AskUserQuestion`, `.claude/skills/`); a repo's own skill of the same name wins.
+- New `spec-owner` skill, Clibbi's additions to `/implement-spec`, `/implement` and `/to-tickets`. `/implement-spec` runs as `subagents` (main owns the spec, writes no ticket code, gives each ticket to one background general-purpose twin and sends fixes back to it) or, inside herdr, `window` (a new `spec #<n>` workspace whose owner agent opens one tab per ready ticket). `/implement` has main write the code. `/to-tickets` checks every ticket is self-sufficient for one fresh subagent.
 
 ## 0.5.1 - 2026-12-07
 

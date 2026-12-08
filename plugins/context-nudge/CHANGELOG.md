@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.6.0 - 2026-12-08
+
+- Inside herdr, an `/implement-spec` kickoff asks **Subagents** (hand off here, `/implement-spec <n> subagents`) or **New window** (launch a spec-owner workspace via the `spec-owner` skill, no handoff). `/implement` kickoffs keep **This session** / **New tab**.
+
 ## 0.5.0 - 2026-12-07
 
 - Compaction at 150k (handoff-shaped summary) is the main flow: the hand-off nudge hook is gone. `auto-handoff` is only for the planning → implementation kickoff after `/to-tickets`; `/marathon` now only toggles compaction.

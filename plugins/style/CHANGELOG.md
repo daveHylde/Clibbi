@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.6.0 - 2026-12-08
+
+- General-purpose subagents may take `/implement-spec` tickets; `/implement-spec`, `/implement` and `/to-tickets` follow the `skills` plugin's `spec-owner` skill.
+
+## 0.5.0 - 2026-12-08
+
+- Ask cards carry everything needed to decide (background, choices, reasoning); the message may be empty. Cards are headed `Q<n>`, never a title.
+- Grilling rounds go only in AskUserQuestion: one card per question, recommended answer first with its reasoning, a frontier over 4 questions continuing in the next call, never dropping one.
+
 ## 0.4.0 - 2026-12-07
 
 - `➜` is always the agent's own next action, never a step for the user; user-only steps go in `ℹ` or the ask-user call.
