@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.6.0 - 2026-12-08
+
+- Added `spin-up-local` and `stop-local`: run the current branch locally for the user to test (deps, backends, frontend), and tear that run down keeping data. Pibbi's copies, adapted to Claude Code (`AskUserQuestion`, `.claude/skills/`); a repo's own skill of the same name wins.
+
 ## 0.5.1 - 2026-12-07
 
 - `catch` asks you to type `/to-spec` and `/to-tickets`: they are user-only, so it cannot run them itself.
