@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.6.0 - 2026-12-08
+
+- New `spec-owner` skill, Clibbi's additions to `/implement-spec`, `/implement` and `/to-tickets`. `/implement-spec` runs as `subagents` (main owns the spec, writes no ticket code, gives each ticket to one background general-purpose twin and sends fixes back to it) or, inside herdr, `window` (a new `spec #<n>` workspace whose owner agent opens one tab per ready ticket). `/implement` has main write the code. `/to-tickets` checks every ticket is self-sufficient for one fresh subagent.
+
 ## 0.5.1 - 2026-12-07
 
 - `catch` asks you to type `/to-spec` and `/to-tickets`: they are user-only, so it cannot run them itself.

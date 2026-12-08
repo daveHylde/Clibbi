@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.6.0 - 2026-12-08
+
+- General-purpose subagents may take `/implement-spec` tickets; `/implement-spec`, `/implement` and `/to-tickets` follow the `skills` plugin's `spec-owner` skill.
+
 ## 0.5.0 - 2026-12-08
 
 - Ask cards carry everything needed to decide (background, choices, reasoning); the message may be empty. Cards are headed `Q<n>`, never a title.
