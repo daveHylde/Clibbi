@@ -2,7 +2,7 @@
 
 ## 0.10.3 - 2026-12-09
 
-- `/sitrep:setup` full mode installs `pb` (the renamed `skills` plugin) and uninstalls `skills`.
+- `/sitrep:setup` full mode installs `pb` (the renamed `skills` plugin); every mode uninstalls `skills`.
 
 ## 0.10.2 - 2026-12-09
 
