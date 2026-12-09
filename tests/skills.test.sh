@@ -3,14 +3,14 @@
 SKILLS="$REPO/plugins/skills/skills"
 
 test_ships_its_skills_with_matching_names() {
-  for s in spin-up-local stop-local spec-branch spec-owner autoship catch spec-n-ticket context7-mcp; do
+  for s in spin-up-local stop-local spec-branch spec-owner autoship catch spec-n-ticket context7-mcp retro; do
     [ -f "$SKILLS/$s/SKILL.md" ] || fail "missing $s/SKILL.md"
     expect_eq "$(sed -n 's/^name: //p' "$SKILLS/$s/SKILL.md" | head -1)" "$s"
   done
 }
 
 test_user_only_skills_stay_out_of_model_invocation() {
-  for s in autoship catch spec-n-ticket; do
+  for s in autoship catch spec-n-ticket retro; do
     grep -qx 'disable-model-invocation: true' "$SKILLS/$s/SKILL.md" || fail "$s is model-invocable"
   done
 }
@@ -20,6 +20,16 @@ test_spec_n_ticket_stops_on_cancel_at_the_spec_step() {
   grep -q '/to-spec' "$f" || fail "spec-n-ticket does not run /to-spec"
   grep -q '/to-tickets' "$f" || fail "spec-n-ticket does not run /to-tickets"
   grep -qiE 'cancel.*stop|stop.*cancel' "$f" || fail "spec-n-ticket does not stop on cancel at the spec step"
+}
+
+test_retro_reads_transcripts_and_turns_repeated_findings_into_checks() {
+  local f="$SKILLS/retro/SKILL.md"
+  grep -qF '${CLAUDE_CONFIG_DIR:-~/.claude}/projects' "$f" || fail "retro does not name the transcript location"
+  grep -q 'clibbi-stats.jsonl' "$f" || fail "retro does not read clibbi-stats.jsonl"
+  grep -q '"kind": "findings"' "$f" || fail "retro does not name the findings event"
+  grep -qiE 'deterministic check' "$f" || fail "retro does not propose a deterministic check"
+  grep -qE 'lint rule.*test.*script' "$f" || fail "retro does not name lint rule, test or script"
+  grep -q 'order of severity' "$f" || fail "retro does not order candidates by severity"
 }
 
 test_no_pi_tool_names_or_paths_remain() {

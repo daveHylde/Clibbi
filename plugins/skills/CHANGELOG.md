@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.10.0 - 2026-12-09
+
+- `/retro` reads Claude Code transcripts under `${CLAUDE_CONFIG_DIR:-~/.claude}/projects` and the done gate's
+  `findings` events in `clibbi-stats.jsonl`; it groups findings repeated across gate runs and proposes a deterministic
+  check (lint rule, test or script) for each group.
+
 ## 0.9.0 - 2026-12-09
 
 - **Breaking:** `/code-review` no longer launches its own Standards and Spec sub-agents or takes a fixed point. It finds

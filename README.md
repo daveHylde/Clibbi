@@ -149,6 +149,10 @@ place. Attribution and the commit forked from are in
 
 `/implement-spec <n>` works through a whole spec's tickets.
 
+`/retro` reviews a session from its Claude Code transcript (default: the current one) and reads the
+done gate's `findings` events in `clibbi-stats.jsonl`: findings repeated across gate runs become a
+proposed deterministic check (lint rule, test or script) each.
+
 Plugins cannot set `skillOverrides`, and Claude Code ignores it for plugin skills ("Plugin skills
 are not affected by `skillOverrides`"). Upstream's own frontmatter already makes the flow skills
 (implement, grill-me, handoff, …) user-invocable only; `wizard` and `prototype`
