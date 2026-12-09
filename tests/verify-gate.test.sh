@@ -1,5 +1,5 @@
 # verify-gate: a `TASK DONE` final line makes the Stop hook review the task's diff. The repo's fixed command
-# runs first; then light (light-reviewer, 1 round) or full (verifier + correctness + spec reviewers, 2 rounds)
+# runs first; then light (combined-reviewer, 1 round) or full (prove-it-works + standards + spec reviewers, 2 rounds)
 # reviewers are dispatched by the model and judged from their final lines in the transcript.
 
 export CLAUDE_CONFIG_DIR=$T/claude # usage events go to $CLAUDE_CONFIG_DIR/clibbi-stats.jsonl when it exists
@@ -60,10 +60,10 @@ test_light_pass() {
   repo; start; echo 'echo bye' >app.sh; : >"$CLAUDE_CONFIG_DIR/clibbi-stats.jsonl"
   stop; blocked
   expect_contains "$(reason)" "verify-gate round 1 (light)"
-  expect_contains "$(reason)" "light-reviewer"
+  expect_contains "$(reason)" "combined-reviewer"
   expect_contains "$(reason)" "app.sh"
   expect_contains "$(reason)" "FINDINGS: NONE"
-  report agents:light-reviewer $'Looks right.\nFINDINGS: NONE'
+  report agents:combined-reviewer $'Looks right.\nFINDINGS: NONE'
   stop "Reviewer ran."; expect_contains "$(said)" "verify-gate round 1: passed"
   expect_eq "$(usage)" '["verdict","passed"] ["task_done","passed"]'
   stop; expect_empty "$OUT" # task ended: nothing left to check
@@ -72,7 +72,7 @@ test_light_pass() {
 test_light_problems_hand_over_at_once() {
   repo; start; echo 'echo bye' >app.sh
   stop; blocked
-  report light-reviewer $'app.sh:1 wrong word\nFINDINGS: 1'
+  report combined-reviewer $'app.sh:1 wrong word\nFINDINGS: 1'
   stop "Reviewer ran."; expect_contains "$(said)" "problems found"
   expect_contains "$(said)" "stopping after 1 round; over to you"
 }
@@ -89,7 +89,7 @@ test_round_time_cap_is_not_verified() {
   stop; blocked
   local f; f=$(ls "$CLAUDE_PLUGIN_DATA"/gate/s1-*.json)
   jq '.pending.started -= 301' "$f" >"$f.new" && mv "$f.new" "$f"
-  report light-reviewer 'FINDINGS: NONE'
+  report combined-reviewer 'FINDINGS: NONE'
   stop "Reviewer ran."; expect_contains "$(said)" "not verified"
 }
 
@@ -101,7 +101,7 @@ test_quick_test_runs_on_changed_files() {
 test_failing_quick_test_is_a_problem() {
   repo '{"quickTest": "exit 3"}'; start; echo 'echo bye' >app.sh
   stop; blocked
-  report light-reviewer 'FINDINGS: NONE'
+  report combined-reviewer 'FINDINGS: NONE'
   stop "Reviewer ran."; expect_contains "$(said)" "problems found"
 }
 
@@ -132,10 +132,10 @@ test_mode_off_skips() {
 test_full_pass() {
   repo '{"mode": "full"}'; start; echo 'echo bye' >app.sh
   stop; blocked
-  for a in verifier correctness-reviewer spec-reviewer; do expect_contains "$(reason)" "$a"; done
+  for a in prove-it-works standards-reviewer spec-reviewer; do expect_contains "$(reason)" "$a"; done
   expect_contains "$(reason)" "VERDICT: PASS"
-  report agents:verifier 'VERDICT: PASS'
-  report agents:correctness-reviewer '**FINDINGS: NONE**'
+  report agents:prove-it-works 'VERDICT: PASS'
+  report agents:standards-reviewer '**FINDINGS: NONE**'
   report agents:spec-reviewer 'FINDINGS: 0'
   stop "Reviewers ran."; expect_contains "$(said)" "passed"
 }
@@ -143,27 +143,27 @@ test_full_pass() {
 test_full_problems_go_back_then_stop_after_two_rounds() {
   repo '{"mode": "full"}'; start; echo 'echo bye' >app.sh
   stop; blocked
-  report verifier 'VERDICT: PASS'; report correctness-reviewer 'FINDINGS: 2'; report spec-reviewer 'FINDINGS: NONE'
+  report prove-it-works 'VERDICT: PASS'; report standards-reviewer 'FINDINGS: 2'; report spec-reviewer 'FINDINGS: NONE'
   stop "Reviewers ran."; blocked; expect_contains "$(reason)" "Fix the real problems"
   echo 'echo fixed' >app.sh
   stop; blocked; expect_contains "$(reason)" "verify-gate round 2 (full)"
-  report verifier 'VERDICT: PASS'; report correctness-reviewer 'FINDINGS: 1'; report spec-reviewer 'FINDINGS: NONE'
+  report prove-it-works 'VERDICT: PASS'; report standards-reviewer 'FINDINGS: 1'; report spec-reviewer 'FINDINGS: NONE'
   stop "Reviewers ran."; expect_contains "$(said)" "stopping after 2 rounds; over to you"
 }
 
 test_reviewer_findings_dismissed_unchanged() {
   repo '{"mode": "full"}'; start; echo 'echo bye' >app.sh
   stop; blocked
-  report verifier 'VERDICT: PASS'; report correctness-reviewer 'FINDINGS: 1'; report spec-reviewer 'FINDINGS: NONE'
+  report prove-it-works 'VERDICT: PASS'; report standards-reviewer 'FINDINGS: 1'; report spec-reviewer 'FINDINGS: NONE'
   stop "Reviewers ran."; blocked
   stop "That finding is wrong because X.
 TASK DONE"; expect_empty "$OUT"
 }
 
-test_verifier_failure_cannot_be_dismissed() {
+test_prove_it_works_failure_cannot_be_dismissed() {
   repo '{"mode": "full"}'; start; echo 'echo bye' >app.sh
   stop; blocked
-  report verifier 'VERDICT: FAIL'; report correctness-reviewer 'FINDINGS: NONE'; report spec-reviewer 'FINDINGS: NONE'
+  report prove-it-works 'VERDICT: FAIL'; report standards-reviewer 'FINDINGS: NONE'; report spec-reviewer 'FINDINGS: NONE'
   stop "Reviewers ran."; blocked
   stop "Not fixing.
 TASK DONE"; expect_contains "$(said)" "NOT VERIFIED"
@@ -178,7 +178,7 @@ test_not_verified_keeps_base_across_prompts() {
 
 test_next_prompt_after_pass_starts_fresh() {
   repo; start; echo 'echo bye' >app.sh
-  stop; blocked; report light-reviewer 'FINDINGS: NONE'
+  stop; blocked; report combined-reviewer 'FINDINGS: NONE'
   stop "Reviewer ran."; expect_contains "$(said)" "passed"
   start; stop; expect_empty "$OUT"
 }
@@ -186,16 +186,16 @@ test_next_prompt_after_pass_starts_fresh() {
 test_files_changed_during_review_rerun_the_round() {
   repo; start; echo 'echo bye' >app.sh
   stop; blocked
-  report light-reviewer 'FINDINGS: NONE'; echo 'echo later' >app.sh
+  report combined-reviewer 'FINDINGS: NONE'; echo 'echo later' >app.sh
   stop "Reviewer ran."; blocked; expect_contains "$(reason)" "verify-gate round 1 (light)"
 }
 
 test_agent_call_without_result_keeps_other_reports() {
   repo '{"mode": "full"}'; start; echo 'echo bye' >app.sh
   stop; blocked
-  report verifier 'VERDICT: PASS'
+  report prove-it-works 'VERDICT: PASS'
   jq -nc '{type: "assistant", message: {content: [{type: "tool_use", id: "x", name: "Agent", input: {subagent_type: "Explore"}}]}}' >>"$T/transcript.jsonl"
-  report correctness-reviewer 'FINDINGS: NONE'; report spec-reviewer 'FINDINGS: NONE'
+  report standards-reviewer 'FINDINGS: NONE'; report spec-reviewer 'FINDINGS: NONE'
   stop "Reviewers ran."; expect_contains "$(said)" "passed"
 }
 

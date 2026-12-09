@@ -7,11 +7,11 @@
 #     1. The repo's fixed `command` (.claude/verify-gate.json, read from the base) runs and is judged by exit code.
 #        A failure goes back to the model; a second failure in a row ends the task NOT VERIFIED.
 #     2. A review round: a Stop hook cannot spawn subagents, so the gate blocks Stop and asks the model to run the
-#        reviewers (light: light-reviewer, after the repo's `quickTest` on the changed files; full: verifier,
-#        correctness-reviewer, spec-reviewer). At the next Stop it judges their final lines in the transcript.
+#        reviewers (light: combined-reviewer, after the repo's `quickTest` on the changed files; full: prove-it-works,
+#        standards-reviewer, spec-reviewer). At the next Stop it judges their final lines in the transcript.
 #     Verdicts: passed (task ends), problems found (back to the model, or "over to you" at the round cap),
 #     not verified (a report missing, unavailable or past the round's time cap). Reviewer findings may be dismissed
-#     by ending with TASK DONE unchanged; a Verifier failure cannot: closing with one ends NOT VERIFIED.
+#     by ending with TASK DONE unchanged; a prove-it-works failure cannot: closing with one ends NOT VERIFIED.
 # .claude/verify-gate.json: {"mode": "light|full|off", "command": "...", "quickTest": "..."}, all optional; mode light.
 set -u
 mode=${1:?session|start|stop}
@@ -140,12 +140,12 @@ if [ -n "$pending" ]; then
   (($(date +%s) - started > TIMEOUT[$review])) && missing="a reviewer took past the ${TIMEOUT[$review]}s round cap"
   for who in "${reviewers[@]}"; do
     text=$(jq -r --arg w "$who" '.[$w] // empty' <<<"$reports")
-    label=FINDINGS; [ "$who" = verifier ] && label=VERDICT
+    label=FINDINGS; [ "$who" = prove-it-works ] && label=VERDICT
     word=$(grep -oiE "$label:[^[:alnum:]]*[[:alnum:]]+" <<<"$text" | tail -n1 | grep -oE '[[:alnum:]]+$' | tr a-z A-Z)
     if [ -z "$text" ]; then status="not verified (no report)"; missing=${missing:-"$who did not report"}
     elif [ -z "$word" ] && grep -qiE 'timed out after|rate limit|usage limit' <<<"$text"; then
       status="not verified"; missing=${missing:-"$who was unavailable"}
-    elif [ "$who" = verifier ]; then
+    elif [ "$who" = prove-it-works ]; then
       status=${word:-UNKNOWN}
       [ "$status" = PASS ] || [ "$status" = UNVERIFIABLE ] || { problems=1 vfail=1; }
     elif [ "$word" = NONE ] || [ "$word" = 0 ]; then status=clean
@@ -160,13 +160,13 @@ if [ -n "$pending" ]; then
   if [ -n "$problems" ]; then
     if ((round >= ROUNDS[$review])); then
       cap=${ROUNDS[$review]}; s=s; [ "$cap" = 1 ] && s=
-      extra=; [ -n "$vfail" ] && extra=" NOT VERIFIED — the Verifier still fails."
+      extra=; [ -n "$vfail" ] && extra=" NOT VERIFIED — prove-it-works still fails."
       conclude "problems found"
       tell "verify-gate round $round: problems found — stopping after $cap round$s; over to you.$extra"$'\n'"$summary"
       end_task
     fi
     conclude "problems found"
-    block "verify-gate round $round: problems found"$'\n'"$summary"$'\n\n'"Fix the real problems the reports above name, then end with TASK DONE again; the gate will re-check. Reviewer points you judge wrong may be ignored: say why, and end with TASK DONE without changing anything. A Verifier failure cannot be dismissed that way — fix it, or stop and tell the user why it cannot be fixed."
+    block "verify-gate round $round: problems found"$'\n'"$summary"$'\n\n'"Fix the real problems the reports above name, then end with TASK DONE again; the gate will re-check. Reviewer points you judge wrong may be ignored: say why, and end with TASK DONE without changing anything. A prove-it-works failure cannot be dismissed that way — fix it, or stop and tell the user why it cannot be fixed."
   fi
   if [ -n "$missing" ]; then
     put '.round = 0 | del(.checked)'
@@ -179,9 +179,9 @@ if [ -n "$pending" ]; then
   end_task
 fi
 
-# Nothing new since the last judged round: findings dismissed, unless the Verifier still fails.
+# Nothing new since the last judged round: findings dismissed, unless prove-it-works still fails.
 if [ ${#files[@]} -eq 0 ] || [ "$now" = "$(get .checked)" ]; then
-  [ -n "$(get .vfail)" ] && not_verified_close "the Verifier still fails and the agent closed without fixing it." "problems found"
+  [ -n "$(get .vfail)" ] && not_verified_close "prove-it-works still fails and the agent closed without fixing it." "problems found"
   [ -n "$(get .tries)" ] || { usage task_done "no diff"; end_task; }
 fi
 
@@ -213,7 +213,7 @@ spec="Spec: quote the user's request and every decision they made in this conver
 findings="End with exactly one line: \`FINDINGS: NONE\` or \`FINDINGS: <count>\`."
 quick=
 if [ "$review" = light ]; then
-  reviewers=(light-reviewer)
+  reviewers=(combined-reviewer)
   tests="No tests ran; do not run any."
   if [ -n "$quick_test" ]; then
     existing=(); for f in "${files[@]}"; do [ -e "$root/$f" ] && existing+=("$f"); done
@@ -225,12 +225,12 @@ if [ "$review" = light ]; then
       tests="The repo's quickTest \`$quick_test\` already ran on the changed files and $ran:"$'\n```\n'"$(tail -c 4000 <<<"$out")"$'\n```\n'"Report its failures as findings; do not rerun it."
     fi
   fi
-  prompts="- light-reviewer: $scope ${gate_note}Review correctness and spec in one pass. Report only real problems, not style. $tests $spec $findings"
+  prompts="- combined-reviewer: $scope ${gate_note}Review standards and spec in one pass. Report only real problems, not style. $tests $spec $findings"
 else
-  reviewers=(verifier correctness-reviewer spec-reviewer)
+  reviewers=(prove-it-works standards-reviewer spec-reviewer)
   run=${gate_note:-"Run this repo's real gate (tests, type-check, lint, build). "}
-  prompts="- verifier: $scope ${run}Run only checks that exercise the changed code beyond that. Do not modify files. End with exactly one line: \`VERDICT: PASS\`, \`VERDICT: FAIL\` or \`VERDICT: UNVERIFIABLE\`.
-- correctness-reviewer: $scope Review correctness, safety and edge cases. Report only real problems, not style. $findings
+  prompts="- prove-it-works: $scope ${run}Run only checks that exercise the changed code beyond that. Do not modify files. End with exactly one line: \`VERDICT: PASS\` or \`VERDICT: FAIL\`.
+- standards-reviewer: $scope Review bugs, callers, safety and edge cases. Report only real problems, not style. $findings
 - spec-reviewer: $scope $spec $findings"
 fi
 line=$(wc -l <"$transcript" 2>/dev/null) || line=0

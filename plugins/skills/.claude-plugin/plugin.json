@@ -1,1 +1,1 @@
-{"name": "skills", "version": "0.7.0", "description": "Clibbi's skill commands: /skills:ship-fix gets a PR mergeable; spin-up-local, stop-local, spec-branch, spec-owner, autoship, catch, spec-n-ticket and context7-mcp skills", "author": {"name": "David Hyldgaard"}, "license": "MIT"}
+{"name": "skills", "version": "0.7.1", "description": "Clibbi's skill commands: /skills:ship-fix gets a PR mergeable; spin-up-local, stop-local, spec-branch, spec-owner, autoship, catch, spec-n-ticket and context7-mcp skills", "author": {"name": "David Hyldgaard"}, "license": "MIT"}

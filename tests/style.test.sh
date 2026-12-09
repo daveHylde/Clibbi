@@ -92,3 +92,9 @@ test_relative_cwd_terminates() {
   [ "$CODE" -eq 0 ] || fail "exit $CODE: $ERR"
   expect_contains "$(context)" "## One slice per session"
 }
+
+test_leaves_code_review_to_the_done_gate() {
+  rules
+  expect_contains "$CTX" "Run the repo's checks while working; leave code review to the done gate at task done and ship."
+  [[ "$CTX" != *"After code changes →"* ]] || fail "old reviewer rule still injected"
+}

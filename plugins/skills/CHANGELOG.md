@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.7.1 - 2026-12-09
+
+- `spec-owner`: implementers' combined review uses the renamed `combined-reviewer` agent.
+
 ## 0.7.0 - 2026-12-09
 
 - Added `/skills:spec-n-ticket` (user-only): runs `/to-spec`, stops if you cancel there, otherwise runs `/to-tickets` on the new spec. When Claude Code blocks the user-only steps, it asks you to type them; the context-nudge after-to-tickets hand-off still applies.

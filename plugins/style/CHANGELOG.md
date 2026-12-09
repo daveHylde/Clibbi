@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.6.1 - 2026-12-09
+
+- Run the repo's checks while working and leave code review to the done gate at task done and ship, replacing the verifier/reviewer rule.
+
 ## 0.6.0 - 2026-12-08
 
 - General-purpose subagents may take `/implement-spec` tickets; `/implement-spec`, `/implement` and `/to-tickets` follow the `skills` plugin's `spec-owner` skill.

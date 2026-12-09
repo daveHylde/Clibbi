@@ -35,7 +35,7 @@ Install plugins one by one and add the settings yourself (see the per-plugin sec
 |---|---|
 | `sitrep` | Mod: sitrep-style prompt bar. |
 | `statusline` | Statusline script (needs one settings line, below). |
-| `agents` | Subagents: explore, researcher, browser, diagnoser, verifier, reviewers (correctness, spec, light). |
+| `agents` | Subagents: explore, researcher, browser, diagnoser, prove-it-works, reviewers (combined, standards, spec). |
 | `context-nudge` | Handoff-shaped compaction at 150k tokens, `/marathon` to opt out, plus the `auto-handoff` skill (in-place `/clear` inside herdr, implementation kickoff after `/to-tickets`). |
 | `skills` | `/skills:ship-fix`: get a PR mergeable (conflicts, CI, review threads). Also `context7-mcp` (current library docs), `spec-branch` (one squash-merged PR per spec), `spec-owner` (`/implement-spec` in subagents or a herdr window), `spin-up-local`/`stop-local` (run and tear down the current branch locally), `/skills:autoship` (PR to merge in one run), `/skills:catch` (catch ideas, then grill and publish specs), `/skills:spec-n-ticket` (`/to-spec` then `/to-tickets`, stopping if you cancel the spec). |
 | `matt-skills` | Matt Pocock's skills (grill-me, implement, tdd, …), a verbatim pinned snapshot under upstream names. |
@@ -93,9 +93,9 @@ optional:
 ```
 
 - `command` runs first; a failure goes back to the model, a second one ends the task NOT VERIFIED.
-- `light` (default): `quickTest` runs on the changed files, then `light-reviewer`; findings go to you after 1 round.
-- `full`: `verifier`, `correctness-reviewer` and `spec-reviewer`; problems go back to the model, over to you after
-  2 rounds. A Verifier failure cannot be dismissed. `off` disables the gate.
+- `light` (default): `quickTest` runs on the changed files, then `combined-reviewer`; findings go to you after 1 round.
+- `full`: `prove-it-works`, `standards-reviewer` and `spec-reviewer`; problems go back to the model, over to you after
+  2 rounds. A prove-it-works failure cannot be dismissed. `off` disables the gate.
 - A Stop hook cannot spawn subagents, so the gate blocks Stop, the model runs the reviewers, and the next Stop
   judges their last `FINDINGS:` / `VERDICT:` lines. A missing report or one past the round cap (5 / 10 min)
   leaves the work not verified.

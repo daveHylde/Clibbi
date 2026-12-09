@@ -1,1 +1,1 @@
-{ "name": "agents", "version": "0.2.0", "description": "Subagents: Explore, researcher, browser, diagnoser, verifier, correctness-reviewer, spec-reviewer, light-reviewer", "author": { "name": "David Hyldgaard" }, "license": "MIT" }
+{ "name": "agents", "version": "0.3.0", "description": "Subagents: Explore, researcher, browser, diagnoser, prove-it-works, combined-reviewer, standards-reviewer, spec-reviewer", "author": { "name": "David Hyldgaard" }, "license": "MIT" }

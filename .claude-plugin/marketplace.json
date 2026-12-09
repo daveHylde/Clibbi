@@ -18,7 +18,7 @@
     {
       "name": "agents",
       "source": "./plugins/agents",
-      "description": "Subagents: Explore, researcher, browser, diagnoser, verifier, correctness, spec and light reviewers"
+      "description": "Subagents: Explore, researcher, browser, diagnoser, prove-it-works, combined, standards and spec reviewers"
     },
     {
       "name": "context-nudge",

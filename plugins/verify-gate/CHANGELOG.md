@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.0 - 2026-12-09
+
+- Breaking: rounds ask for the renamed agents (`combined-reviewer`; full mode `prove-it-works`, `standards-reviewer`, `spec-reviewer`). The prove-it-works prompt asks for `VERDICT: PASS` or `VERDICT: FAIL` only; verdict parsing is unchanged.
+- What to do: update the `agents` plugin to 0.3.0 and restart Claude Code, or rounds end not verified.
+
 ## 0.2.0 - 2026-12-07
 
 - Reports `verdict` (passed, problems found, not verified) and `task_done` (the verdict, `no diff` or `gate off`)
