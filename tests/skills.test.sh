@@ -79,3 +79,20 @@ test_code_review_skill_hands_the_review_to_the_done_gate() {
 test_review_branch_command_does_not_exist() {
   expect_empty "$(git -C "$REPO" ls-files | grep -i 'review-branch')"
 }
+
+test_spec_flow_launches_no_reviewer_per_ticket() {
+  local s hits
+  for s in spec-owner spec-branch implement implement-spec; do
+    hits=$(grep -nE 'combined-reviewer|standards-reviewer|spec-reviewer|reviewer (sub)?agents?|combined review' "$SKILLS/$s/SKILL.md" || true)
+    expect_empty "$hits"
+  done
+  if grep -q '"code-review"' "$SKILLS/implement/SKILL.md"; then fail "implement still runs code-review per ticket"; fi
+  grep -q '`TASK DONE`' "$SKILLS/spec-owner/SKILL.md" || fail "spec-owner implementers do not end with TASK DONE"
+}
+
+test_spec_branch_names_code_review_as_the_single_review() {
+  local f="$SKILLS/spec-branch/SKILL.md"
+  grep -q '`CODE REVIEW`' "$f" || fail "spec-branch does not end the spec with CODE REVIEW"
+  grep -qiE "single (code )?review|one (code )?review" "$f" || fail "spec-branch does not call CODE REVIEW the spec's single review"
+  grep -q '`CODE REVIEW`' "$SKILLS/implement-spec/SKILL.md" || fail "implement-spec does not end the spec with CODE REVIEW"
+}

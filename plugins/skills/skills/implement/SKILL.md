@@ -14,4 +14,4 @@ Run typechecking regularly, single test files regularly, and the full test suite
 
 Once done, commit your work to the current branch.
 
-Then call the Skill tool with "code-review" to review the work. Commit any fixes on top.
+Then end your turn with `TASK DONE`: the done gate runs the repo's check (verification). A ticket gets no code review of its own; outside a spec, `/code-review` or the ship runs the one review. Commit any fixes on top.

@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.11.0 - 2026-12-09
+
+- **Breaking:** a spec costs one code review, not one per ticket. `spec-owner` implementers and `/implement` launch no
+  reviewer and run no `/code-review`: they run the repo's checks and end with `TASK DONE` (verification). The owner
+  reads each result before landing it but launches no reviewer. `spec-branch` and `/implement-spec` run the spec's
+  single code review as `CODE REVIEW` on the integration branch before the spec PR is marked ready; its findings go to
+  one fresh implementer.
+  What to do: update `done-gate` to 0.6.0 or later and run `/reload-plugins`; to review a lone ticket, run
+  `/code-review` yourself.
+
 ## 0.10.0 - 2026-12-09
 
 - `/retro` reads Claude Code transcripts under `${CLAUDE_CONFIG_DIR:-~/.claude}/projects` and the done gate's
