@@ -102,7 +102,7 @@ and prints the result without ending the task or counting a round. Configure per
   snapshot), so a branch cannot weaken its own check.
 - `mode`: `on` (default) or `off`. Legacy `light` reads as `on`, `full` as `on` with two reviewers forced for code
   review. Legacy `command` and `quickTest` still act as the check, with a deprecation note in the report.
-- `proveItWorks` names a skill for code review; `TASK DONE` runs no reviewer.
+- `proveItWorks` names a skill for code review (see below); `TASK DONE` and `/verify` never run it.
 
 **Code review** starts with a final `CODE REVIEW` line, which `/code-review` and the ship emit. The check runs first,
 on the branch's code changes since its fork point; a failing check launches no reviewer. Then, since a hook cannot
@@ -125,6 +125,15 @@ point plus uncommitted work, and judges their final `FINDINGS:` lines at the nex
   (origin's repo name, else the main worktree folder) and per finding its reviewer and text, at most 20 of 200
   characters. Check failures are not logged.
 - Repos under `${CLAUDE_CONFIG_DIR:-~/.claude}/plugins` (plugin installs and updates) are never gated.
+
+**Prove it works** is optional. When `proveItWorks` names a skill and the check passed (or none is configured), the
+gate also asks for the `prove-it-works` agent, beside the reviewers, to follow that skill against the real build. Its
+report must end with `VERDICT: PASS` or `VERDICT: FAIL`. Anything but PASS, a missing verdict line included, is a
+failing check: it cannot be dismissed (a new prompt keeps it owed), and every Stop asks for it again (the spent
+reviewers are not re-run) and counts a round; after 3 failed rounds in a repo it is over to you. Past 10 minutes the round ends not verified. `proveItWorks` is
+read from the fork point even when that config has no check, so a branch cannot remove it. Unset, it is skipped
+silently. A prove-it-works launch that fails with an unknown agent type asks you to restart Claude Code and counts
+nothing.
 
 ### usage-stats
 

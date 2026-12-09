@@ -13,7 +13,10 @@
 #     blocks and asks the model to launch the reviewers (small diff: combined-reviewer; else, or in legacy full mode,
 #     standards-reviewer and spec-reviewer), then judges their final lines at the next Stop. One review per branch
 #     (across sessions): later `CODE REVIEW` and `TASK DONE` lines only re-run the check. Rounds whose reviewers found problems log the
-#     findings to the usage-stats file.
+#     findings to the usage-stats file. With `proveItWorks` set, the prove-it-works agent follows that skill beside the
+#     reviewers (once the check passed, or with no check) and must end with `VERDICT: PASS`; anything else is a failing
+#     check: it cannot be dismissed (a new prompt keeps it owed), every Stop asks for it again and counts a round, and
+#     after FAIL_CAP failed rounds in a repo it is over to the user.
 #   done-gate.sh verify  (the /verify command): run the check on the current tree from $PWD and print the result;
 #     no round, no counter, no review.
 # Config: .claude/done-gate.json (else legacy .claude/verify-gate.json), read as committed at the branch's fork point
@@ -53,6 +56,8 @@ repo_id=$(printf %s "$root" | md5sum | cut -c1-12)
 key=$state_dir/$session-$repo_id.json
 fails_file=$state_dir/fails-$repo_id # failed rounds in this repo, across sessions
 reviewed_file=$state_dir/reviewed-$repo_id # branches whose code review is spent in this repo, across sessions
+proved_file=$state_dir/proved-$repo_id # branches whose prove-it-works run passed in this repo, across sessions
+prove_fails_file=$state_dir/prove-fails-$repo_id # failed prove-it-works rounds in this repo, across sessions
 log_file=$state_dir/check-$repo_id.log; [ "$mode" = verify ] && log_file=$state_dir/check-$repo_id-verify.log
 
 # Tree id of the working tree (tracked + untracked, minus ignored) via a throwaway index.
@@ -90,8 +95,12 @@ conclude() { usage verdict "$1"; usage task_done "$1"; } # passed | problems fou
 tell() { jq -nc --arg m "$1" '{systemMessage: $m}'; }
 
 if [ "$mode" = start ]; then
-  # A new prompt drops any review round the model was asked to run: it judges nothing later.
-  [ -n "$(get .base)" ] && [ -z "$(get .ended)" ] && { [ -n "$(get .pending)$(get .wantReview)" ] && put 'del(.pending, .wantReview)'; exit 0; }
+  # A new prompt drops any review round the model was asked to run: it judges nothing later. A failed prove-it-works
+  # run stays owed: it cannot be dismissed.
+  [ -n "$(get .base)" ] && [ -z "$(get .ended)" ] && {
+    [ -n "$(get .pending)$(get .wantReview)" ] && put 'del(.pending) | if .proveFailing then . else del(.wantReview) end'
+    exit 0
+  }
   base=$(snapshot) && put --arg b "$base" '{base: $b}'
   exit 0
 fi
@@ -132,6 +141,8 @@ not_verified() { # REASON [VERDICT]
 # Code review is spent per branch (the current branch, else the commit) in this repo, across sessions.
 branch=$(git -C "$root" symbolic-ref -q --short HEAD || git -C "$root" rev-parse -q --verify HEAD)
 review_spent() { grep -Fxq -- "$branch" "$reviewed_file" 2>/dev/null; }
+# With proveItWorks set, a branch owes a prove-it-works pass at code review until one passes.
+prove_owed() { [ -n "${prove_skill-}" ] && ! grep -Fxq -- "$branch" "$proved_file" 2>/dev/null; }
 # The repo's name for the findings log: origin's repo name, else the main worktree's folder.
 repo_name() {
   local url common
@@ -155,8 +166,9 @@ if [ "$mode" = stop ] && [ -n "$(get .pending)" ]; then
     | reduce $uses[] as $u ({}; ([$c[] | select(.type == "tool_result" and .tool_use_id == $u.id)
         | .content | if type == "string" then . else [.[]? | select(.type == "text") | .text] | join("\n") end]
         | last) as $t | if $t == null then . else . + {($u.who): $t} end)' 2>/dev/null) || reports='{}'
-  problems='' missing='' restart='' failed='' lines=() findings='[]'
-  (($(date +%s) - started > REVIEW_TIMEOUT)) && missing="a reviewer took past the $((REVIEW_TIMEOUT / 60))-minute review cap"
+  unknown_agent="agent type .{0,80}(not found|unknown|not available)|(unknown|invalid) (sub)?agent type"
+  problems='' missing='' restart='' failed='' timed_out='' lines=() findings='[]'
+  (($(date +%s) - started > REVIEW_TIMEOUT)) && timed_out=1 missing="a reviewer took past the $((REVIEW_TIMEOUT / 60))-minute review cap"
   for who in "${reviewers[@]}"; do
     text=$(jq -r --arg w "$who" '.[$w] // empty' <<<"$reports")
     word=$(grep -oiE "FINDINGS:[^[:alnum:]]*[[:alnum:]]+" <<<"$text" | tail -n1 | grep -oE '[[:alnum:]]+$' | tr a-z A-Z)
@@ -172,27 +184,55 @@ if [ "$mode" = stop ] && [ -n "$(get .pending)" ]; then
         | if length == 0 then [$t | gsub("\\s+"; " ") | ltrimstr(" ")] else . end | .[][:'"$FINDING_CHARS"']')
       findings=$(jq -c --arg w "$who" '. + [$ARGS.positional[] | {reviewer: $w, text: .}]' --args "${mine[@]}" <<<"$findings")
     # No FINDINGS line: a failed launch, a background stub or cut-off text.
-    elif grep -qiE "agent type .{0,80}(not found|unknown|not available)|(unknown|invalid) (sub)?agent type" <<<"$text"; then
+    elif grep -qiE "$unknown_agent" <<<"$text"; then
       status="not verified (unknown agent type)" restart=1 failed=1
     else status="not verified (no FINDINGS line)" failed=1; missing=${missing:-"$who's report has no FINDINGS line"}
     fi
     lines+=("  $who: $status")
     for f in "${mine[@]}"; do lines+=("    - ${f}"); done
   done
+  prove=$(get .pending.prove) verdict=
+  if [ -n "$prove" ]; then
+    prove_text=$(jq -r '.["prove-it-works"] // empty' <<<"$reports")
+    # The last VERDICT line anywhere in the report (Claude Code may append trailer text).
+    verdict=$(grep -oiE "VERDICT:[^[:alnum:]]*[[:alnum:]]+" <<<"$prove_text" | tail -n1 | grep -oE '[[:alnum:]]+$' | tr a-z A-Z)
+    [[ "$verdict" =~ ^(PASS|FAIL)$ ]] || verdict=
+    if [ -z "$verdict" ] && grep -qiE "$unknown_agent" <<<"$prove_text"; then # a failed launch, not a FAIL
+      restart=1; lines+=("  prove-it-works: not verified (unknown agent type)")
+    else lines+=("  prove-it-works: ${verdict:-no verdict}"); fi
+  fi
   summary=$(printf '%s\n' "${lines[@]}")
   put 'del(.pending, .wantReview)'
   [ -f "$stats" ] && [ "$findings" != '[]' ] && jq -nc --arg s "$session" --arg r "$(repo_name)" --argjson f "$findings" \
     --argjson n "$MAX_FINDINGS" '{ts: (now | todate), session: $s, kind: "findings", repo: $r, findings: $f[:$n]}' >>"$stats" 2>/dev/null
+  # A PASS counts even when the round ends early (a reviewer missing, a failed launch, past the cap).
+  if [ "$verdict" = PASS ]; then rm -f "$prove_fails_file"; echo "$branch" >>"$proved_file"; fi
   [ -n "$restart" ] && not_verified "a reviewer launch failed with an unknown agent type; restart Claude Code to load the renamed agents, then end with CODE REVIEW again."$'\n'"$summary"
   [ -n "$failed" ] && not_verified "$missing."$'\n'"$summary"
-  echo "$branch" >>"$reviewed_file" # every reviewer reported: the branch's review is spent
+  ((${#reviewers[@]})) && echo "$branch" >>"$reviewed_file" # every reviewer reported: the branch's review is spent
+  if [ -n "$prove" ]; then
+    [ -n "$timed_out" ] && not_verified "$missing."$'\n'"$summary"
+    if [ "$verdict" != PASS ]; then # anything but PASS is a failing check: it cannot be dismissed and counts towards the cap
+      advice=; [ -n "$problems" ] && advice=$'\n\n'"The reviewers' findings above are advisory: fix each real problem, or dismiss it with a reason."
+      fails=$(($(cat "$prove_fails_file" 2>/dev/null || echo 0) + 1))
+      conclude "problems found"
+      if ((fails >= FAIL_CAP)); then
+        rm -f "$prove_fails_file"
+        tell "done-gate: prove it works still fails in $root after $FAIL_CAP rounds; over to you."$'\n'"$summary"; end_task
+      fi
+      echo "$fails" >"$prove_fails_file"
+      put '.failing = true | .wantReview = true | .proveFailing = true'
+      block "done-gate: prove it works failed in $root (${verdict:-no VERDICT line}), round $fails of $FAIL_CAP. It counts as a failing check and cannot be dismissed: every Stop, and every new prompt's Stop, asks for prove-it-works again and counts a round; after round $FAIL_CAP the decision goes to the user. Fix it, then end with CODE REVIEW again."$'\n'"$summary$advice"$'\n\n'"prove-it-works' last output:"$'\n'"$(tail -c "$TAIL_CHARS" <<<"$prove_text")"
+    fi
+  fi
   if [ -n "$problems" ]; then
     conclude "problems found"
     block "done-gate code review: problems found"$'\n'"$summary"$'\n\n'"Review findings are advisory. Fix each real problem the reports above name, or dismiss it with a reason. Then end with TASK DONE; it re-runs only the check (this branch's code review is spent)."
   fi
   [ -n "$missing" ] && not_verified "$missing."$'\n'"$summary"
   [ -n "$nocheck" ] && not_verified "no check configured (add \"check\" to $root/$config_path); code review found no problems."$'\n'"$summary"
-  conclude passed; tell "done-gate: code review passed in $root — the check passed and the reviewers found no problems."$'\n'"$summary"; end_task
+  ok="the check passed"; [ -n "$prove" ] && ok="$ok, prove it works passed"; ((${#reviewers[@]})) && ok="$ok and the reviewers found no problems"
+  conclude passed; tell "done-gate: code review passed in $root — $ok."$'\n'"$summary"; end_task
 fi
 
 # The branch's fork point with origin's default branch, or nothing.
@@ -213,8 +253,9 @@ if ! config=$(git -C "$root" show "$from:$config_path" 2>/dev/null); then
   config=$(git -C "$root" show "$from:$legacy_config_path" 2>/dev/null) && config_path=$legacy_config_path || config='{}'
 fi
 if ! jq -e 'type == "object" and ((.check // .command // "x") | type == "string" and length > 0)
+  and ((.proveItWorks // "x") | type == "string")
   and ((.quickTest // "x") | type == "string") and ((.mode // "on") | type == "string")' >/dev/null 2>&1 <<<"$config"; then
-  bad="$root/$config_path is invalid; it needs a JSON object whose optional \"check\" is a non-empty string."
+  bad="$root/$config_path is invalid; it needs a JSON object whose optional \"check\" is a non-empty string and optional \"proveItWorks\" a string."
   [ "$mode" = verify ] && not_verified "$bad"
   [ -n "$(get .badconfig)" ] && { now=$(snapshot); not_verified "$bad Check it yourself." "problems found"; }
   put '.badconfig = true'
@@ -232,6 +273,7 @@ if [ "$review_mode" = off ]; then
   usage task_done "gate off"; end_task
 fi
 check=$(jq -r '.check // empty' <<<"$config") note=
+prove_skill=$(jq -r '.proveItWorks // empty' <<<"$config")
 if [ -z "$check" ]; then # legacy keys
   legacy_command=$(jq -r '.command // empty' <<<"$config")
   legacy_quick=$(jq -r '.quickTest // empty | select(test("\\S"))' <<<"$config")
@@ -272,7 +314,9 @@ start_review() { # LEAD (the check's outcome)
   scope="Repo $root. The change is \`git diff $since $now\` (two tree ids: the branch at its fork point with the default branch, or the task's start when there is none, and now with uncommitted work; the working tree matches the second). Changed code files: ${rfiles[*]}."
   spec="Spec: quote the user's request, every decision they made in this conversation, and the ticket or spec text when there is one."
   findings="List each finding as \`- <file>:<line> — <short text>\`. End with exactly one line: \`FINDINGS: NONE\` or \`FINDINGS: <count>\`."
-  if [ -z "$(get .forceTwoReviewers)" ] && ((lines < SMALL_LINES && nfiles <= SMALL_FILES)); then
+  if review_spent; then # only prove-it-works is still owed
+    reviewers=() prompts=
+  elif [ -z "$(get .forceTwoReviewers)" ] && ((lines < SMALL_LINES && nfiles <= SMALL_FILES)); then
     reviewers=(combined-reviewer)
     prompts="- combined-reviewer: $scope Review standards and spec in one pass; run nothing. $spec $findings"
   else
@@ -280,14 +324,19 @@ start_review() { # LEAD (the check's outcome)
     prompts="- standards-reviewer: $scope Review bugs, callers, safety, edge cases and the repo's coding standards. $findings
 - spec-reviewer: $scope $spec $findings"
   fi
+  if prove_owed; then
+    prompts="${prompts:+$prompts
+}- prove-it-works: Repo $root. Load the skill \`$prove_skill\` with the Skill tool and follow it against the real build of the working tree. Report the evidence. End with exactly one line: \`VERDICT: PASS\` or \`VERDICT: FAIL\`."
+  fi
   line=$(wc -l <"$transcript" 2>/dev/null) || line=0
-  put --argjson l "${line:-0}" --argjson s "$(date +%s)" --arg n "${2-}" --args \
-    '.pending = {line: $l, started: $s, reviewers: $ARGS.positional} + (if $n == "" then {} else {nocheck: true} end)' "${reviewers[@]}"
-  block "done-gate code review: $1 Now run each reviewer below with the Agent tool, in parallel and in the foreground (not in the background), with the prompt given (fill in the spec). Do not edit files meanwhile. Post their reports side by side, unmerged, then end your turn; the gate judges their final lines.
+  put --argjson l "${line:-0}" --argjson s "$(date +%s)" --arg n "${2-}" --arg p "$(prove_owed && echo "$prove_skill")" --args \
+    '.pending = {line: $l, started: $s, reviewers: $ARGS.positional} + (if $n == "" then {} else {nocheck: true} end)
+    + (if $p == "" then {} else {prove: $p} end)' "${reviewers[@]}"
+  block "done-gate code review: $1 Now run each agent below with the Agent tool, in parallel and in the foreground (not in the background), with the prompt given (fill in the spec). Do not edit files meanwhile. Post their reports side by side, unmerged, then end your turn; the gate judges their final lines.
 $prompts"
 }
 if [ -z "$check" ]; then
-  [ -n "$want_review" ] && ! review_spent && start_review "No check is configured, so this work will end not verified." nocheck
+  [ -n "$want_review" ] && { ! review_spent || prove_owed; } && start_review "No check is configured, so this work will end not verified." nocheck
   not_verified "no check configured (add \"check\" to $root/$config_path)."
 fi
 
@@ -305,7 +354,7 @@ if [ "$code" = 0 ]; then
   echo "$now" >"$passed"
   [ "$mode" = verify ] && { echo "done-gate: verified — the check passed in $root.$note"; exit 0; }
   rm -f "$fails_file"
-  [ -n "$want_review" ] && ! review_spent && start_review "the check passed in $root.$note"
+  [ -n "$want_review" ] && { ! review_spent || prove_owed; } && start_review "the check passed in $root.$note"
   [ -n "$want_review" ] && note="$note (This branch's code review is already spent; only the check ran.)"
   conclude passed; tell "done-gate: verified — the check passed in $root.$note"; end_task
 fi

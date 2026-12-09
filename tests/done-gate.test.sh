@@ -489,3 +489,137 @@ FINDINGS: 1"
   stop "ok"; expect_contains "$(said)" "restart Claude Code"; expect_contains "$(said)" "app.sh:3 — off by one"
   expect_eq "$(jq -c 'select(.kind == "findings") | [.findings[].text]' "$CLAUDE_CONFIG_DIR/clibbi-stats.jsonl")" '["app.sh:3 — off by one"]'
 }
+
+# Prove it works: with `proveItWorks` set at the fork point, a code-review round whose check passed also asks for the
+# prove-it-works agent to follow that skill; its report must end with `VERDICT: PASS`, else it is a failing check.
+prove_report() { reviewer_report prove-it-works "$1"; }
+
+test_prove_it_works_runs_beside_the_reviewers_and_passes() {
+  forked '{"check": "true", "proveItWorks": "smoke"}'; echo 'echo bye' >app.sh
+  start; review; blocked
+  expect_contains "$(reason)" "- prove-it-works:"; expect_contains "$(reason)" "smoke"
+  expect_contains "$(reason)" "combined-reviewer"; expect_contains "$(reason)" "VERDICT: PASS"
+  reviewer_report combined-reviewer "FINDINGS: NONE"
+  prove_report "Ran the smoke test; the app answered.
+VERDICT: PASS"
+  stop "Reports above."; expect_contains "$(said)" "code review passed"; expect_contains "$(said)" "prove-it-works: PASS"
+}
+
+test_prove_it_works_fail_is_a_failing_check_up_to_the_cap() {
+  forked '{"check": "true", "proveItWorks": "smoke"}'; echo 'echo bye' >app.sh
+  start; review; blocked
+  reviewer_report combined-reviewer "FINDINGS: NONE"; prove_report "The page 500s.
+VERDICT: FAIL"
+  stop "Reports above."; blocked; expect_contains "$(reason)" "prove it works failed"; expect_contains "$(reason)" "round 1 of 3"
+  expect_contains "$(reason)" "The page 500s."; expect_contains "$(reason)" "goes to the user"
+  [[ "$(reason)" != *"tell the user why"* ]] || fail "suggests stopping ends it: $(reason)"
+  stop "That failure is flaky, dismissing it."; blocked # cannot be dismissed: asks for prove-it-works again
+  expect_contains "$(reason)" "- prove-it-works:"
+  [[ "$(reason)" != *combined-reviewer* ]] || fail "re-ran the spent review: $(reason)"
+  prove_report "VERDICT: FAIL"; stop "ok"; blocked; expect_contains "$(reason)" "round 2 of 3"
+  review; blocked; reviewer_report combined-reviewer "FINDINGS: NONE"; prove_report "VERDICT: FAIL"
+  stop "ok"; expect_contains "$(said)" "over to you"
+  stop "Done talking."; expect_empty "$OUT"
+}
+
+test_prove_it_works_without_a_verdict_line_is_a_failing_check() {
+  forked '{"check": "true", "proveItWorks": "smoke"}'; echo 'echo bye' >app.sh
+  start; review; blocked
+  reviewer_report combined-reviewer "FINDINGS: NONE"; prove_report "It seemed to work."
+  stop "ok"; blocked; expect_contains "$(reason)" "no VERDICT line"; expect_contains "$(reason)" "round 1 of 3"
+}
+
+test_prove_it_works_that_never_reported_is_a_failing_check() {
+  forked '{"check": "true", "proveItWorks": "smoke"}'; echo 'echo bye' >app.sh
+  start; review; blocked; reviewer_report combined-reviewer "FINDINGS: NONE"
+  stop "Skipped it."; blocked; expect_contains "$(reason)" "prove it works failed"
+}
+
+test_prove_it_works_past_the_timeout_ends_not_verified() {
+  forked '{"check": "true", "proveItWorks": "smoke"}'; echo 'echo bye' >app.sh
+  start; review; blocked
+  reviewer_report combined-reviewer "FINDINGS: NONE" # prove-it-works still running when the cap passed
+  DONE_GATE_REVIEW_TIMEOUT=-1 stop "ok"; expect_contains "$(said)" "not verified"; expect_contains "$(said)" "cap"
+  echo 'echo more' >app.sh
+  review; blocked; expect_contains "$(reason)" "- prove-it-works:" # still owed
+}
+
+test_without_prove_it_works_it_is_skipped_silently() {
+  forked '{"check": "true"}'; echo 'echo bye' >app.sh
+  start; review; blocked; [[ "$(reason)" != *prove-it-works* ]] || fail "asked for prove-it-works: $(reason)"
+  reviewer_report combined-reviewer "FINDINGS: NONE"
+  stop "ok"; expect_contains "$(said)" "code review passed"; [[ "$OUT" != *prove* ]] || fail "mentioned prove: $OUT"
+}
+
+test_branch_cannot_remove_prove_it_works_kept_without_a_check() {
+  forked '{"proveItWorks": "smoke"}'
+  printf '{"check": "true"}' >.claude/done-gate.json; git commit -qam drop-prove
+  start; echo 'echo bye' >app.sh
+  review; blocked; expect_contains "$(reason)" "- prove-it-works:"; expect_contains "$(reason)" "smoke"
+  reviewer_report combined-reviewer "FINDINGS: NONE"; prove_report "VERDICT: FAIL"
+  stop "ok"; blocked; expect_contains "$(reason)" "prove it works failed"
+}
+
+test_prove_it_works_never_runs_on_task_done_or_verify() {
+  forked '{"check": "true", "proveItWorks": "smoke"}'; start; echo 'echo bye' >app.sh
+  stop; expect_contains "$(said)" "verified"; [[ "$OUT" != *prove* ]] || fail "asked for prove-it-works: $OUT"
+  verify; expect_contains "$OUT" "verified"; [[ "$OUT" != *prove* ]] || fail "verify mentioned prove: $OUT"
+}
+
+test_prove_it_works_pass_is_not_rerun_on_the_ship() {
+  forked '{"check": "true", "proveItWorks": "smoke"}'; echo 'echo bye' >app.sh
+  start; review; blocked; reviewer_report combined-reviewer "FINDINGS: NONE"; prove_report "VERDICT: PASS"; stop "ok"
+  start; echo 'echo more' >app.sh; review; expect_contains "$(said)" "already spent"
+}
+
+test_prove_it_works_unknown_agent_type_asks_for_a_restart_and_counts_nothing() {
+  forked '{"check": "true", "proveItWorks": "smoke"}'; echo 'echo bye' >app.sh
+  start; review; blocked
+  reviewer_report combined-reviewer "FINDINGS: NONE"
+  prove_report "Agent type 'prove-it-works' not found. Available agents: general-purpose"
+  stop "It failed."; expect_contains "$(said)" "not verified"; expect_contains "$(said)" "restart Claude Code"
+  [[ "$OUT" != *"round 1 of"* ]] || fail "counted as a failure: $OUT"
+  review; blocked; reviewer_report combined-reviewer "FINDINGS: NONE"; prove_report "VERDICT: FAIL"
+  stop "ok"; blocked; expect_contains "$(reason)" "round 1 of 3" # the failed launch added nothing to the count
+}
+
+test_prove_it_works_verdict_is_the_last_verdict_line_even_with_trailing_text() {
+  forked '{"check": "true", "proveItWorks": "smoke"}'; echo 'echo bye' >app.sh
+  start; review; blocked
+  reviewer_report combined-reviewer "FINDINGS: NONE"; prove_report "First try failed (VERDICT: FAIL), retried.
+**VERDICT: PASS**
+agentId: abc123 (use SendMessage to continue)"
+  stop "ok"; expect_contains "$(said)" "code review passed"
+}
+
+test_new_prompt_does_not_clear_an_owed_prove_it_works_run() {
+  forked '{"check": "true", "proveItWorks": "smoke"}'; echo 'echo bye' >app.sh
+  start; review; blocked
+  reviewer_report combined-reviewer "FINDINGS: NONE"; prove_report "VERDICT: FAIL"
+  stop "ok"; blocked; expect_contains "$(reason)" "round 1 of 3"
+  start; echo 'echo fix' >app.sh
+  stop; blocked; expect_contains "$(reason)" "- prove-it-works:"
+  [[ "$OUT" != *'"verified'* ]] || fail "reported verified: $OUT"
+  prove_report "VERDICT: FAIL"; stop "ok"; blocked; expect_contains "$(reason)" "round 2 of 3"
+}
+
+test_prove_it_works_pass_counts_even_when_a_reviewer_did_not_report() {
+  forked '{"check": "true", "proveItWorks": "smoke"}'; echo 'echo bye' >app.sh
+  start; review; blocked; prove_report "VERDICT: PASS"
+  stop "ok"; expect_contains "$(said)" "did not report"
+  review; blocked; expect_contains "$(reason)" "combined-reviewer"
+  [[ "$(reason)" != *prove-it-works* ]] || fail "asked for prove-it-works again: $(reason)"
+}
+
+test_earlier_check_failures_do_not_count_against_prove_it_works() {
+  forked '{"check": "grep -q fixed app.sh", "proveItWorks": "smoke"}'; echo 'echo bye' >app.sh
+  start; review; blocked; review; blocked; expect_contains "$(reason)" "round 2 of 3"
+  echo 'echo fixed' >app.sh
+  review; blocked; reviewer_report combined-reviewer "FINDINGS: NONE"; prove_report "VERDICT: FAIL"
+  stop "ok"; blocked; expect_contains "$(reason)" "round 1 of 3"
+}
+
+test_non_string_prove_it_works_is_a_config_error() {
+  forked '{"check": "true", "proveItWorks": 3}'; echo 'echo bye' >app.sh
+  start; review; blocked; expect_contains "$(reason)" "invalid"; expect_contains "$(reason)" "proveItWorks"
+}

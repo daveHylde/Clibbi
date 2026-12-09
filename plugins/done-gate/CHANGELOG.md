@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.7.0 - 2026-12-09
+
+- Prove it works: when `proveItWorks` names a skill, a code-review round whose check passed (or with no check) also
+  asks for the `prove-it-works` agent to follow that skill against the real build, beside the reviewers. Its report
+  must end with `VERDICT: PASS` or `VERDICT: FAIL` (its last `VERDICT:` line counts, so trailer text after it is
+  fine); anything else, a missing verdict line or no report counts as a failing check: it cannot be dismissed (a new
+  prompt keeps it owed), every Stop asks for it again (without the spent reviewers) and counts a round, and after 3
+  failed rounds per repo it is over to you. Past 10 minutes the round ends not verified and the run stays owed. A PASS
+  counts even in a round that ends early. A `proveItWorks` that is not a string is a config error. A launch that
+  failed with an unknown agent type (no verdict) asks you to restart Claude Code, like a reviewer's, and counts nothing.
+- `proveItWorks` is read from the fork point, even when the fork point has no check, so a branch cannot remove it.
+  Unset, it is skipped silently. `TASK DONE` and `/verify` never run it.
+
 ## 0.6.0 - 2026-12-09
 
 - Code review: a final `CODE REVIEW` line (from `/code-review` or the ship) runs the check on the branch's code
