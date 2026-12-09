@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.7.0 - 2026-12-09
+
+- Added `/skills:spec-n-ticket` (user-only): runs `/to-spec`, stops if you cancel there, otherwise runs `/to-tickets` on the new spec. When Claude Code blocks the user-only steps, it asks you to type them; the context-nudge after-to-tickets hand-off still applies.
+
 ## 0.6.0 - 2026-12-08
 
 - Added `spin-up-local` and `stop-local`: run the current branch locally for the user to test (deps, backends, frontend), and tear that run down keeping data. Pibbi's copies, adapted to Claude Code (`AskUserQuestion`, `.claude/skills/`); a repo's own skill of the same name wins.

@@ -28,7 +28,7 @@
     {
       "name": "skills",
       "source": "./plugins/skills",
-      "description": "/ship-fix for PRs; spec-branch, spec-owner, autoship, catch and context7-mcp skills"
+      "description": "/ship-fix for PRs; spec-branch, spec-owner, autoship, catch, spec-n-ticket and context7-mcp skills"
     },
     {
       "name": "style",
