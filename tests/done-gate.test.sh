@@ -18,8 +18,8 @@ repo() {
 }
 
 event() { # event NAME [LAST-MESSAGE]
-  jq -nc --arg e "$1" --arg c "$R" --arg t "$T/transcript.jsonl" --arg m "${2-}" \
-    '{hook_event_name: $e, session_id: "s1", cwd: $c, transcript_path: $t, last_assistant_message: $m}'
+  jq -nc --arg e "$1" --arg s "${SID:-s1}" --arg c "$R" --arg t "$T/transcript.jsonl" --arg m "${2-}" \
+    '{hook_event_name: $e, session_id: $s, cwd: $c, transcript_path: $t, last_assistant_message: $m}'
 }
 start() { run_hook done-gate UserPromptSubmit <<<"$(event UserPromptSubmit)"; }
 stop() { run_hook done-gate Stop <<<"$(event Stop "${1-All done.
@@ -282,4 +282,210 @@ test_verify_mode_keeps_the_stop_round_log() {
   stop; blocked; local log before; log=$(log_path "$(reason)"); before=$(cat "$log")
   verify; expect_contains "$OUT" "Full output:"
   expect_eq "$(cat "$log")" "$before"
+}
+
+# Code review: a `CODE REVIEW` final line runs the check, then (once per branch) asks the model to launch reviewers over
+# the branch diff since the fork point, and judges their final lines at the next Stop.
+review() { stop "Work is finished.
+CODE REVIEW"; }
+# reviewer_report WHO TEXT: an Agent call to WHO and its result, as the transcript records them.
+reviewer_report() {
+  local id=toolu_$RANDOM$RANDOM
+  jq -nc --arg id "$id" --arg w "$1" '{type: "assistant", message: {content: [{type: "tool_use", id: $id, name: "Agent", input: {subagent_type: $w, prompt: "p"}}]}}' >>"$T/transcript.jsonl"
+  jq -nc --arg id "$id" --arg t "$2" '{type: "user", message: {content: [{type: "tool_result", tool_use_id: $id, content: [{type: "text", text: $t}]}]}}' >>"$T/transcript.jsonl"
+}
+
+test_code_review_small_branch_diff_asks_for_combined_reviewer() {
+  forked '{"check": "true"}'; echo 'echo bye' >app.sh; git commit -qam change
+  start; review; blocked
+  expect_contains "$(reason)" "combined-reviewer"
+  [[ "$(reason)" != *standards-reviewer* ]] || fail "asked for two reviewers: $(reason)"
+  expect_contains "$(reason)" "git diff $(git rev-parse 'main^{tree}' 2>/dev/null || git rev-parse 'origin/main^{tree}')"
+  expect_contains "$(reason)" "app.sh"
+}
+
+test_session_start_mentions_code_review() {
+  run_hook done-gate SessionStart startup <<<'{"hook_event_name":"SessionStart"}'
+  expect_contains "$(context)" "CODE REVIEW"
+}
+
+test_code_review_large_diff_asks_for_two_reviewers() {
+  forked '{"check": "true"}'; seq 60 | sed 's/^/echo /' >app.sh; git commit -qam change
+  start; review; blocked
+  expect_contains "$(reason)" "- standards-reviewer:"; expect_contains "$(reason)" "- spec-reviewer:"
+  [[ "$(reason)" != *combined-reviewer* ]] || fail "asked for combined-reviewer: $(reason)"
+  expect_contains "$(reason)" "side by side, unmerged"
+}
+
+test_code_review_three_code_files_ask_for_two_reviewers() {
+  forked '{"check": "true"}'; echo a >a.sh; echo b >b.sh; echo c >c.sh; echo doc >>README.md
+  start; review; blocked; expect_contains "$(reason)" "standards-reviewer"
+}
+
+test_code_review_docs_do_not_count_towards_the_size() {
+  forked '{"check": "true"}'; echo a >a.sh; seq 80 >notes.md; echo 'y: 1' >pnpm-lock.yaml
+  start; review; blocked; expect_contains "$(reason)" "combined-reviewer"
+}
+
+test_full_mode_forces_two_reviewers() {
+  forked '{"mode": "full", "check": "true"}'; echo 'echo bye' >app.sh
+  start; review; blocked; expect_contains "$(reason)" "standards-reviewer"; expect_contains "$(reason)" "spec-reviewer"
+}
+
+test_failing_check_launches_no_reviewer() {
+  forked '{"check": "grep -q fixed app.sh"}'; echo 'echo bye' >app.sh
+  start; review; blocked; expect_contains "$(reason)" "check failed"
+  [[ "$(reason)" != *reviewer* ]] || fail "asked for a reviewer: $(reason)"
+  expect_contains "$(reason)" "end with CODE REVIEW again"
+  echo 'echo fixed' >app.sh
+  review; blocked; expect_contains "$(reason)" "combined-reviewer"
+}
+
+test_clean_review_passes_and_a_second_code_review_only_rechecks() {
+  forked '{"check": "true"}'; echo 'echo bye' >app.sh; : >"$CLAUDE_CONFIG_DIR/clibbi-stats.jsonl"
+  start; review; blocked
+  reviewer_report agents:combined-reviewer "Looks fine.
+FINDINGS: NONE"
+  stop "Reports above."; expect_contains "$(said)" "code review passed"; expect_contains "$(said)" "combined-reviewer: clean"
+  expect_eq "$(usage)" '["verdict","passed"] ["task_done","passed"]'
+  echo 'echo again' >app.sh
+  review; expect_eq "$(jq -r '.decision // "none"' <<<"$OUT")" none
+  expect_contains "$(said)" "verified"; expect_contains "$(said)" "already spent"
+}
+
+test_review_is_shared_with_the_next_prompt_on_the_branch() {
+  forked '{"check": "true"}'; echo 'echo bye' >app.sh
+  start; review; blocked; reviewer_report combined-reviewer "FINDINGS: NONE"; stop "ok"
+  start; echo 'echo more' >app.sh # the ship, a later prompt
+  review; expect_contains "$(said)" "already spent"
+  git checkout -qb other; start; echo 'echo other' >app.sh
+  review; blocked; expect_contains "$(reason)" "reviewer" # another branch gets its own review
+}
+
+test_findings_are_logged_with_repo_and_reviewer() {
+  forked '{"check": "true"}'; seq 60 | sed 's/^/echo /' >app.sh; : >"$CLAUDE_CONFIG_DIR/clibbi-stats.jsonl"
+  start; review; blocked
+  local long; long=$(printf 'x%.0s' {1..300})
+  reviewer_report standards-reviewer "Two problems.
+- app.sh:3 — off by one
+- app.sh:9 — $long
+FINDINGS: 2"
+  reviewer_report spec-reviewer "FINDINGS: NONE"
+  stop "Reports above."; blocked; expect_contains "$(reason)" "problems found"; expect_contains "$(reason)" "advisory"
+  local ev; ev=$(jq -c 'select(.kind == "findings")' "$CLAUDE_CONFIG_DIR/clibbi-stats.jsonl")
+  expect_eq "$(jq -r .repo <<<"$ev")" origin # the origin remote's repo name (here origin.git)
+  expect_eq "$(jq -c '[.findings[] | [.reviewer, (.text | length)]]' <<<"$ev")" '[["standards-reviewer",21],["standards-reviewer",200]]'
+  expect_eq "$(jq -r .session <<<"$ev")" s1
+  echo 'echo fixed one' >>app.sh
+  stop "Fixed the first; dismissed the second: it is intended.
+TASK DONE"; expect_contains "$(said)" "verified"
+}
+
+test_findings_are_capped_at_twenty() {
+  forked '{"check": "true"}'; echo 'echo bye' >app.sh; : >"$CLAUDE_CONFIG_DIR/clibbi-stats.jsonl"
+  start; review; blocked
+  reviewer_report combined-reviewer "$(for i in $(seq 25); do echo "- app.sh:$i — issue $i"; done; echo 'FINDINGS: 25')"
+  stop "ok"; blocked
+  expect_eq "$(jq -c 'select(.kind == "findings") | .findings | length' "$CLAUDE_CONFIG_DIR/clibbi-stats.jsonl")" 20
+}
+
+test_repo_without_origin_logs_the_main_worktree_folder() {
+  R=$T/myrepo; repo '{"check": "true"}'; : >"$CLAUDE_CONFIG_DIR/clibbi-stats.jsonl"
+  start; echo 'echo bye' >app.sh; review; blocked
+  reviewer_report combined-reviewer "- app.sh:1 — bad
+FINDINGS: 1"
+  stop "ok"; blocked
+  expect_eq "$(jq -r 'select(.kind == "findings") | .repo' "$CLAUDE_CONFIG_DIR/clibbi-stats.jsonl")" myrepo
+}
+
+test_nothing_logged_when_clean_or_check_failed() {
+  forked '{"check": "grep -q fixed app.sh"}'; echo 'echo bye' >app.sh; : >"$CLAUDE_CONFIG_DIR/clibbi-stats.jsonl"
+  start; review; blocked; echo 'echo fixed' >app.sh
+  review; blocked; reviewer_report combined-reviewer "FINDINGS: NONE"; stop "ok"
+  expect_empty "$(jq -c 'select(.kind == "findings")' "$CLAUDE_CONFIG_DIR/clibbi-stats.jsonl")"
+}
+
+test_unknown_agent_type_ends_not_verified_with_restart_hint() {
+  forked '{"check": "true"}'; echo 'echo bye' >app.sh
+  start; review; blocked
+  reviewer_report combined-reviewer "Agent type 'combined-reviewer' not found. Available agents: general-purpose"
+  stop "It failed."; expect_contains "$(said)" "not verified"; expect_contains "$(said)" "restart Claude Code"
+  echo 'echo after restart' >app.sh
+  review; blocked; expect_contains "$(reason)" "combined-reviewer" # the review was not spent
+}
+
+test_missing_report_ends_not_verified() {
+  forked '{"check": "true"}'; echo 'echo bye' >app.sh
+  start; review; blocked
+  stop "Skipped the reviewers."; expect_contains "$(said)" "not verified"; expect_contains "$(said)" "did not report"
+}
+
+test_review_past_its_cap_ends_not_verified() {
+  forked '{"check": "true"}'; echo 'echo bye' >app.sh
+  start; review; blocked; reviewer_report combined-reviewer "FINDINGS: NONE"
+  DONE_GATE_REVIEW_TIMEOUT=-1 stop "ok"; expect_contains "$(said)" "not verified"; expect_contains "$(said)" "review cap"
+}
+
+test_no_check_still_reviews_once_and_ends_not_verified() {
+  forked '{}'; echo 'echo bye' >app.sh
+  start; review; blocked; expect_contains "$(reason)" "combined-reviewer"
+  reviewer_report combined-reviewer "FINDINGS: NONE"
+  stop "ok"; expect_contains "$(said)" "not verified"; expect_contains "$(said)" "no check configured"
+  echo 'echo more' >app.sh
+  review; expect_contains "$(said)" "no check configured"; expect_eq "$(jq -r '.decision // "none"' <<<"$OUT")" none
+}
+
+test_task_done_never_asks_for_review() {
+  forked '{"check": "true"}'; start; seq 60 | sed 's/^/echo /' >app.sh
+  stop; expect_contains "$(said)" "verified"; [[ "$OUT" != *reviewer* ]] || fail "asked for a reviewer: $OUT"
+}
+
+test_review_is_shared_across_sessions_on_the_branch() {
+  forked '{"check": "true"}'; echo 'echo bye' >app.sh
+  start; review; blocked; reviewer_report combined-reviewer "FINDINGS: NONE"; stop "ok"
+  echo 'echo more' >app.sh # the ship, in a new session
+  SID=s2 start; SID=s2 review; expect_contains "$(said)" "already spent"
+}
+
+test_report_quoting_the_unknown_agent_error_is_judged_by_its_findings_line() {
+  forked '{"check": "true"}'; echo 'echo bye' >app.sh
+  start; review; blocked
+  reviewer_report combined-reviewer "The hook prints 'unknown agent type' on a failed launch; that is fine.
+FINDINGS: NONE"
+  stop "ok"; expect_contains "$(said)" "code review passed"
+}
+
+test_report_without_findings_line_ends_not_verified_and_spends_nothing() {
+  forked '{"check": "true"}'; echo 'echo bye' >app.sh; : >"$CLAUDE_CONFIG_DIR/clibbi-stats.jsonl"
+  start; review; blocked
+  reviewer_report combined-reviewer "Async agent launched in the background. Agent id: abc123. Problems so far: - app.sh:1 — bad"
+  stop "ok"; expect_contains "$(said)" "not verified"; expect_contains "$(said)" "no FINDINGS line"
+  expect_empty "$(jq -c 'select(.kind == "findings")' "$CLAUDE_CONFIG_DIR/clibbi-stats.jsonl")"
+  expect_eq "$(usage)" '["verdict","not verified"] ["task_done","not verified"]'
+  review; blocked; expect_contains "$(reason)" "combined-reviewer" # not spent
+}
+
+test_task_done_pass_does_not_skip_the_branch_wide_check_at_code_review() {
+  forked '{"check": "echo $* >>'"$T"'/runs"}'; echo a >a.sh; git add a.sh; git commit -qm a
+  start; echo b >b.sh
+  stop; expect_contains "$(said)" "verified"
+  review; blocked
+  expect_eq "$(cat "$T/runs")" "b.sh
+a.sh b.sh"
+}
+
+test_new_prompt_clears_a_pending_review() {
+  forked '{"check": "true"}'; echo 'echo bye' >app.sh
+  start; review; blocked
+  start; stop "Answered the question."; expect_empty "$OUT"
+}
+
+test_unknown_agent_type_still_logs_and_shows_the_other_reviewers_findings() {
+  forked '{"check": "true"}'; seq 60 | sed 's/^/echo /' >app.sh; : >"$CLAUDE_CONFIG_DIR/clibbi-stats.jsonl"
+  start; review; blocked
+  reviewer_report standards-reviewer "- app.sh:3 — off by one
+FINDINGS: 1"
+  reviewer_report spec-reviewer "Agent type 'spec-reviewer' not found. Available agents: general-purpose"
+  stop "ok"; expect_contains "$(said)" "restart Claude Code"; expect_contains "$(said)" "app.sh:3 — off by one"
+  expect_eq "$(jq -c 'select(.kind == "findings") | [.findings[].text]' "$CLAUDE_CONFIG_DIR/clibbi-stats.jsonl")" '["app.sh:3 — off by one"]'
 }

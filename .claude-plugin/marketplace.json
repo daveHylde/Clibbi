@@ -38,7 +38,7 @@
     {
       "name": "done-gate",
       "source": "./plugins/done-gate",
-      "description": "Verification: TASK DONE or /verify runs the repo's check on the changed code files"
+      "description": "Verification: TASK DONE or /verify runs the repo's check on the changed code files; code review: CODE REVIEW (or /code-review) adds LLM reviewers once per branch"
     },
     {
       "name": "usage-stats",

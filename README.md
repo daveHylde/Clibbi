@@ -39,7 +39,7 @@ Install plugins one by one and add the settings yourself (see the per-plugin sec
 | `context-nudge` | Handoff-shaped compaction at 150k tokens, `/marathon` to opt out, plus the `auto-handoff` skill (in-place `/clear` inside herdr, implementation kickoff after `/to-tickets`). |
 | `skills` | `/skills:ship-fix`: get a PR mergeable (conflicts, CI, review threads). Also `context7-mcp` (current library docs), `spec-branch` (one squash-merged PR per spec), `spec-owner` (`/implement-spec` in subagents or a herdr window), `spin-up-local`/`stop-local` (run and tear down the current branch locally), `/skills:autoship` (PR to merge in one run), `/skills:catch` (catch ideas, then grill and publish specs), `/skills:spec-n-ticket` (`/to-spec` then `/to-tickets`, stopping if you cancel the spec). Plus Matt Pocock's skills (grill-me, implement, tdd, …), forked as Clibbi skills. |
 | `style` | Working rules (worktrees, own-process waits, ask-user, sitrep output, subagent use, one slice, ready-for-human steps, smallest change), loaded at session start. |
-| `done-gate` | Verification: a `TASK DONE` line, or `/verify` at any time, runs the repo's check on the changed code files. |
+| `done-gate` | Verification: a `TASK DONE` line, or `/verify` at any time, runs the repo's check on the changed code files. Code review: a `CODE REVIEW` line (or `/code-review`) adds LLM reviewers over the branch, once per branch in a repo. |
 | `usage-stats` | Local usage stats (tools, skills, commands, errors, handoffs, subagent writes, gate verdicts); `/usage-stats:stats [days]` reports them. |
 
 Plugins land as they are built; see `.claude-plugin/marketplace.json` for what ships today.
@@ -103,6 +103,27 @@ and prints the result without ending the task or counting a round. Configure per
 - `mode`: `on` (default) or `off`. Legacy `light` reads as `on`, `full` as `on` with two reviewers forced for code
   review. Legacy `command` and `quickTest` still act as the check, with a deprecation note in the report.
 - `proveItWorks` names a skill for code review; `TASK DONE` runs no reviewer.
+
+**Code review** starts with a final `CODE REVIEW` line, which `/code-review` and the ship emit. The check runs first,
+on the branch's code changes since its fork point; a failing check launches no reviewer. Then, since a hook cannot
+launch subagents, the gate blocks and names the reviewers for the model to launch over the branch diff since the fork
+point plus uncommitted work, and judges their final `FINDINGS:` lines at the next Stop:
+
+| Diff (docs and lockfiles not counted) | Reviewers |
+| --- | --- |
+| under 50 changed lines in at most 2 code files | `combined-reviewer` |
+| anything larger, or legacy `full` mode | `standards-reviewer` and `spec-reviewer`, reports side by side |
+
+- One review per branch in a repo, across sessions: after it, `CODE REVIEW` and `TASK DONE` only re-run the check.
+  The review is spent once every reviewer's report has its `FINDINGS:` line. Findings are advisory: the agent fixes
+  or dismisses each with a reason. A new prompt drops a review round still waiting for reports.
+- A reviewer that did not report, or whose report has no `FINDINGS:` line (a background launch, cut-off text), ends
+  the round not verified and spends nothing; one without that line that shows an unknown agent type error asks you to
+  restart Claude Code. A reviewer past 10 minutes also ends it not verified. A repo with no check is still reviewed
+  once and ends not verified.
+- Rounds whose reviewers found problems append a `findings` event to `clibbi-stats.jsonl` (when it exists): the repo
+  (origin's repo name, else the main worktree folder) and per finding its reviewer and text, at most 20 of 200
+  characters. Check failures are not logged.
 - Repos under `${CLAUDE_CONFIG_DIR:-~/.claude}/plugins` (plugin installs and updates) are never gated.
 
 ### usage-stats
@@ -110,7 +131,8 @@ and prints the result without ending the task or counting a round. Configure per
 Hooks append one line per event to `~/.claude/clibbi-stats.jsonl` (`$CLAUDE_CONFIG_DIR` honoured): kind, name,
 session id and time, never content, never network. Kinds: `tool`, `tool_error`, `skill` (Skill tool or a
 `SKILL.md` read), `command` (a `/name` prompt), `compaction`, `handoff` (an `auto-handoff` doc written),
-`subagent_writes` (Edit/Write calls a finished subagent made), and `verdict` / `task_done` from done-gate.
+`subagent_writes` (Edit/Write calls a finished subagent made), and `verdict` / `task_done` / `findings` from done-gate
+(`findings` carries review findings' text for `/retro`; the report counts it as an event only).
 `/usage-stats:stats [days]` (default 60) shows each kind's top names, gate outcomes per session, and sessions
 where general-purpose subagents made more than 3 writes. Plain `/stats` is Claude Code's own command.
 

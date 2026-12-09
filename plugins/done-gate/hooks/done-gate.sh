@@ -1,11 +1,19 @@
 #!/usr/bin/env bash
-# Done gate: verification (the repo's deterministic check, judged by exit code; never an agent).
-#   done-gate.sh session (SessionStart): tells the model that a `TASK DONE` final line runs verification.
+# Done gate: verification (the repo's deterministic check, judged by exit code; never an agent) and code review (LLM
+# reviewers, once per branch).
+#   done-gate.sh session (SessionStart): tells the model that a `TASK DONE` final line runs verification and a
+#     `CODE REVIEW` final line asks for code review.
 #   done-gate.sh start   (UserPromptSubmit): snapshot the repo's working tree once per task (the base).
 #   done-gate.sh stop    (Stop): on a `TASK DONE` final line, or while the task's check is failing, run the check on
 #     the task's changed code files (base snapshot vs now). Docs and lockfiles alone skip it and pass. A pass adds one
 #     status line; a fail blocks Stop with the output's tail and a log path, and cannot be dismissed. After
 #     FAIL_CAP failed rounds in a repo (counted per repo, not per session) it is over to the user.
+#     On a `CODE REVIEW` final line the check runs on the branch's code changes since its fork point (else the task's);
+#     once it passes, and if the branch has not been reviewed in this repo yet, a Stop hook cannot spawn subagents, so it
+#     blocks and asks the model to launch the reviewers (small diff: combined-reviewer; else, or in legacy full mode,
+#     standards-reviewer and spec-reviewer), then judges their final lines at the next Stop. One review per branch
+#     (across sessions): later `CODE REVIEW` and `TASK DONE` lines only re-run the check. Rounds whose reviewers found problems log the
+#     findings to the usage-stats file.
 #   done-gate.sh verify  (the /verify command): run the check on the current tree from $PWD and print the result;
 #     no round, no counter, no review.
 # Config: .claude/done-gate.json (else legacy .claude/verify-gate.json), read as committed at the branch's fork point
@@ -18,9 +26,10 @@ mode=${1:?session|start|stop|verify}
 config_path=.claude/done-gate.json legacy_config_path=.claude/verify-gate.json # legacy: read only when the new one is absent
 state_dir=${CLAUDE_PLUGIN_DATA:-${XDG_STATE_HOME:-$HOME/.local/state}/clibbi-done-gate}/gate
 CHECK_TIMEOUT=${DONE_GATE_CHECK_TIMEOUT:-600} FAIL_CAP=3 TAIL_CHARS=1500
+REVIEW_TIMEOUT=${DONE_GATE_REVIEW_TIMEOUT:-600} SMALL_LINES=50 SMALL_FILES=2 MAX_FINDINGS=20 FINDING_CHARS=200
 
 if [ "$mode" = session ]; then
-  jq -nc '{hookSpecificOutput: {hookEventName: "SessionStart", additionalContext: "Done gate: when a coding task that changed files is completely finished (every requested change made, nothing left to ask the user), end your final message with a line `TASK DONE`. That runs verification: the repo'"'"'s check on the changed files. A failing check blocks you until it is fixed; it cannot be dismissed. Do not write it for read-only answers, partial progress, or when stopping to ask a question. `/verify` runs the check at any time without ending the task."}}'
+  jq -nc '{hookSpecificOutput: {hookEventName: "SessionStart", additionalContext: "Done gate: when a coding task that changed files is completely finished (every requested change made, nothing left to ask the user), end your final message with a line `TASK DONE`. That runs verification: the repo'"'"'s check on the changed files. A failing check blocks you until it is fixed; it cannot be dismissed. Do not write it for read-only answers, partial progress, or when stopping to ask a question. `/verify` runs the check at any time without ending the task. When asked to review the work (`/code-review`, or before shipping), end with a line `CODE REVIEW` instead: the gate runs the check, then names the reviewers to launch, once per branch."}}'
   exit 0
 fi
 
@@ -43,6 +52,7 @@ mkdir -p "$state_dir"
 repo_id=$(printf %s "$root" | md5sum | cut -c1-12)
 key=$state_dir/$session-$repo_id.json
 fails_file=$state_dir/fails-$repo_id # failed rounds in this repo, across sessions
+reviewed_file=$state_dir/reviewed-$repo_id # branches whose code review is spent in this repo, across sessions
 log_file=$state_dir/check-$repo_id.log; [ "$mode" = verify ] && log_file=$state_dir/check-$repo_id-verify.log
 
 # Tree id of the working tree (tracked + untracked, minus ignored) via a throwaway index.
@@ -63,7 +73,7 @@ put() { st=$(jq -c "$@" <<<"$st") && printf '%s\n' "$st" >"$key"; }
 # The task ends: a later Stop in this turn diffs against now; the next prompt takes a fresh snapshot.
 end_task() {
   if [ -n "${now-}" ]; then
-    st=$(jq -c --arg b "$now" '{base: $b, ended: true} + (if .forceTwoReviewers then {forceTwoReviewers} else {} end)' <<<"$st") \
+    st=$(jq -c --arg b "$now" '{base: $b, ended: true} + with_entries(select(.key == "forceTwoReviewers"))' <<<"$st") \
       && printf '%s\n' "$st" >"$key"
   else rm -f "$key"; fi
   exit 0
@@ -80,7 +90,8 @@ conclude() { usage verdict "$1"; usage task_done "$1"; } # passed | problems fou
 tell() { jq -nc --arg m "$1" '{systemMessage: $m}'; }
 
 if [ "$mode" = start ]; then
-  [ -n "$(get .base)" ] && [ -z "$(get .ended)" ] && exit 0
+  # A new prompt drops any review round the model was asked to run: it judges nothing later.
+  [ -n "$(get .base)" ] && [ -z "$(get .ended)" ] && { [ -n "$(get .pending)$(get .wantReview)" ] && put 'del(.pending, .wantReview)'; exit 0; }
   base=$(snapshot) && put --arg b "$base" '{base: $b}'
   exit 0
 fi
@@ -97,9 +108,13 @@ if [ "$mode" = stop ]; then
     fi
     printf '%s' "$msg"
   }
-  if [ -z "$(get .failing)" ]; then # a failing check re-runs on every Stop: it cannot be walked away from
-    last_message | grep -v '^[[:space:]]*$' | tail -n1 | grep -Eq '^[^[:alnum:]]*TASK DONE[^[:alnum:]]*$' || exit 0
-  fi
+  final=$(last_message | grep -v '^[[:space:]]*$' | tail -n1)
+  trigger=
+  grep -Eq '^[^[:alnum:]]*TASK DONE[^[:alnum:]]*$' <<<"$final" && trigger=done
+  grep -Eq '^[^[:alnum:]]*CODE REVIEW[^[:alnum:]]*$' <<<"$final" && trigger=review
+  # A failing check re-runs on every Stop (it cannot be walked away from); a pending review is judged on the next one.
+  [ -n "$trigger" ] || [ -n "$(get .failing)" ] || [ -n "$(get .pending)" ] || exit 0
+  [ "$trigger" = review ] && put '.wantReview = true'
   [ -n "$(get .ended)" ] && put 'del(.ended)' # a new round in the same turn reopens the task
   base=$(get .base)
   if [ -z "$base" ]; then # repo not snapshotted at prompt time (cd, new worktree): base is HEAD
@@ -113,6 +128,72 @@ not_verified() { # REASON [VERDICT]
   if [ "$mode" = verify ]; then echo "done-gate: not verified in $root — $1"; exit 0; fi
   conclude "${2:-not verified}"; tell "done-gate: not verified in $root — $1"; end_task
 }
+
+# Code review is spent per branch (the current branch, else the commit) in this repo, across sessions.
+branch=$(git -C "$root" symbolic-ref -q --short HEAD || git -C "$root" rev-parse -q --verify HEAD)
+review_spent() { grep -Fxq -- "$branch" "$reviewed_file" 2>/dev/null; }
+# The repo's name for the findings log: origin's repo name, else the main worktree's folder.
+repo_name() {
+  local url common
+  if url=$(git -C "$root" remote get-url origin 2>/dev/null) && [ -n "$url" ]; then url=${url%/}; url=${url%.git}; basename "${url##*:}"
+  else
+    common=$(git -C "$root" rev-parse --path-format=absolute --git-common-dir)
+    [ "${common##*/}" = .git ] && common=${common%/.git}
+    basename "$common"
+  fi
+}
+
+# Judge a pending review round from the reviewers' reports in the transcript after the block.
+if [ "$mode" = stop ] && [ -n "$(get .pending)" ]; then
+  now=$(snapshot) || exit 0
+  started=$(get .pending.started) line=$(get .pending.line) nocheck=$(get .pending.nocheck)
+  mapfile -t reviewers < <(get '.pending.reviewers[]')
+  reports=$(tail -n "+$((line + 1))" "$transcript" 2>/dev/null | jq -sc '
+    [.[] | .message.content? | arrays | .[]] as $c
+    | [$c[] | select(.type == "tool_use" and (.name == "Agent" or .name == "Task"))
+        | {id, who: (.input.subagent_type // "" | sub("^.*:"; ""))}] as $uses
+    | reduce $uses[] as $u ({}; ([$c[] | select(.type == "tool_result" and .tool_use_id == $u.id)
+        | .content | if type == "string" then . else [.[]? | select(.type == "text") | .text] | join("\n") end]
+        | last) as $t | if $t == null then . else . + {($u.who): $t} end)' 2>/dev/null) || reports='{}'
+  problems='' missing='' restart='' failed='' lines=() findings='[]'
+  (($(date +%s) - started > REVIEW_TIMEOUT)) && missing="a reviewer took past the $((REVIEW_TIMEOUT / 60))-minute review cap"
+  for who in "${reviewers[@]}"; do
+    text=$(jq -r --arg w "$who" '.[$w] // empty' <<<"$reports")
+    word=$(grep -oiE "FINDINGS:[^[:alnum:]]*[[:alnum:]]+" <<<"$text" | tail -n1 | grep -oE '[[:alnum:]]+$' | tr a-z A-Z)
+    [[ "$word" =~ ^(NONE|[0-9]+)$ ]] || word=
+    mine=()
+    if [ -z "$text" ]; then status="not verified (no report)" failed=1; missing=${missing:-"$who did not report"}
+    elif [ "$word" = NONE ] || [ "$word" = 0 ]; then status=clean
+    elif [ -n "$word" ]; then
+      status=issues problems=1
+      # Its findings: `- <file>:<line> — <text>` lines, else the whole report on one line.
+      mapfile -t mine < <(jq -nr --arg t "$text" '$t
+        | [splits("\n") | select(test("^\\s*[-*]\\s+\\S+:[0-9]+")) | sub("^\\s*[-*]\\s+"; "")]
+        | if length == 0 then [$t | gsub("\\s+"; " ") | ltrimstr(" ")] else . end | .[][:'"$FINDING_CHARS"']')
+      findings=$(jq -c --arg w "$who" '. + [$ARGS.positional[] | {reviewer: $w, text: .}]' --args "${mine[@]}" <<<"$findings")
+    # No FINDINGS line: a failed launch, a background stub or cut-off text.
+    elif grep -qiE "agent type .{0,80}(not found|unknown|not available)|(unknown|invalid) (sub)?agent type" <<<"$text"; then
+      status="not verified (unknown agent type)" restart=1 failed=1
+    else status="not verified (no FINDINGS line)" failed=1; missing=${missing:-"$who's report has no FINDINGS line"}
+    fi
+    lines+=("  $who: $status")
+    for f in "${mine[@]}"; do lines+=("    - ${f}"); done
+  done
+  summary=$(printf '%s\n' "${lines[@]}")
+  put 'del(.pending, .wantReview)'
+  [ -f "$stats" ] && [ "$findings" != '[]' ] && jq -nc --arg s "$session" --arg r "$(repo_name)" --argjson f "$findings" \
+    --argjson n "$MAX_FINDINGS" '{ts: (now | todate), session: $s, kind: "findings", repo: $r, findings: $f[:$n]}' >>"$stats" 2>/dev/null
+  [ -n "$restart" ] && not_verified "a reviewer launch failed with an unknown agent type; restart Claude Code to load the renamed agents, then end with CODE REVIEW again."$'\n'"$summary"
+  [ -n "$failed" ] && not_verified "$missing."$'\n'"$summary"
+  echo "$branch" >>"$reviewed_file" # every reviewer reported: the branch's review is spent
+  if [ -n "$problems" ]; then
+    conclude "problems found"
+    block "done-gate code review: problems found"$'\n'"$summary"$'\n\n'"Review findings are advisory. Fix each real problem the reports above name, or dismiss it with a reason. Then end with TASK DONE; it re-runs only the check (this branch's code review is spent)."
+  fi
+  [ -n "$missing" ] && not_verified "$missing."$'\n'"$summary"
+  [ -n "$nocheck" ] && not_verified "no check configured (add \"check\" to $root/$config_path); code review found no problems."$'\n'"$summary"
+  conclude passed; tell "done-gate: code review passed in $root — the check passed and the reviewers found no problems."$'\n'"$summary"; end_task
+fi
 
 # The branch's fork point with origin's default branch, or nothing.
 fork_point() {
@@ -164,10 +245,14 @@ now=$(snapshot) || exit 0
 is_code() { # docs and lockfiles are not code; agent prompts (AGENTS.md, CLAUDE.md, skills, subagents) are
   awk '{ f = tolower($0) } f != "" && (f ~ /(^|\/)(agents|claude|skill)\.md$|(^|\/)agents\/[^\/]+\.md$/ || f !~ /\.(md|mdx|txt|rst|lock)$|(^|\/)(package-lock\.json|pnpm-lock\.yaml|yarn\.lock)$/)'
 }
-# The change: the task's base snapshot (verify mode: the fork point, else HEAD, else the empty tree) vs now.
-since=$base
+# The change: the task's base snapshot vs now. Verify mode: the fork point (else HEAD, else the empty tree); code review:
+# the branch since its fork point plus uncommitted work (else the task's change).
+since=$base want_review= again="TASK DONE"
+[ "$mode" = stop ] && [ -n "$(get .wantReview)" ] && want_review=1 again="CODE REVIEW"
 if [ "$mode" = verify ]; then
   since=$(git -C "$root" rev-parse -q --verify "${fork:-HEAD}^{tree}") || since=$(git -C "$root" hash-object -t tree /dev/null)
+elif [ -n "$want_review" ] && [ -n "$fork" ]; then
+  since=$(git -C "$root" rev-parse "$fork^{tree}")
 fi
 changed() { git -C "$root" -c core.quotePath=false diff --no-renames --name-only "$@" "$since" "$now" | is_code; }
 mapfile -t files < <(changed --diff-filter=d) # the check's arguments: no deletions
@@ -177,10 +262,37 @@ if [ -z "$(changed)" ]; then
   [ "$mode" = verify ] && { echo "done-gate: no code changed in $root; nothing to check."; exit 0; }
   usage task_done "no diff"; end_task
 fi
-[ -n "$check" ] || not_verified "no check configured (add \"check\" to $root/$config_path)."
 
-# Run the check in the repo root; a pass on this exact tree with this check is remembered.
-passed=$state_dir/passed-$(printf '%s\n%s' "$root" "$check" | md5sum | cut -c1-16)
+# A code review round: block and ask the model to launch the reviewers; the next Stop judges their reports.
+start_review() { # LEAD (the check's outcome)
+  local lines nfiles reviewers prompts scope spec findings line
+  mapfile -t rfiles < <(changed)
+  read -r lines nfiles < <(git -C "$root" --literal-pathspecs diff --no-renames --numstat "$since" "$now" -- "${rfiles[@]}" \
+    | awk '{ n += ($1 == "-" ? 0 : $1) + ($2 == "-" ? 0 : $2); c++ } END { print n + 0, c + 0 }')
+  scope="Repo $root. The change is \`git diff $since $now\` (two tree ids: the branch at its fork point with the default branch, or the task's start when there is none, and now with uncommitted work; the working tree matches the second). Changed code files: ${rfiles[*]}."
+  spec="Spec: quote the user's request, every decision they made in this conversation, and the ticket or spec text when there is one."
+  findings="List each finding as \`- <file>:<line> — <short text>\`. End with exactly one line: \`FINDINGS: NONE\` or \`FINDINGS: <count>\`."
+  if [ -z "$(get .forceTwoReviewers)" ] && ((lines < SMALL_LINES && nfiles <= SMALL_FILES)); then
+    reviewers=(combined-reviewer)
+    prompts="- combined-reviewer: $scope Review standards and spec in one pass; run nothing. $spec $findings"
+  else
+    reviewers=(standards-reviewer spec-reviewer)
+    prompts="- standards-reviewer: $scope Review bugs, callers, safety, edge cases and the repo's coding standards. $findings
+- spec-reviewer: $scope $spec $findings"
+  fi
+  line=$(wc -l <"$transcript" 2>/dev/null) || line=0
+  put --argjson l "${line:-0}" --argjson s "$(date +%s)" --arg n "${2-}" --args \
+    '.pending = {line: $l, started: $s, reviewers: $ARGS.positional} + (if $n == "" then {} else {nocheck: true} end)' "${reviewers[@]}"
+  block "done-gate code review: $1 Now run each reviewer below with the Agent tool, in parallel and in the foreground (not in the background), with the prompt given (fill in the spec). Do not edit files meanwhile. Post their reports side by side, unmerged, then end your turn; the gate judges their final lines.
+$prompts"
+}
+if [ -z "$check" ]; then
+  [ -n "$want_review" ] && ! review_spent && start_review "No check is configured, so this work will end not verified." nocheck
+  not_verified "no check configured (add \"check\" to $root/$config_path)."
+fi
+
+# Run the check in the repo root; a pass on this exact tree with this check and these files is remembered.
+passed=$state_dir/passed-$(printf '%s\n' "$root" "$check" "${files[@]}" | md5sum | cut -c1-16)
 code=0
 if [ "$(cat "$passed" 2>/dev/null)" != "$now" ]; then
   started=$SECONDS
@@ -193,6 +305,8 @@ if [ "$code" = 0 ]; then
   echo "$now" >"$passed"
   [ "$mode" = verify ] && { echo "done-gate: verified — the check passed in $root.$note"; exit 0; }
   rm -f "$fails_file"
+  [ -n "$want_review" ] && ! review_spent && start_review "the check passed in $root.$note"
+  [ -n "$want_review" ] && note="$note (This branch's code review is already spent; only the check ran.)"
   conclude passed; tell "done-gate: verified — the check passed in $root.$note"; end_task
 fi
 [ "$code" = timeout ] && not_verified "the check timed out after $((CHECK_TIMEOUT / 60)) minutes. Full output: $log_file$note"
@@ -211,6 +325,6 @@ fi
 echo "$fails" >"$fails_file"
 put '.failing = true'
 conclude "problems found"
-block "done-gate: check failed in $root (exit $code), round $fails of $FAIL_CAP. A failing check cannot be dismissed: fix it, then end with TASK DONE again, or stop and tell the user why it cannot be fixed. Full output: $log_file$note
+block "done-gate: check failed in $root (exit $code), round $fails of $FAIL_CAP. A failing check cannot be dismissed: fix it, then end with $again again, or stop and tell the user why it cannot be fixed. Full output: $log_file$note
 Last output:
 $tail_out"

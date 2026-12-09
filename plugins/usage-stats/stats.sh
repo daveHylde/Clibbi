@@ -11,7 +11,8 @@ jq -Rnr --argjson days "$days" '
     | .[:10] | map("\(.name) \(.n)") | join(", ") | if . == "" then "none" else . end;
   def tally($k): map(select(.kind == $k)) | ranked;
   (now - $days * 86400 | todate) as $since
-  | [inputs | (try fromjson catch null) | objects | select((.ts | type) == "string" and .ts >= $since and (.name | type) == "string")] as $l
+  | [inputs | (try fromjson catch null) | objects | select((.ts | type) == "string" and .ts >= $since
+    and ((.name | type) == "string" or .kind == "findings"))] as $l # findings events (for /retro) count as events only
   # Gate verdicts and task_done per session, the outcome proxy: latest session first.
   | ($l | map(select(.kind == "verdict" or .kind == "task_done")) | group_by(.session)
       | sort_by(map(.ts) | max) | reverse

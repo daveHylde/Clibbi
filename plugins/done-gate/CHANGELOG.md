@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.6.0 - 2026-12-09
+
+- Code review: a final `CODE REVIEW` line (from `/code-review` or the ship) runs the check on the branch's code
+  changes since its fork point, then, once it passes, asks for reviewers over that diff (plus uncommitted work): one
+  `combined-reviewer` for under 50 changed lines in at most 2 code files (docs and lockfiles not counted), else
+  `standards-reviewer` and `spec-reviewer` side by side; legacy `full` mode forces the two. The next Stop judges their
+  `FINDINGS:` lines; a reviewer past 10 minutes, without a report, or whose report has no `FINDINGS:` line ends the
+  round not verified. A failing check launches no reviewer. A repo with no check is still reviewed once, then ends
+  not verified.
+- One code review per branch in a repo, across sessions and prompts: after it, `CODE REVIEW` and `TASK DONE` only
+  re-run the check. It is spent only once every reviewer reported a `FINDINGS:` line. A new prompt drops a review
+  round still waiting for reports. Findings are advisory: fix each or dismiss it with a reason.
+- A remembered check pass also keys on the files given to the check, so a `TASK DONE` pass on the task's files does
+  not skip the branch-wide check at `CODE REVIEW`.
+- Rounds whose reviewers found problems append a `findings` event (repo, and per finding its reviewer and text, at
+  most 20 of 200 characters) to `clibbi-stats.jsonl` when that file exists.
+- A reviewer report with no `FINDINGS:` line and an unknown agent type error ends the round not verified, asking you
+  to restart Claude Code to load the renamed agents; the other reviewers' findings are still shown and logged.
+- The session-start instruction explains `CODE REVIEW`.
+
 ## 0.5.0 - 2026-12-09
 
 - Breaking: `TASK DONE` runs verification only: the repo's `check`, with the changed code files (no deletions, docs or

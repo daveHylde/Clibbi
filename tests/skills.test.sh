@@ -58,3 +58,14 @@ test_forked_skills_ship_upstream_license_and_attribution() {
 test_matt_skills_plugin_is_named_only_in_history() {
   expect_empty "$(git -C "$REPO" grep -l matt-skills -- . ':!*CHANGELOG.md' ':!plugins/skills/THIRD-PARTY.md' ':!tests/skills.test.sh' ':!tests/sitrep-setup.test.sh')"
 }
+
+test_code_review_skill_hands_the_review_to_the_done_gate() {
+  local f="$SKILLS/code-review/SKILL.md"
+  grep -q '`CODE REVIEW`' "$f" || fail "code-review does not end with CODE REVIEW"
+  if grep -qiE 'sub-?agent|parallel|Agent tool' "$f"; then fail "code-review still launches its own reviewers"; fi
+  expect_empty "$(ls "$SKILLS/code-review" | grep -vx SKILL.md)"
+}
+
+test_review_branch_command_does_not_exist() {
+  expect_empty "$(git -C "$REPO" ls-files | grep -i 'review-branch')"
+}

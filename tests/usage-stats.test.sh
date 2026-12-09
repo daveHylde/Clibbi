@@ -143,3 +143,13 @@ test_done_gate_silent_without_stats_file() {
   [ -e "$STATS" ] && fail "stats file created"
   return 0
 }
+
+test_report_records_findings_events_outside_the_counters() {
+  line 1 s1 tool Bash
+  jq -nc '{ts: (now - 3600 | todate), session: "s1", kind: "findings", repo: "Clibbi",
+    findings: [{reviewer: "standards-reviewer", text: "app.sh:3 — secret detail"}]}' >>"$STATS"
+  report
+  expect_contains "$OUT" "(2 events)"
+  expect_contains "$OUT" "tool: Bash 1"$'\n'
+  [[ "$OUT" != *"secret detail"* && "$OUT" != *standards-reviewer* ]] || fail "findings counted: $OUT"
+}

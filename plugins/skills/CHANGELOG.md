@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.9.0 - 2026-12-09
+
+- **Breaking:** `/code-review` no longer launches its own Standards and Spec sub-agents or takes a fixed point. It finds
+  the spec, then ends with a `CODE REVIEW` line: the done gate runs the check and names the reviewers by diff size,
+  over the branch since its fork point. One review per task, shared with the ship.
+  What to do: update `done-gate` to 0.6.0 and `agents` to 0.3.0 or later, then run `/reload-plugins`; without the done
+  gate `/code-review` reviews nothing.
+
 ## 0.8.0 - 2026-12-09
 
 - **Breaking:** Matt Pocock's 40 skills are forked into this plugin as Clibbi skills (`skills/<name>/`), with upstream's licence as `LICENSE-matt-pocock-skills` and attribution in `THIRD-PARTY.md`. The separate `matt-skills` plugin and its byte-for-byte upstream pin are gone; Clibbi now adapts these skills in place.
