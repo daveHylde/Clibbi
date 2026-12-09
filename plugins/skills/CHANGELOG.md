@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.12.0 - 2026-12-09
+
+- **Breaking:** `/shippediduda [green|auto|draft] [#PR] [guidance]` (user-only) replaces `autoship` and the `ship-fix`
+  command, both removed. `green` (default) ends with a ready PR, checks green and any feedback handled; `draft` pushes a
+  draft PR with no waits; `auto` squash-merges on one head SHA, closes the issues, fast-forwards the main checkout and
+  removes the worktree with `wt remove`. Before the PR goes up it ends with `CODE REVIEW`, so the done gate runs the
+  task's single code review. The loop stops on the third failed round on one cause or the sixth round overall. A repo's
+  own `.claude/skills/shippediduda/SKILL.md` wins.
+  What to do: use `/shippediduda auto` instead of `/autoship`, and `/shippediduda green #PR` instead of `/ship-fix PR`;
+  rename a repo's `.claude/skills/autoship` or `ship-fix` override to `.claude/skills/shippediduda`; run `/reload-plugins`.
+
 ## 0.11.0 - 2026-12-09
 
 - **Breaking:** a spec costs one code review, not one per ticket. `spec-owner` implementers and `/implement` launch no

@@ -3,16 +3,33 @@
 SKILLS="$REPO/plugins/skills/skills"
 
 test_ships_its_skills_with_matching_names() {
-  for s in spin-up-local stop-local spec-branch spec-owner autoship catch spec-n-ticket context7-mcp retro; do
+  for s in spin-up-local stop-local spec-branch spec-owner shippediduda catch spec-n-ticket context7-mcp retro; do
     [ -f "$SKILLS/$s/SKILL.md" ] || fail "missing $s/SKILL.md"
     expect_eq "$(sed -n 's/^name: //p' "$SKILLS/$s/SKILL.md" | head -1)" "$s"
   done
 }
 
 test_user_only_skills_stay_out_of_model_invocation() {
-  for s in autoship catch spec-n-ticket retro; do
+  for s in shippediduda catch spec-n-ticket retro; do
     grep -qx 'disable-model-invocation: true' "$SKILLS/$s/SKILL.md" || fail "$s is model-invocable"
   done
+}
+
+test_autoship_and_ship_fix_are_named_only_in_history() {
+  expect_empty "$(git -C "$REPO" grep -lE 'autoship|ship-fix' -- . ':!*CHANGELOG.md' ':!tests/skills.test.sh')"
+  [ ! -e "$SKILLS/autoship" ] || fail "autoship skill still exists"
+  [ ! -e "$REPO/plugins/skills/commands/ship-fix.md" ] || fail "ship-fix command still exists"
+}
+
+test_shippediduda_hands_review_to_the_done_gate_and_bounds_its_loop() {
+  local f="$SKILLS/shippediduda/SKILL.md"
+  grep -q '`CODE REVIEW`' "$f" || fail "shippediduda does not end its pre-PR step with CODE REVIEW"
+  grep -q 'third failed round on one cause' "$f" || fail "shippediduda lacks the per-cause bound"
+  grep -q 'sixth round overall' "$f" || fail "shippediduda lacks the overall bound"
+  grep -q '.claude/skills/shippediduda/SKILL.md' "$f" || fail "shippediduda lacks the local-wins override"
+  grep -q -- '--match-head-commit' "$f" || fail "shippediduda does not merge on one head SHA"
+  grep -q 'wt remove' "$f" || fail "shippediduda does not remove the worktree with wt"
+  if grep -qiE 'pibbi|verify_gate' "$f"; then fail "shippediduda refers back to Pibbi"; fi
 }
 
 test_spec_n_ticket_stops_on_cancel_at_the_spec_step() {
