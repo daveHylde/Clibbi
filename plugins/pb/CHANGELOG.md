@@ -1,10 +1,22 @@
 # Changelog
 
+## 0.14.0 - 2026-12-09
+
+- `spec-owner`: at most 2 ticket agents at once; before parallel tickets the owner lists shared files and version
+  bumps and assigns each bump to one ticket. Ticket agents never push, run the repo's `design-review` and
+  `a11y-review` where it has them, and rerun a "flaky" test on `main` before calling it flaky. Owner mode renames each
+  ticket agent after `herdr agent start` (start can time out yet start it unnamed). The spec's code review runs in the
+  spec branch's worktree via `CODE REVIEW <spec branch>`, never by hand.
+- `spec-owner` for `/to-tickets`: a ticket blocked by another spec's ticket is filed in that spec.
+- `code-review` and `spec-branch` name another worktree's branch after `CODE REVIEW`.
+  What to do: update `done-gate` to 0.8.0 or later and run `/reload-plugins`.
+
 ## 0.13.0 - 2026-12-09
 
 - **Breaking:** the plugin is renamed `skills` → `pb`, so its slash commands read `/pb:<skill>` (e.g. `/pb:tdd`).
   What to do: rerun `/sitrep:setup` (it installs `pb@clibbi` and uninstalls `skills@clibbi`), and replace
-  `skills@clibbi` with `pb@clibbi` in any `enabledPlugins`.
+  `skills@clibbi` with `pb@clibbi` in any `enabledPlugins`, then restart running sessions: a plugin rename breaks
+  their `skills:` skill calls until they restart.
 
 ## 0.12.1 - 2026-12-09
 

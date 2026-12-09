@@ -118,6 +118,9 @@ point plus uncommitted work, and judges their final `FINDINGS:` lines at the nex
   The review is spent once every reviewer's report has its `FINDINGS:` line within the 10 minutes. It belongs to the
   branch at its fork point, so a reused branch name starts fresh; on the default branch itself (or with no fork
   point) it is spent for the current task only. Entries for deleted branches are dropped.
+- A branch checked out in another worktree (a spec owner in the main checkout): name it after the keyword,
+  `CODE REVIEW <branch or path>` (also `TASK DONE`). The gate runs there, and keeps gating it for the session until a
+  task ends there.
 - Files edited while a round runs (reviewers, prove it works) are checked when the round is judged: a failing check
   blocks, like any other, before the round can end the task. Findings are advisory: the agent fixes
   or dismisses each with a reason. A new prompt drops a review round still waiting for reports.

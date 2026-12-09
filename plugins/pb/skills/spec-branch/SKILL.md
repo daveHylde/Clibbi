@@ -35,7 +35,7 @@ When `main` moves and the spec branch conflicts or falls far behind, merge `orig
 
 ## 4. Finish the spec
 
-When every ticket is landed (or `wontfix`), run the spec's single code review: on the spec branch, end a turn with a final `CODE REVIEW` line (or `/code-review`). The done gate runs the check and names the reviewers over the whole branch since its fork point; tickets get no review of their own. Its findings go to one fresh implementer, whose fixes land as further commits on the spec branch. Then `gh pr ready <spec-pr>` — the one notification to reviewers, and the point where full CI runs if the repo skips drafts. Watch `gh pr checks <spec-pr> --watch`; fix any red with further commits on the spec branch. Report the URL. A human squash-merges it to `main`.
+When every ticket is landed (or `wontfix`), run the spec's single code review: on the spec branch, end a turn with a final `CODE REVIEW` line (or `/code-review`); from another checkout, check the spec branch out in a worktree and name it: `CODE REVIEW spec/...`. Never launch reviewers by hand. The done gate runs the check and names the reviewers over the whole branch since its fork point; tickets get no review of their own. Its findings go to one fresh implementer, whose fixes land as further commits on the spec branch. Then `gh pr ready <spec-pr>` — the one notification to reviewers, and the point where full CI runs if the repo skips drafts. Watch `gh pr checks <spec-pr> --watch`; fix any red with further commits on the spec branch. Report the URL. A human squash-merges it to `main`.
 
 ## Authority
 

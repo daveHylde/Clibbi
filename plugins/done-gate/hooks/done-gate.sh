@@ -20,6 +20,9 @@
 #     reviewers (once the check passed, or with no check) and must end with `VERDICT: PASS`; anything else is a failing
 #     check: it cannot be dismissed (a new prompt keeps it owed), every Stop asks for it again and counts a round, and
 #     after FAIL_CAP failed rounds in a repo it is over to the user.
+#   A final line may name another worktree after its keyword (`CODE REVIEW <path or branch>`, also `TASK DONE`): a spec
+#     owner sits in the main checkout while the spec branch lives in another worktree. The gate then runs there, and
+#     keeps running there for this session (judging, re-checks, new prompts) until a task ends there.
 #   done-gate.sh verify  (the /verify command): run the check on the current tree from $PWD and print the result;
 #     no round, no counter, no review.
 # Config: .claude/done-gate.json (else legacy .claude/verify-gate.json), read as committed at the branch's fork point
@@ -33,18 +36,54 @@ config_path=.claude/done-gate.json legacy_config_path=.claude/verify-gate.json #
 state_dir=${CLAUDE_PLUGIN_DATA:-${XDG_STATE_HOME:-$HOME/.local/state}/clibbi-done-gate}/gate
 CHECK_TIMEOUT=${DONE_GATE_CHECK_TIMEOUT:-600} FAIL_CAP=3 TAIL_CHARS=1500
 REVIEW_TIMEOUT=${DONE_GATE_REVIEW_TIMEOUT:-600} SMALL_LINES=50 SMALL_FILES=2 MAX_FINDINGS=20 FINDING_CHARS=200
+block() { jq -nc --arg r "$1" '{decision: "block", reason: $r}'; exit 0; }
 
 if [ "$mode" = session ]; then
-  jq -nc '{hookSpecificOutput: {hookEventName: "SessionStart", additionalContext: "Done gate: when a coding task that changed files is completely finished (every requested change made, nothing left to ask the user), end your final message with a line `TASK DONE`. That runs verification: the repo'"'"'s check on the changed files. A failing check blocks you until it is fixed; it cannot be dismissed. Do not write it for read-only answers, partial progress, or when stopping to ask a question. `/verify` runs the check at any time without ending the task. When asked to review the work (`/code-review`, or before shipping), end with a line `CODE REVIEW` instead: the gate runs the check, then names the reviewers to launch, once per branch."}}'
+  jq -nc '{hookSpecificOutput: {hookEventName: "SessionStart", additionalContext: "Done gate: when a coding task that changed files is completely finished (every requested change made, nothing left to ask the user), end your final message with a line `TASK DONE`. That runs verification: the repo'"'"'s check on the changed files. A failing check blocks you until it is fixed; it cannot be dismissed. Do not write it for read-only answers, partial progress, or when stopping to ask a question. `/verify` runs the check at any time without ending the task. When asked to review the work (`/code-review`, or before shipping), end with a line `CODE REVIEW` instead: the gate runs the check, then names the reviewers to launch, once per branch. When the branch lives in another worktree than your working directory, name it after the keyword: `CODE REVIEW <worktree path or branch>` (same for `TASK DONE`)."}}'
   exit 0
 fi
 
+target_file=
 if [ "$mode" = verify ]; then session='' cwd=$PWD
 else
   input=$(cat)
   session=$(jq -r '.session_id // empty' <<<"$input")
   cwd=$(jq -r '.cwd // empty' <<<"$input")
   [ -n "$session" ] && [ -n "$cwd" ] || exit 0
+  target_file=$state_dir/target-$session # the worktree this session gates instead of its cwd, if any
+fi
+
+if [ "$mode" = stop ]; then
+  # Claude's final message: the Stop input field when present, else the transcript's last assistant text.
+  transcript=$(jq -r '.transcript_path // empty' <<<"$input")
+  last_message() {
+    local msg
+    msg=$(jq -r '.last_assistant_message // empty' <<<"$input")
+    if [ -z "$msg" ] && [ -f "$transcript" ]; then
+      msg=$(tac "$transcript" | jq -rn 'first(inputs | select(.type == "assistant") | [.message.content[]? | select(.type == "text") | .text] | join("\n") | select(length > 0))' 2>/dev/null)
+    fi
+    printf '%s' "$msg"
+  }
+  final=$(last_message | grep -v '^[[:space:]]*$' | tail -n1)
+  trigger= named='([[:space:]]+[^[:space:]]+)?[^[:alnum:]]*$'
+  grep -Eq "^[^[:alnum:]]*TASK DONE$named" <<<"$final" && trigger=done
+  grep -Eq "^[^[:alnum:]]*CODE REVIEW$named" <<<"$final" && trigger=review
+  # A named worktree: a path, else a branch checked out in one of this repo's worktrees.
+  arg=; [ -n "$trigger" ] && arg=$(sed -nE 's/^[^[:alnum:]]*(TASK DONE|CODE REVIEW)[[:space:]]+([^[:space:]`*]+).*$/\2/p' <<<"$final")
+  if [ -n "$arg" ]; then
+    case $arg in "~"/*) arg=$HOME${arg#"~"} ;; esac
+    if [ -d "$arg" ]; then wt=$arg
+    else wt=$(git -C "$cwd" worktree list --porcelain 2>/dev/null \
+      | awk -v b="branch refs/heads/$arg" 'sub(/^worktree /, "") { w = $0 } $0 == b { print w; exit }')
+    fi
+    wt=$(git -C "${wt:-/nonexistent}" rev-parse --show-toplevel 2>/dev/null) \
+      || block "done-gate: \`$arg\` is neither a git worktree path nor a branch checked out in a worktree of $cwd. Check the branch out in a worktree, then end with that line again, naming the worktree's path."
+    mkdir -p "$state_dir" && printf '%s\n' "$wt" >"$target_file"
+  fi
+fi
+if [ -n "$target_file" ] && [ -f "$target_file" ]; then
+  wt=$(cat "$target_file")
+  if [ -d "$wt" ]; then cwd=$wt; else rm -f "$target_file"; fi
 fi
 root=$(git -C "$cwd" rev-parse --show-toplevel 2>/dev/null) || {
   [ "$mode" = verify ] && echo "done-gate: $cwd is not in a git repo; nothing to verify."
@@ -78,15 +117,16 @@ snapshot() {
 st='{}'; [ "$mode" = verify ] || st=$(cat "$key" 2>/dev/null) || st='{}'
 get() { jq -r "$1 // empty" <<<"$st"; }
 put() { st=$(jq -c "$@" <<<"$st") && printf '%s\n' "$st" >"$key"; }
-# The task ends: a later Stop in this turn diffs against now; the next prompt takes a fresh snapshot.
+# The task ends: a later Stop in this turn diffs against now; the next prompt takes a fresh snapshot. A named worktree
+# whose task ends is let go: the session's cwd is gated again.
 end_task() {
+  [ -n "$target_file" ] && [ "$(cat "$target_file" 2>/dev/null)" = "$root" ] && rm -f "$target_file"
   if [ -n "${now-}" ]; then
     st=$(jq -c --arg b "$now" '{base: $b, ended: true} + with_entries(select(.key | IN("forceTwoReviewers", "reviewSpent", "proved")))' <<<"$st") \
       && printf '%s\n' "$st" >"$key"
   else rm -f "$key"; fi
   exit 0
 }
-block() { jq -nc --arg r "$1" '{decision: "block", reason: $r}'; exit 0; }
 # Usage events for the usage-stats plugin, only once its stats file exists; best effort.
 stats=${CLAUDE_CONFIG_DIR:-$HOME/.claude}/clibbi-stats.jsonl
 usage() {
@@ -110,20 +150,6 @@ fi
 
 base=
 if [ "$mode" = stop ]; then
-  # Claude's final message: the Stop input field when present, else the transcript's last assistant text.
-  transcript=$(jq -r '.transcript_path // empty' <<<"$input")
-  last_message() {
-    local msg
-    msg=$(jq -r '.last_assistant_message // empty' <<<"$input")
-    if [ -z "$msg" ] && [ -f "$transcript" ]; then
-      msg=$(tac "$transcript" | jq -rn 'first(inputs | select(.type == "assistant") | [.message.content[]? | select(.type == "text") | .text] | join("\n") | select(length > 0))' 2>/dev/null)
-    fi
-    printf '%s' "$msg"
-  }
-  final=$(last_message | grep -v '^[[:space:]]*$' | tail -n1)
-  trigger=
-  grep -Eq '^[^[:alnum:]]*TASK DONE[^[:alnum:]]*$' <<<"$final" && trigger=done
-  grep -Eq '^[^[:alnum:]]*CODE REVIEW[^[:alnum:]]*$' <<<"$final" && trigger=review
   # A failing check re-runs on every Stop (it cannot be walked away from); a pending review is judged on the next one.
   [ -n "$trigger" ] || [ -n "$(get .failing)" ] || [ -n "$(get .pending)" ] || exit 0
   [ "$trigger" = review ] && put '.wantReview = true'
@@ -348,7 +374,7 @@ start_review() { # LEAD (the check's outcome)
   mapfile -t rfiles < <(changed)
   read -r lines nfiles < <(git -C "$root" --literal-pathspecs diff --no-renames --numstat "$since" "$now" -- "${rfiles[@]}" \
     | awk '{ n += ($1 == "-" ? 0 : $1) + ($2 == "-" ? 0 : $2); c++ } END { print n + 0, c + 0 }')
-  scope="Repo $root. The change is \`git diff $since $now\` (two tree ids: the branch at its fork point with the default branch, or the task's start when there is none, and now with uncommitted work; the working tree matches the second). Changed code files: ${rfiles[*]}."
+  scope="Repo $root. The change is \`git diff $since $now\` (two tree ids: the branch at its fork point with the default branch, or the task's start when there is none, and now with uncommitted work; the working tree matches the second). Review all of it: never narrow it to the commits after a merge commit, which would skip work landed before the merge. Changed code files: ${rfiles[*]}."
   spec="Spec: quote the user's request, every decision they made in this conversation, and the ticket or spec text when there is one."
   findings="List each finding as \`- <file>:<line> — <short text>\`. End with exactly one line: \`FINDINGS: NONE\` or \`FINDINGS: <count>\`."
   if review_spent; then # only prove-it-works is still owed

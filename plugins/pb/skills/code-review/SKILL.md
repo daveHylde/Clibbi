@@ -15,7 +15,7 @@ The diff is always the branch since its fork point with the default branch, plus
 
 ### 1. Check there is something to review
 
-`git status` and `git log <default-branch>..HEAD --oneline`. If the branch has no code changes, say so and stop: there is nothing to review.
+`git status` and `git log <default-branch>..HEAD --oneline`. If the branch has no code changes, say so and stop: there is nothing to review. When the branch is checked out in another worktree than your working directory (a spec owner in the main checkout), run these there, and name it in step 3.
 
 ### 2. Identify the spec source
 
@@ -35,6 +35,8 @@ End your reply with this line on its own:
 ```text
 CODE REVIEW
 ```
+
+For a branch in another worktree, put its branch name or path after it: `CODE REVIEW spec/321-drawer-headers`. The gate then checks and reviews that worktree, not yours.
 
 Then follow the gate's instructions. When it names reviewers, give each the prompt it shows, with the spec from step 2 filled in. Post their reports under their own headings, side by side; do not merge or rerank them: a change can pass one axis (Standards: follows the repo's standards; Spec: does what was asked) and fail the other.
 
