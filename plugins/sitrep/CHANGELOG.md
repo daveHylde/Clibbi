@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.10.2 - 2026-12-09
+
+- `/sitrep:setup` full mode writes `autoCompactWindow: 183000`, so compaction fires near 150k (the window
+  minus a ~33k summary reserve); downgrade also removes the old 150000.
+
 ## 0.10.1 - 2026-12-09
 
 - `/sitrep:setup` full mode no longer installs `matt-skills` (its skills moved into `skills`) and uninstalls it where installed.

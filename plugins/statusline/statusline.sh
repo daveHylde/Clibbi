@@ -4,8 +4,8 @@
 #   centred: 5-hour rate limit as a bar on line 1, the 7-day one stacked under it on line 2
 #     ━━━───  12% <clock> 2h13m   (red from 90% used; max 40 columns each)
 #   (on a terminal too narrow for that, the two bars go on lines 2 and 3 instead)
-# Context is shown against the 150k autoCompactWindow: yellow at 100k, red at 125k = compaction near;
-# /<window>k marathon while context-nudge's /marathon is on.
+# Context is shown against the ~150k compaction point (autoCompactWindow 183000 minus reserve):
+# yellow at 100k, red at 125k = compaction near; /<window>k marathon while context-nudge's /marathon is on.
 input=$(cat)
 
 # Width: Claude Code exports COLUMNS; keep a margin for its own padding.

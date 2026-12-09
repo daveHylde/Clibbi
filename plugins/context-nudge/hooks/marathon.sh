@@ -1,6 +1,6 @@
 #!/bin/bash
-# /marathon (user-typed only): toggles auto-compaction at the 150k autoCompactWindow off for this
-# session, so context runs toward the full window.
+# /marathon (user-typed only): toggles auto-compaction near 150k (autoCompactWindow 183000) off
+# for this session, so context runs toward the full window.
 #   UserPromptExpansion (matcher marathon): flip the per-session flag and block the expansion, so
 #     the command never reaches the model. The model cannot trigger this event.
 #   PreCompact (matcher auto): while the flag is set, block proactive auto-compaction below 900k.

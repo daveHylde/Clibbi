@@ -14,7 +14,7 @@ A Claude Code distro, packaged as a plugin marketplace.
 diff, and applies them after you confirm (backup at `settings.json.bak`). Then run `/reload-plugins`.
 
 - **Visuals only**: `sitrep` and `statusline`, plus the `statusLine` setting.
-- **Full workflow**: every plugin below, plus `statusLine` and `autoCompactWindow: 150000`.
+- **Full workflow**: every plugin below, plus `statusLine` and `autoCompactWindow: 183000`.
 
 Setup checks for `jq` first: with Homebrew it offers `brew install jq`; with pacman or apt it prints the
 `! sudo …` command for you to run; then rerun `/sitrep:setup`. Icons need a Nerd Font (optional; setup
@@ -56,11 +56,11 @@ the first session with the plugin enabled). Needs `jq` and a Nerd Font.
 
 ### context-nudge setup
 
-Long sessions compact at 150k; a PreCompact hook makes the summary a handoff document. Set the
-line in `~/.claude/settings.json`:
+Long sessions compact near 150k (the window minus a ~33k summary reserve); a PreCompact hook makes
+the summary a handoff document. Set the line in `~/.claude/settings.json`:
 
 ```json
-{ "autoCompactWindow": 150000 }
+{ "autoCompactWindow": 183000 }
 ```
 
 `/context-nudge:marathon` switches compaction off (and on) for one session.
