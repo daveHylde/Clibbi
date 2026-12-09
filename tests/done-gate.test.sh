@@ -1,6 +1,5 @@
-# done-gate: a `TASK DONE` final line makes the Stop hook review the task's diff. The repo's fixed command
-# runs first; then light (combined-reviewer, 1 round) or full (prove-it-works + standards + spec reviewers, 2 rounds)
-# reviewers are dispatched by the model and judged from their final lines in the transcript.
+# done-gate: a `TASK DONE` final line makes the Stop hook run verification: the repo's check, on the task's changed
+# code files. No reviewer runs on TASK DONE. `done-gate.sh verify` (the /verify command) runs the check any time.
 
 export CLAUDE_CONFIG_DIR=$T/claude # usage events go to $CLAUDE_CONFIG_DIR/clibbi-stats.jsonl when it exists
 [ -z "${T-}" ] || mkdir -p "$CLAUDE_CONFIG_DIR" # unset while run.sh lists the tests
@@ -29,201 +28,258 @@ reason() { jq -r '.reason // empty' <<<"$OUT"; }
 blocked() { [ "$(jq -r '.decision // empty' <<<"$OUT")" = block ] || fail "expected a block, got [$OUT] [$ERR]"; }
 said() { jq -r '.systemMessage // empty' <<<"$OUT"; }
 
-# report AGENT TEXT: the model ran AGENT with the Agent tool and got TEXT back.
-report() {
-  local id=t$RANDOM
-  jq -nc --arg id "$id" --arg a "$1" '{type: "assistant", message: {content: [{type: "tool_use", id: $id, name: "Agent",
-    input: {subagent_type: $a, prompt: "review"}}]}}' >>"$T/transcript.jsonl"
-  jq -nc --arg id "$id" --arg t "$2" '{type: "user", message: {content: [{type: "tool_result", tool_use_id: $id,
-    content: [{type: "text", text: $t}]}]}}' >>"$T/transcript.jsonl"
+log_path() { sed -n 's/.*Full output: \([^ ]*\.log\).*/\1/p' <<<"$1" | head -n1; }
+# A bare "origin" whose main has COMMIT_CONFIG committed as .claude/done-gate.json; $R clones it onto branch work.
+forked() {
+  mkdir -p "$T/seed" && cd "$T/seed" && git init -q -b main && git config user.email t@t && git config user.name t
+  echo 'echo hi' >app.sh; mkdir -p .claude; printf '%s' "$1" >.claude/done-gate.json
+  git add -A && git commit -qm init && git clone -q --bare . "$T/origin.git"
+  R=$T/repo; git clone -q "$T/origin.git" "$R" && cd "$R" && git config user.email t@t && git config user.name t
+  git checkout -qb work; : >"$T/transcript.jsonl"
 }
 
 test_session_start_explains_task_done() {
   run_hook done-gate SessionStart startup <<<'{"hook_event_name":"SessionStart"}'
   expect_contains "$(context)" "TASK DONE"
+  expect_contains "$(context)" "verification"
+  expect_contains "$(context)" "/verify"
 }
 
 test_silent_without_task_done() {
-  repo; start; echo 'echo bye' >app.sh
+  repo '{"check": "false"}'; start; echo 'echo bye' >app.sh
   stop "All done."; expect_empty "$OUT"
 }
 
 test_silent_without_changes() {
-  repo; start
+  repo '{"check": "false"}'; start
   stop; expect_empty "$OUT"
 }
 
-test_skips_docs_only_change() {
-  repo '{"command": "false"}'; start; echo more >>README.md
-  stop; expect_empty "$OUT"
-}
-
-test_light_pass() {
-  repo; start; echo 'echo bye' >app.sh; : >"$CLAUDE_CONFIG_DIR/clibbi-stats.jsonl"
-  stop; blocked
-  expect_contains "$(reason)" "done-gate round 1 (light)"
-  expect_contains "$(reason)" "combined-reviewer"
-  expect_contains "$(reason)" "app.sh"
-  expect_contains "$(reason)" "FINDINGS: NONE"
-  report agents:combined-reviewer $'Looks right.\nFINDINGS: NONE'
-  stop "Reviewer ran."; expect_contains "$(said)" "done-gate round 1: passed"
+test_task_done_runs_only_the_check() {
+  repo '{"check": "echo checked"}'; start; echo 'echo bye' >app.sh; : >"$CLAUDE_CONFIG_DIR/clibbi-stats.jsonl"
+  stop; expect_eq "$(jq -r '.decision // "none"' <<<"$OUT")" none
+  expect_eq "$(said | wc -l)" 1
+  expect_contains "$(said)" "verified"
+  [[ "$OUT" != *reviewer* ]] || fail "asked for a reviewer: $OUT"
   expect_eq "$(usage)" '["verdict","passed"] ["task_done","passed"]'
   stop; expect_empty "$OUT" # task ended: nothing left to check
 }
 
-test_light_problems_hand_over_at_once() {
-  repo; start; echo 'echo bye' >app.sh
-  stop; blocked
-  report combined-reviewer $'app.sh:1 wrong word\nFINDINGS: 1'
-  stop "Reviewer ran."; expect_contains "$(said)" "problems found"
-  expect_contains "$(said)" "stopping after 1 round; over to you"
+test_failing_check_shows_tail_and_log_path() {
+  repo '{"check": "head -c 3000 /dev/zero | tr \"\\0\" a; echo END; exit 1"}'; start; echo 'echo bye' >app.sh
+  : >"$CLAUDE_CONFIG_DIR/clibbi-stats.jsonl"
+  stop; blocked; expect_contains "$(reason)" "check failed"; expect_contains "$(reason)" "END"
+  local log
+  log=$(log_path "$(reason)"); [ -f "$log" ] || fail "no log at [$log]"
+  expect_eq "$(wc -c <"$log")" 3004
+  expect_eq "$(reason | sed -n '/^Last output:$/,$p' | tail -n +2 | tr -d '\n' | wc -c)" 1499 # 1500 minus the final newline
+  expect_eq "$(reason | sed -n '/^Last output:$/,$p' | tail -n +2 | tr -cd a | wc -c)" 1496
+  expect_eq "$(usage)" '["verdict","problems found"] ["task_done","problems found"]'
 }
 
-test_missing_report_is_not_verified() {
-  repo; start; echo 'echo bye' >app.sh; : >"$CLAUDE_CONFIG_DIR/clibbi-stats.jsonl"
+test_failing_check_cannot_be_dismissed() {
+  repo '{"check": "exit 1"}'; start; echo 'echo bye' >app.sh
   stop; blocked
-  stop "Skipped it."; expect_contains "$(said)" "not verified"
+  stop "The check is wrong, ignoring it.
+TASK DONE"; blocked; expect_contains "$(reason)" "round 2 of 3"
+}
+
+test_failing_check_blocks_even_without_task_done() {
+  repo '{"check": "exit 1"}'; start; echo 'echo bye' >app.sh
+  stop; blocked
+  stop "Giving up quietly."; blocked
+}
+
+test_fixed_check_passes() {
+  repo '{"check": "grep -q fixed app.sh"}'; start; echo 'echo bye' >app.sh
+  stop; blocked
+  echo 'echo fixed' >app.sh
+  stop; expect_contains "$(said)" "verified"
+}
+
+test_three_failed_rounds_hand_over() {
+  repo '{"check": "exit 1"}'; start; echo 'echo bye' >app.sh
+  stop; blocked; stop; blocked
+  stop; expect_contains "$(said)" "over to you"
+  stop "Done talking."; expect_empty "$OUT"
+}
+
+test_fail_counter_is_per_repo() {
+  R=$T/a; repo '{"check": "grep -q ok app.sh"}'; start; echo 'echo bye' >app.sh; stop; blocked; stop; blocked
+  R=$T/b; repo '{"check": "true"}'; start; echo 'echo bye' >app.sh; stop; expect_contains "$(said)" "verified"
+  R=$T/a; cd "$R"; stop; expect_contains "$(said)" "over to you" # b's pass did not reset a's count
+}
+
+test_fail_counter_is_shared_across_sessions() {
+  repo '{"check": "exit 1"}'; start; echo 'echo bye' >app.sh; stop; blocked; stop; blocked
+  run_hook done-gate Stop <<<"$(jq -nc --arg c "$R" '{session_id: "s2", cwd: $c, last_assistant_message: "TASK DONE"}')"
+  expect_contains "$(said)" "over to you"
+}
+
+test_pass_on_same_tree_is_remembered() {
+  local s2; s2=$(jq -nc --arg c "$T/repo" '{session_id: "s2", cwd: $c, last_assistant_message: "TASK DONE"}')
+  repo "{\"check\": \"echo run >>$T/runs\"}"; start; run_hook done-gate UserPromptSubmit <<<"$s2"
+  echo 'echo bye' >app.sh
+  stop; expect_contains "$(said)" "verified"
+  run_hook done-gate Stop <<<"$s2"; expect_contains "$(said)" "verified" # another task, same tree: not run again
+  expect_eq "$(wc -l <"$T/runs")" 1
+}
+
+test_check_timeout_is_not_verified() {
+  repo '{"check": "sleep 5"}'; start; echo 'echo bye' >app.sh
+  DONE_GATE_CHECK_TIMEOUT=1 stop; expect_contains "$(said)" "not verified"; expect_contains "$(said)" "timed out"
+}
+
+test_no_check_configured_is_not_verified() {
+  repo; start; echo 'echo bye' >app.sh; : >"$CLAUDE_CONFIG_DIR/clibbi-stats.jsonl"
+  stop; expect_contains "$(said)" "not verified"; expect_contains "$(said)" "no check configured"
   expect_eq "$(usage)" '["verdict","not verified"] ["task_done","not verified"]'
 }
 
-test_round_time_cap_is_not_verified() {
-  repo; start; echo 'echo bye' >app.sh
-  stop; blocked
-  local f; f=$(ls "$CLAUDE_PLUGIN_DATA"/gate/s1-*.json)
-  jq '.pending.started -= 301' "$f" >"$f.new" && mv "$f.new" "$f"
-  report combined-reviewer 'FINDINGS: NONE'
-  stop "Reviewer ran."; expect_contains "$(said)" "not verified"
+test_docs_only_change_skips_the_check_and_passes() {
+  repo '{"check": "false"}'; start; echo more >>README.md
+  stop; expect_empty "$OUT"
 }
 
-test_quick_test_runs_on_changed_files() {
+test_deletion_only_change_runs_the_check_with_no_args() {
+  repo '{"check": "echo \"args=$#\"; exit 1"}'; start; rm app.sh
+  stop; blocked; expect_contains "$(reason)" "args=0"
+}
+
+test_check_args_skip_deletions_and_docs() {
+  repo '{"check": "echo \"args=$*\"; exit 1"}'; start; rm app.sh; echo x >new.sh; echo more >>README.md
+  stop; blocked; expect_contains "$(reason)" "args=new.sh"
+}
+
+test_mode_mapping_light_and_full_read_as_on() {
+  local m; for m in on light full bogus; do
+    R=$T/$m; repo "{\"mode\": \"$m\", \"check\": \"exit 1\"}"; start; echo 'echo bye' >app.sh
+    stop; blocked; expect_contains "$(reason)" "check failed"
+  done
+}
+
+test_mode_off_skips() {
+  repo '{"mode": "off", "check": "false"}'; start; echo 'echo bye' >app.sh; : >"$CLAUDE_CONFIG_DIR/clibbi-stats.jsonl"
+  stop; expect_empty "$OUT"
+  expect_eq "$(usage)" '["task_done","gate off"]'
+}
+
+test_legacy_command_is_the_check_with_a_deprecation_note() {
+  repo '{"command": "echo boom; exit 1"}'; start; echo 'echo bye' >app.sh
+  stop; blocked; expect_contains "$(reason)" "boom"; expect_contains "$(reason)" '`command` in .claude/done-gate.json is deprecated'
+}
+
+test_legacy_quick_test_gets_the_files_with_a_deprecation_note() {
   repo '{"quickTest": "echo ran on \"$@\""}'; start; echo 'echo bye' >app.sh
+  stop; expect_contains "$(said)" "verified"; expect_contains "$(said)" '`quickTest`'; expect_contains "$(said)" "deprecated"
+  R=$T/r2; repo '{"quickTest": "echo ran on \"$@\"; exit 1"}'; start; echo 'echo bye' >app.sh
   stop; blocked; expect_contains "$(reason)" "ran on app.sh"
 }
 
-test_failing_quick_test_is_a_problem() {
-  repo '{"quickTest": "exit 3"}'; start; echo 'echo bye' >app.sh
-  stop; blocked
-  report combined-reviewer 'FINDINGS: NONE'
-  stop "Reviewer ran."; expect_contains "$(said)" "problems found"
+test_legacy_command_and_quick_test_both_run() {
+  repo '{"command": "echo first", "quickTest": "echo second \"$@\"; exit 1"}'; start; echo 'echo bye' >app.sh
+  stop; blocked; expect_contains "$(reason)" "first"; expect_contains "$(reason)" "second app.sh"
 }
 
-test_command_failure_goes_back_then_not_verified() {
-  repo '{"command": "echo boom; exit 1"}'; start; echo 'echo bye' >app.sh; : >"$CLAUDE_CONFIG_DIR/clibbi-stats.jsonl"
-  stop; blocked; expect_contains "$(reason)" "failed"; expect_contains "$(reason)" "boom"
-  stop "Tried."; expect_contains "$(said)" "NOT VERIFIED"
-  expect_eq "$(usage)" '["verdict","problems found"] ["task_done","problems found"] ["verdict","problems found"] ["task_done","problems found"]'
-}
-
-test_command_pass_then_review() {
-  repo '{"command": "true"}'; start; echo 'echo bye' >app.sh
-  stop; blocked; expect_contains "$(reason)" "already ran and passed"
-}
-
-test_invalid_config_blocks() {
-  repo '{"command": 3}'; start; echo 'echo bye' >app.sh
-  stop; blocked; expect_contains "$(reason)" "invalid"
-  stop; expect_contains "$(said)" "NOT VERIFIED"
-}
-
-test_config_read_from_done_gate_json() {
-  repo '{"mode": "off"}'; start; echo 'echo bye' >app.sh
-  stop; expect_empty "$OUT"
+test_check_key_wins_over_legacy_keys() {
+  repo '{"check": "true", "command": "false"}'; start; echo 'echo bye' >app.sh
+  stop; expect_contains "$(said)" "verified"; [[ "$(said)" != *deprecated* ]] || fail "noted: $(said)"
 }
 
 test_legacy_verify_gate_json_is_the_fallback() {
-  repo '' '{"mode": "off"}'; start; echo 'echo bye' >app.sh
-  stop; expect_empty "$OUT"
+  repo '' '{"check": "echo legacy; exit 1"}'; start; echo 'echo bye' >app.sh
+  stop; blocked; expect_contains "$(reason)" "legacy"
 }
 
 test_done_gate_json_wins_over_legacy() {
-  repo '{"command": "echo new; exit 1"}' '{"mode": "off"}'; start; echo 'echo bye' >app.sh
+  repo '{"check": "echo new; exit 1"}' '{"mode": "off"}'; start; echo 'echo bye' >app.sh
   stop; blocked; expect_contains "$(reason)" "new"
 }
 
+test_invalid_config_blocks() {
+  repo '{"check": 3}'; start; echo 'echo bye' >app.sh
+  stop; blocked; expect_contains "$(reason)" "invalid"
+  stop; expect_contains "$(said)" "not verified"
+}
+
+test_branch_cannot_weaken_its_check() {
+  forked '{"check": "echo strict; exit 1"}'
+  printf '{"check": "true"}' >.claude/done-gate.json; git commit -qam weaken
+  start; echo 'echo bye' >app.sh
+  stop; blocked; expect_contains "$(reason)" "strict"
+}
+
+test_without_fork_point_config_comes_from_the_task_start() {
+  repo '{"check": "echo strict; exit 1"}'; start
+  printf '{"check": "true"}' >.claude/done-gate.json; git commit -qam weaken; echo 'echo bye' >app.sh
+  stop; blocked; expect_contains "$(reason)" "strict"
+}
+
 test_repo_under_plugins_dir_is_ignored_on_start_and_stop() {
-  R=$CLAUDE_CONFIG_DIR/plugins/marketplaces/clibbi; repo '{"command": "false"}'; start
+  R=$CLAUDE_CONFIG_DIR/plugins/marketplaces/clibbi; repo '{"check": "false"}'; start
   expect_empty "$OUT"; expect_empty "$(ls -A "$T/data/done-gate/gate" 2>/dev/null)" # no snapshot taken
   echo 'echo bye' >app.sh
   stop; expect_empty "$OUT"
 }
 
-test_mode_off_skips() {
-  repo '{"mode": "off"}'; start; echo 'echo bye' >app.sh; : >"$CLAUDE_CONFIG_DIR/clibbi-stats.jsonl"
-  stop; expect_empty "$OUT"
-  expect_eq "$(usage)" '["task_done","gate off"]'
-}
-
-test_full_pass() {
-  repo '{"mode": "full"}'; start; echo 'echo bye' >app.sh
-  stop; blocked
-  for a in prove-it-works standards-reviewer spec-reviewer; do expect_contains "$(reason)" "$a"; done
-  expect_contains "$(reason)" "VERDICT: PASS"
-  report agents:prove-it-works 'VERDICT: PASS'
-  report agents:standards-reviewer '**FINDINGS: NONE**'
-  report agents:spec-reviewer 'FINDINGS: 0'
-  stop "Reviewers ran."; expect_contains "$(said)" "passed"
-}
-
-test_full_problems_go_back_then_stop_after_two_rounds() {
-  repo '{"mode": "full"}'; start; echo 'echo bye' >app.sh
-  stop; blocked
-  report prove-it-works 'VERDICT: PASS'; report standards-reviewer 'FINDINGS: 2'; report spec-reviewer 'FINDINGS: NONE'
-  stop "Reviewers ran."; blocked; expect_contains "$(reason)" "Fix the real problems"
-  echo 'echo fixed' >app.sh
-  stop; blocked; expect_contains "$(reason)" "done-gate round 2 (full)"
-  report prove-it-works 'VERDICT: PASS'; report standards-reviewer 'FINDINGS: 1'; report spec-reviewer 'FINDINGS: NONE'
-  stop "Reviewers ran."; expect_contains "$(said)" "stopping after 2 rounds; over to you"
-}
-
-test_reviewer_findings_dismissed_unchanged() {
-  repo '{"mode": "full"}'; start; echo 'echo bye' >app.sh
-  stop; blocked
-  report prove-it-works 'VERDICT: PASS'; report standards-reviewer 'FINDINGS: 1'; report spec-reviewer 'FINDINGS: NONE'
-  stop "Reviewers ran."; blocked
-  stop "That finding is wrong because X.
-TASK DONE"; expect_empty "$OUT"
-}
-
-test_prove_it_works_failure_cannot_be_dismissed() {
-  repo '{"mode": "full"}'; start; echo 'echo bye' >app.sh
-  stop; blocked
-  report prove-it-works 'VERDICT: FAIL'; report standards-reviewer 'FINDINGS: NONE'; report spec-reviewer 'FINDINGS: NONE'
-  stop "Reviewers ran."; blocked
-  stop "Not fixing.
-TASK DONE"; expect_contains "$(said)" "NOT VERIFIED"
-}
-
-test_not_verified_keeps_base_across_prompts() {
-  repo; start; echo 'echo bye' >app.sh
-  stop; blocked
-  stop "Skipped it."; expect_contains "$(said)" "not verified"
-  start; stop; blocked; expect_contains "$(reason)" "app.sh"
-}
-
 test_next_prompt_after_pass_starts_fresh() {
-  repo; start; echo 'echo bye' >app.sh
-  stop; blocked; report combined-reviewer 'FINDINGS: NONE'
-  stop "Reviewer ran."; expect_contains "$(said)" "passed"
+  repo '{"check": "true"}'; start; echo 'echo bye' >app.sh
+  stop; expect_contains "$(said)" "verified"
   start; stop; expect_empty "$OUT"
 }
 
-test_files_changed_during_review_rerun_the_round() {
-  repo; start; echo 'echo bye' >app.sh
-  stop; blocked
-  report combined-reviewer 'FINDINGS: NONE'; echo 'echo later' >app.sh
-  stop "Reviewer ran."; blocked; expect_contains "$(reason)" "done-gate round 1 (light)"
-}
-
-test_agent_call_without_result_keeps_other_reports() {
-  repo '{"mode": "full"}'; start; echo 'echo bye' >app.sh
-  stop; blocked
-  report prove-it-works 'VERDICT: PASS'
-  jq -nc '{type: "assistant", message: {content: [{type: "tool_use", id: "x", name: "Agent", input: {subagent_type: "Explore"}}]}}' >>"$T/transcript.jsonl"
-  report standards-reviewer 'FINDINGS: NONE'; report spec-reviewer 'FINDINGS: NONE'
-  stop "Reviewers ran."; expect_contains "$(said)" "passed"
-}
-
 test_non_ascii_docs_path_skips() {
-  repo; start; echo x >'notér.md'
+  repo '{"check": "false"}'; start; echo x >'notér.md'
   stop; expect_empty "$OUT"
+}
+
+# verify mode (/verify): the check on the current tree, printed; no round, no counter.
+verify() { OUT=$(cd "${1:-$R}" && CLAUDE_PLUGIN_DATA=$T/data/done-gate bash "$REPO/plugins/done-gate/hooks/done-gate.sh" verify 2>&1); }
+
+test_verify_mode_runs_the_check_mid_task() {
+  repo '{"check": "echo \"on $*\""}'; start; echo 'echo bye' >app.sh
+  verify; expect_contains "$OUT" "verified"
+}
+
+test_verify_mode_failure_prints_tail_and_spends_no_round() {
+  repo '{"check": "echo nope; exit 1"}'; start; echo 'echo bye' >app.sh; : >"$CLAUDE_CONFIG_DIR/clibbi-stats.jsonl"
+  verify; expect_contains "$OUT" "FAILED"; expect_contains "$OUT" "nope"; expect_contains "$OUT" "Full output:"
+  verify; verify
+  expect_empty "$(usage)"
+  stop "Still working."; expect_empty "$OUT" # verify set no failing round on the task
+  stop; blocked; expect_contains "$(reason)" "round 1 of 3"
+}
+
+test_verify_mode_without_check() {
+  repo; echo 'echo bye' >app.sh
+  verify; expect_contains "$OUT" "no check configured"
+}
+
+test_verify_command_calls_verify_mode() {
+  local f=$REPO/plugins/done-gate/commands/verify.md
+  [ -f "$f" ] || fail "no $f"
+  expect_contains "$(cat "$f")" 'done-gate.sh" verify'
+}
+
+state() { cat "$CLAUDE_PLUGIN_DATA"/gate/s1-*.json; }
+
+test_legacy_full_mode_stores_forced_two_reviewers() {
+  repo '{"mode": "full", "check": "grep -q fixed app.sh"}'; start; echo 'echo bye' >app.sh
+  stop; blocked; expect_eq "$(state | jq -r .forceTwoReviewers)" true
+  echo 'echo fixed' >app.sh
+  stop; expect_contains "$(said)" "verified"; expect_eq "$(state | jq -r .forceTwoReviewers)" true
+  R=$T/on; repo '{"mode": "light", "check": "exit 1"}'; start; echo 'echo bye' >app.sh
+  stop; blocked; expect_eq "$(jq -r '.forceTwoReviewers // "unset"' "$CLAUDE_PLUGIN_DATA"/gate/s1-"$(printf %s "$R" | md5sum | cut -c1-12)".json)" unset
+}
+
+test_check_exiting_124_by_itself_is_a_failure() {
+  repo '{"check": "echo own124; exit 124"}'; start; echo 'echo bye' >app.sh
+  stop; blocked; expect_contains "$(reason)" "check failed"; expect_contains "$(reason)" "round 1 of 3"
+}
+
+test_verify_mode_keeps_the_stop_round_log() {
+  repo '{"check": "echo \"run $RANDOM\"; exit 1"}'; start; echo 'echo bye' >app.sh
+  stop; blocked; local log before; log=$(log_path "$(reason)"); before=$(cat "$log")
+  verify; expect_contains "$OUT" "Full output:"
+  expect_eq "$(cat "$log")" "$before"
 }

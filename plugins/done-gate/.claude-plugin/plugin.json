@@ -1,1 +1,1 @@
-{ "name": "done-gate", "version": "0.4.0", "description": "Done gate: a TASK DONE line runs the repo's check command, then light or full subagent review of the task's diff, with round and time caps", "author": { "name": "David Hyldgaard" }, "license": "MIT" }
+{"name": "done-gate", "version": "0.5.0", "description": "Done gate: a TASK DONE line, or /verify at any time, runs the repo's check on the changed code files (verification)", "author": {"name": "David Hyldgaard"}, "license": "MIT"}

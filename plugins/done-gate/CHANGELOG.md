@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.5.0 - 2026-12-09
+
+- Breaking: `TASK DONE` runs verification only: the repo's `check`, with the changed code files (no deletions, docs or
+  lockfiles) as `"$@"`. No reviewer runs on `TASK DONE`; code review returns under its own trigger. A pass adds one
+  status line; a fail blocks with the output's last 1500 characters and a log file path, cannot be dismissed, and
+  hands over after 3 failed rounds per repo. A 10-minute timeout, or no check configured, ends the round not
+  verified.
+- Breaking: config is read as committed at the branch's fork point with origin's default branch (else the task's
+  start snapshot). Keys are now `{"mode": "on|off", "check", "proveItWorks"}`; legacy `light` reads as `on`, `full` as
+  `on` with forced two reviewers, and `command` / `quickTest` act as `check` with a deprecation note.
+- New `/verify` command: runs the check on the current tree at any time, with no round and no counter.
+- What to do: replace `command` / `quickTest` with one `check` key that passes `"$@"` on where it wants the files
+  (e.g. `{"check": "npm test && npx vitest related --run \"$@\""}`), commit it on the default branch, and restart
+  Claude Code to load `/verify`.
+
 ## 0.4.0 - 2026-12-09
 
 - Breaking: renamed from `verify-gate` to `done-gate` (plugin, hook script, state dir `clibbi-done-gate`). Config

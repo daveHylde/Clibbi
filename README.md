@@ -39,7 +39,7 @@ Install plugins one by one and add the settings yourself (see the per-plugin sec
 | `context-nudge` | Handoff-shaped compaction at 150k tokens, `/marathon` to opt out, plus the `auto-handoff` skill (in-place `/clear` inside herdr, implementation kickoff after `/to-tickets`). |
 | `skills` | `/skills:ship-fix`: get a PR mergeable (conflicts, CI, review threads). Also `context7-mcp` (current library docs), `spec-branch` (one squash-merged PR per spec), `spec-owner` (`/implement-spec` in subagents or a herdr window), `spin-up-local`/`stop-local` (run and tear down the current branch locally), `/skills:autoship` (PR to merge in one run), `/skills:catch` (catch ideas, then grill and publish specs), `/skills:spec-n-ticket` (`/to-spec` then `/to-tickets`, stopping if you cancel the spec). Plus Matt Pocock's skills (grill-me, implement, tdd, …), forked as Clibbi skills. |
 | `style` | Working rules (worktrees, own-process waits, ask-user, sitrep output, subagent use, one slice, ready-for-human steps, smallest change), loaded at session start. |
-| `done-gate` | A `TASK DONE` line ends a coding task: the repo's check command runs, then a light or full subagent review of the diff. |
+| `done-gate` | Verification: a `TASK DONE` line, or `/verify` at any time, runs the repo's check on the changed code files. |
 | `usage-stats` | Local usage stats (tools, skills, commands, errors, handoffs, subagent writes, gate verdicts); `/usage-stats:stats [days]` reports them. |
 
 Plugins land as they are built; see `.claude-plugin/marketplace.json` for what ships today.
@@ -82,22 +82,27 @@ and the files they `@import`. Disable the plugin to turn it off.
 
 ### done-gate
 
-Needs the `agents` plugin (the reviewers). At session start the model learns to end a finished coding task
-with a `TASK DONE` line. The Stop hook then diffs the working tree against its snapshot from the prompt; docs
-and lockfiles alone skip the gate. Configure per repo in a committed `.claude/done-gate.json` (the legacy
-`.claude/verify-gate.json` is read only when it is absent), all keys optional:
+Runs **verification**: the repo's check, judged by exit code, never an agent. At session start the model learns to
+end a finished coding task with a `TASK DONE` line; the Stop hook then runs the check on the task's changed code
+files (the working tree against its snapshot from the prompt). `/verify` runs the same check at any time, mid-task,
+and prints the result without ending the task or counting a round. Configure per repo in a committed
+`.claude/done-gate.json` (the legacy `.claude/verify-gate.json` is read only when it is absent), all keys optional:
 
 ```json
-{ "mode": "light", "command": "npm test", "quickTest": "npx vitest related --run \"$@\"" }
+{ "mode": "on", "check": "npm test -- \"$@\"", "proveItWorks": "my-smoke-test" }
 ```
 
-- `command` runs first; a failure goes back to the model, a second one ends the task NOT VERIFIED.
-- `light` (default): `quickTest` runs on the changed files, then `combined-reviewer`; findings go to you after 1 round.
-- `full`: `prove-it-works`, `standards-reviewer` and `spec-reviewer`; problems go back to the model, over to you after
-  2 rounds. A prove-it-works failure cannot be dismissed. `off` disables the gate.
-- A Stop hook cannot spawn subagents, so the gate blocks Stop, the model runs the reviewers, and the next Stop
-  judges their last `FINDINGS:` / `VERDICT:` lines. A missing report or one past the round cap (5 / 10 min)
-  leaves the work not verified.
+- `check` runs in the repo root with the changed code files as arguments (no deletions, docs or lockfiles); use
+  `"$@"` to scope to them, or ignore them. A docs-only change skips it and passes; a deletion-only change runs it with
+  no arguments. A pass on the same tree with the same check is remembered.
+- A pass adds one status line. A fail blocks Stop with the last 1500 characters and the path of a log file holding
+  the full output. A failing check cannot be dismissed; after 3 failed rounds in a repo (counted per repo, across
+  sessions) it is over to you. Past 10 minutes the round ends not verified, as does a repo with no check.
+- The config is read as committed at the branch's fork point with origin's default branch (else the task's start
+  snapshot), so a branch cannot weaken its own check.
+- `mode`: `on` (default) or `off`. Legacy `light` reads as `on`, `full` as `on` with two reviewers forced for code
+  review. Legacy `command` and `quickTest` still act as the check, with a deprecation note in the report.
+- `proveItWorks` names a skill for code review; `TASK DONE` runs no reviewer.
 - Repos under `${CLAUDE_CONFIG_DIR:-~/.claude}/plugins` (plugin installs and updates) are never gated.
 
 ### usage-stats

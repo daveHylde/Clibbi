@@ -38,7 +38,7 @@
     {
       "name": "done-gate",
       "source": "./plugins/done-gate",
-      "description": "TASK DONE runs the repo check command, then light or full subagent review of the diff"
+      "description": "Verification: TASK DONE or /verify runs the repo's check on the changed code files"
     },
     {
       "name": "usage-stats",
