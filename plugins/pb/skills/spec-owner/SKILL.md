@@ -18,6 +18,15 @@ Applies on top of the `implement-spec`, `implement` and `to-tickets` skills; whe
 - **The brief is pointers:** ticket and spec links, the exploration notes dir, the integration branch, and the ticket's branch and worktree path. Add nothing the ticket already says. When an implementer has to ask or guess, the ticket was underspecified: fix the ticket on the tracker, then answer.
 - **Implementers delegate too.** Inside its ticket an implementer may run its own Explore, researcher and diagnoser subagents (Claude Code allows nesting up to three levels below main), but no reviewers. It follows the `implement-spec` skill's step 4 (`tdd`, merge the integration tip), commits on its ticket branch and does not land it. Before reporting it runs the repo's checks and ends its turn with `TASK DONE` (verification only; no code review per ticket). Report in ≤12 lines: branch, head commit, checks run, open questions.
 
+### Both modes: ticket agents and the spec's review
+
+- **At most 2 ticket agents at once.** More overloads the machine and times out tests.
+- **Before running tickets in parallel, list what they share:** files both edit and version bumps (e.g. a `Policy.Version` set in 8 files). Assign each shared bump to one ticket and name it in the others' briefs, so no two tickets bump it.
+- **Ticket agents never push** and never land: they commit on their ticket branch and report; only the owner integrates and pushes.
+- **Ticket agents run the repo's `design-review` and `a11y-review`** (skills or agents) before reporting, where the repo has them; the report names their outcome.
+- **"Flaky" needs proof:** before a ticket agent or the owner calls a failing test flaky, rerun that same test on `main`. Passing on `main` means the ticket broke it (a 1px visual shift counts).
+- **The spec's code review runs in the spec branch's worktree,** not the owner's checkout: check the spec branch out in a worktree (`wt switch spec/<n>-…`, fast-forwarded to `origin`), then end the turn with `CODE REVIEW spec/<n>-…` (or the worktree's path). The gate diffs from the branch's fork point and names the reviewers. Never launch reviewers by hand, and never diff from a merge commit: that skips tickets landed before it.
+
 ### `window`: launch a spec-owner workspace and stop
 
 This session implements nothing.
@@ -33,7 +42,7 @@ This session implements nothing.
 The owner does what `subagents` mode does, with a Claude agent in a tab instead of a subagent, and keeps the workspace to this spec alone.
 
 - Push the integration branch first (`spec-branch` step 1), so `/implement` bases each ticket on it.
-- Per ready ticket, at most six at once: `herdr tab create --workspace "$HERDR_WORKSPACE_ID" --cwd <repo root> --label "#<t> <slug>" --no-focus` (same `--env` rule), then `herdr agent start spec<n>-t<t> --kind claude --pane <its root pane> -- "/implement <t> — when finished or stuck, run: herdr agent prompt spec<n>-owner 'ticket #<t> <done|stuck: reason> on <branch>'"`. Blocked tickets get no tab until they are ready.
+- Per ready ticket, at most two at once: `herdr tab create --workspace "$HERDR_WORKSPACE_ID" --cwd <repo root> --label "#<t> <slug>" --no-focus` (same `--env` rule), then `herdr agent start spec<n>-t<t> --kind claude --pane <its root pane> -- "/implement <t> — when finished or stuck, run: herdr agent prompt spec<n>-owner 'ticket #<t> <done|stuck: reason> on <branch>'"`. Start often times out yet starts the agent unnamed, so always run `herdr agent rename <its root pane> spec<n>-t<t>` after it, timeout or not. Blocked tickets get no tab until they are ready.
 - That report wakes the owner; between reports end the turn, never poll. While ticket agents run the owner asks the user nothing: an open ask card makes herdr reject their reports. Open decisions go in the reply. On waking, check `herdr agent list`: a `blocked` agent waits on the user, so name it in the reply. A finished ticket: confirm its branch passes the repo's checks and read the result (no reviewer launch), send fixes back with `herdr agent prompt spec<n>-t<t> '<fix>'`, then land it on the integration branch, push, close its tab (`herdr tab close <tab>`) and open the tickets it unblocked.
 - The spec's one code review is `CODE REVIEW` on the integration branch at ship; its fixes run in one more tab, labelled `review fixes`. When the work is finished every ticket tab is closed; the owner tab stays for the user.
 - Resume: match the workspace's open tabs (`herdr tab list --workspace "$HERDR_WORKSPACE_ID"`) against the tickets already landed: keep an open tab of an unlanded ticket and its live agent (names are unique, so never start `spec<n>-t<t>` twice); open tabs only for ready tickets without one.
@@ -41,8 +50,9 @@ The owner does what `subagents` mode does, with a Claude agent in a tab instead 
 ## /implement
 
 - **Main thread implements.** This session writes the ticket's code itself; subagents only explore, research and verify. (`/implement-spec` is what hands tickets to subagents.)
-- **Started by a spec owner** (the kickoff ends with `herdr agent prompt spec<n>-owner …`): work in your own worktree on the ticket branch, based on the spec branch (`wt switch --create <t>-<slug> --base origin/spec/<n>-…`); commit there, run the repo's checks and end with `TASK DONE` (no code review per ticket), then run that command instead of landing, also when stuck or red; the owner lands it.
+- **Started by a spec owner** (the kickoff ends with `herdr agent prompt spec<n>-owner …`): work in your own worktree on the ticket branch, based on the spec branch (`wt switch --create <t>-<slug> --base origin/spec/<n>-…`); commit there, run the repo's checks and end with `TASK DONE` (no code review per ticket), then run that command instead of landing, also when stuck or red; the owner lands it. Never push: not the ticket branch, not the spec branch.
 
 ## /to-tickets
 
 - **Self-lint before publishing:** every ticket is self-sufficient. `/implement-spec` hands it to one fresh subagent that sees only the ticket and its spec link, so the ticket states the spec decisions and constraints it depends on, and how to verify it; that subagent never has to ask. Fix a failing ticket without asking the user, then publish.
+- **A ticket blocked by another spec's ticket belongs to that spec:** file it there (its parent and blocker point at that spec), not in this one, where it would hold up this spec's PR.

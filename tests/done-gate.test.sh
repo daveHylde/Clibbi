@@ -362,6 +362,37 @@ test_review_is_shared_with_the_next_prompt_on_the_branch() {
   review; blocked; expect_contains "$(reason)" "reviewer" # another branch gets its own review
 }
 
+# A spec owner sits in the main checkout ($R) while the spec branch lives in another worktree.
+spec_worktree() {
+  forked '{"check": "true"}'; git worktree add -q -b spec/1-x "$T/wt" && W=$(cd "$T/wt" && pwd -P)
+  (cd "$W" && echo 'echo bye' >app.sh && git commit -qam ticket) || fail "no ticket commit"
+}
+
+test_code_review_names_a_branch_in_another_worktree() {
+  spec_worktree; start
+  stop "Spec landed.
+CODE REVIEW spec/1-x"; blocked
+  expect_contains "$(reason)" "Repo $W."; expect_contains "$(reason)" "app.sh"; expect_contains "$(reason)" "merge commit"
+  reviewer_report combined-reviewer "FINDINGS: 1
+- app.sh:1 — typo"
+  stop "Reports above."; blocked; expect_contains "$(reason)" "problems found" # judged in the named worktree
+  (cd "$W" && echo 'echo fixed' >app.sh)
+  stop "Fixed.
+TASK DONE"; expect_contains "$(said)" "verified — the check passed in $W" # still gated there
+  echo 'echo main' >"$R/app.sh"; start
+  stop; expect_contains "$(said)" "in $(cd "$R" && pwd -P)" # its task ended: the cwd is gated again
+}
+
+test_code_review_names_a_worktree_path() {
+  spec_worktree; start
+  stop "\`CODE REVIEW $W\`"; blocked; expect_contains "$(reason)" "Repo $W."
+}
+
+test_unknown_named_worktree_blocks() {
+  spec_worktree; start
+  stop "CODE REVIEW spec/9-nope"; blocked; expect_contains "$(reason)" "neither a git worktree path nor a branch"
+}
+
 test_findings_are_logged_with_repo_and_reviewer() {
   forked '{"check": "true"}'; seq 60 | sed 's/^/echo /' >app.sh; : >"$CLAUDE_CONFIG_DIR/clibbi-stats.jsonl"
   start; review; blocked

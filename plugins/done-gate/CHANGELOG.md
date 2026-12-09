@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.8.0 - 2026-12-09
+
+- A final `CODE REVIEW` or `TASK DONE` line may name another worktree after the keyword, by branch or path
+  (`CODE REVIEW spec/321-drawer-headers`): a spec owner sits in the main checkout while the spec branch lives in
+  another worktree, where the gate found no diff and named no reviewers. The gate then checks and reviews that
+  worktree, and keeps gating it for the session (judging the round, re-checks, new prompts) until a task ends there.
+  A name that is neither a worktree path nor a branch checked out in one blocks with a hint.
+- Reviewer prompts say to review the whole diff from the fork point, never only the commits after a merge commit.
+
 ## 0.7.1 - 2026-12-09
 
 - Files edited while a code review round runs (reviewers, prove it works) are checked when the round is judged: the
