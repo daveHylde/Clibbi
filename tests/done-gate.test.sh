@@ -623,3 +623,106 @@ test_non_string_prove_it_works_is_a_config_error() {
   forked '{"check": "true", "proveItWorks": 3}'; echo 'echo bye' >app.sh
   start; review; blocked; expect_contains "$(reason)" "invalid"; expect_contains "$(reason)" "proveItWorks"
 }
+
+# Edits made while a code review round runs (reviewers, prove-it-works) are checked when the round is judged.
+test_edit_during_review_round_is_checked_when_judged() {
+  forked '{"check": "! grep -q broken app.sh"}'; echo 'echo bye' >app.sh
+  start; review; blocked
+  echo 'echo broken' >app.sh # edited while the reviewer ran
+  reviewer_report combined-reviewer "FINDINGS: NONE"
+  stop "Reports above."; blocked; expect_contains "$(reason)" "check failed"
+  expect_contains "$(reason)" "combined-reviewer: clean"
+  stop; blocked; expect_contains "$(reason)" "round 2 of 3" # the next TASK DONE still checks the edit
+  echo 'echo fixed' >app.sh
+  stop; expect_contains "$(said)" "verified"
+}
+
+test_edit_during_a_not_verified_round_is_checked() {
+  forked '{"check": "! grep -q broken app.sh"}'; echo 'echo bye' >app.sh
+  start; review; blocked
+  echo 'echo broken' >app.sh
+  stop "Skipped the reviewers."; blocked; expect_contains "$(reason)" "check failed"; expect_contains "$(reason)" "did not report"
+}
+
+test_clean_edit_during_review_round_passes_with_the_rounds_outcome() {
+  forked '{"check": "! grep -q broken app.sh"}'; echo 'echo bye' >app.sh; : >"$CLAUDE_CONFIG_DIR/clibbi-stats.jsonl"
+  start; review; blocked
+  echo 'echo tidier' >app.sh; reviewer_report combined-reviewer "FINDINGS: NONE"
+  stop "ok"; expect_contains "$(said)" "code review passed"; expect_contains "$(said)" "edited during the round"
+  expect_eq "$(usage)" '["verdict","passed"] ["task_done","passed"]'
+  stop; expect_empty "$OUT"
+}
+
+test_a_new_task_starts_with_fresh_fail_counters() {
+  repo '{"check": "grep -q ok app.sh"}'; start; echo 'echo bye' >app.sh
+  stop; blocked; stop; blocked; expect_contains "$(reason)" "round 2 of 3"
+  echo 'echo hi' >app.sh; stop; expect_empty "$OUT" # reverted: no code change, the task ends without a pass
+  start; echo 'echo bye' >app.sh; stop; blocked; expect_contains "$(reason)" "round 1 of 3"
+}
+
+test_a_new_task_starts_with_a_fresh_prove_it_works_counter() {
+  forked '{"check": "true", "proveItWorks": "smoke"}'; echo 'echo bye' >app.sh
+  start; review; blocked; reviewer_report combined-reviewer "FINDINGS: NONE"; prove_report "VERDICT: FAIL"
+  stop "ok"; blocked; stop "ok"; blocked; prove_report "VERDICT: FAIL"; stop "ok"; blocked; expect_contains "$(reason)" "round 2 of 3"
+  SID=s2 start; SID=s2 review; blocked; prove_report "VERDICT: FAIL"
+  SID=s2 stop "ok"; blocked; expect_contains "$(reason)" "round 1 of 3"
+}
+
+test_verify_pass_resets_the_check_counter() {
+  repo '{"check": "grep -q ok app.sh"}'; start; echo 'echo bye' >app.sh
+  stop; blocked; stop; blocked
+  echo 'echo ok' >app.sh; verify; expect_contains "$OUT" "verified"
+  echo 'echo bye' >app.sh; stop; blocked; expect_contains "$(reason)" "round 1 of 3"
+}
+
+# A spent review (and a prove-it-works pass) belongs to the branch at its fork point.
+clean_review() { review; blocked; reviewer_report combined-reviewer "FINDINGS: NONE"; stop "ok"; }
+
+test_reused_branch_name_from_a_new_fork_point_gets_a_fresh_review() {
+  forked '{"check": "true"}'; echo 'echo bye' >app.sh
+  start; clean_review; expect_contains "$(said)" "code review passed"
+  (cd "$T/seed" && echo more >>seed.txt && git add -A && git commit -qm more && git push -q "$T/origin.git" main)
+  git fetch -q; git checkout -qf origin/main; git branch -qD work; git checkout -qb work; echo 'echo again' >app.sh
+  start; review; blocked; expect_contains "$(reason)" "combined-reviewer"
+}
+
+test_deleted_branch_is_forgotten_when_another_review_is_spent() {
+  forked '{"check": "true"}'; git checkout -qb other; echo 'echo bye' >app.sh
+  start; clean_review
+  git checkout -qf work; git branch -qD other; echo 'echo work' >app.sh
+  start; clean_review
+  git checkout -qf -b other main; echo 'echo again' >app.sh
+  start; review; blocked; expect_contains "$(reason)" "combined-reviewer"
+}
+
+test_on_the_default_branch_a_review_is_spent_for_the_task_only() {
+  repo '{"check": "true"}'; start; echo 'echo bye' >app.sh
+  clean_review; expect_contains "$(said)" "code review passed"
+  echo 'echo more' >app.sh; review; expect_contains "$(said)" "already spent"
+  start; echo 'echo next' >app.sh; review; blocked; expect_contains "$(reason)" "combined-reviewer"
+}
+
+test_prove_it_works_pass_on_a_reused_branch_name_is_owed_again() {
+  forked '{"check": "true", "proveItWorks": "smoke"}'; echo 'echo bye' >app.sh
+  start; review; blocked; reviewer_report combined-reviewer "FINDINGS: NONE"; prove_report "VERDICT: PASS"; stop "ok"
+  (cd "$T/seed" && echo more >>seed.txt && git add -A && git commit -qm more && git push -q "$T/origin.git" main)
+  git fetch -q; git checkout -qf origin/main; git branch -qD work; git checkout -qb work; echo 'echo again' >app.sh
+  start; review; blocked; expect_contains "$(reason)" "- prove-it-works:"
+}
+
+test_review_round_past_its_cap_does_not_spend_the_review() {
+  forked '{"check": "true"}'; echo 'echo bye' >app.sh
+  start; review; blocked; reviewer_report combined-reviewer "FINDINGS: NONE"
+  DONE_GATE_REVIEW_TIMEOUT=-1 stop "ok"; expect_contains "$(said)" "review cap"
+  echo 'echo more' >app.sh; review; blocked; expect_contains "$(reason)" "combined-reviewer"
+}
+
+test_prove_only_round_without_a_check_says_prove_it_works_passed() {
+  forked '{"proveItWorks": "smoke"}'; echo 'echo bye' >app.sh
+  start; review; blocked; reviewer_report combined-reviewer "FINDINGS: NONE"; prove_report "VERDICT: FAIL"
+  stop "ok"; blocked; stop "ok"; blocked
+  [[ "$(reason)" != *combined-reviewer* ]] || fail "re-ran the spent review: $(reason)"
+  prove_report "VERDICT: PASS"; stop "ok"
+  expect_contains "$(said)" "no check configured"; expect_contains "$(said)" "prove it works passed"
+  [[ "$(said)" != *"code review found"* ]] || fail "claimed a code review: $(said)"
+}

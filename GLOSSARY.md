@@ -9,7 +9,7 @@ The repo's own deterministic command (tests, lint, type-check, build), configure
 Running the repo's check and judging it by exit code only. Runs on a `TASK DONE` line and on `/verify`. Never an agent.
 
 **Code review**:
-LLM reviewers (`combined-reviewer`, or `standards-reviewer` and `spec-reviewer`) plus, when configured, prove it works. Once per task, triggered by a `CODE REVIEW` line.
+LLM reviewers (`combined-reviewer`, or `standards-reviewer` and `spec-reviewer`) plus, when configured, prove it works. Once per branch, triggered by a `CODE REVIEW` line.
 
 **Prove it works**:
 Running the real thing (or following the repo's named proveItWorks skill) to show a change works, done by the `prove-it-works` agent. Ends with `VERDICT: PASS` or `VERDICT: FAIL`.

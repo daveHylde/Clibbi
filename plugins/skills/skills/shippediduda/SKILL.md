@@ -101,7 +101,7 @@ scripts) say which checks cover the change.
    as it says and post their reports side by side. A failing check cannot be dismissed: fix it and end with
    `TASK DONE` until it passes. Review findings are advisory: fix each real one (its own commit) and dismiss the rest
    with a one-line reason for the report, then end with `TASK DONE` to re-run the check. The review runs once per
-   task, so when `/code-review` already spent it, `CODE REVIEW` only re-runs the check. A NOT VERIFIED result, or the
+   branch, so when `/code-review` already spent it, `CODE REVIEW` only re-runs the check. A NOT VERIFIED result, or the
    gate handing over after its round limit, stops the run with that as the named blocker; nothing is pushed.
 
 The gate passes when the check is green and no real finding is open. A failure outside this task's scope (broken

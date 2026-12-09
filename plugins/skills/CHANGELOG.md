@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.12.1 - 2026-12-09
+
+- `/shippediduda` says the code review runs once per branch, matching the done gate.
+
 ## 0.12.0 - 2026-12-09
 
 - **Breaking:** `/shippediduda [green|auto|draft] [#PR] [guidance]` (user-only) replaces `autoship` and the `ship-fix`

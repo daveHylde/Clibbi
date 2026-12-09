@@ -97,7 +97,7 @@ and prints the result without ending the task or counting a round. Configure per
   no arguments. A pass on the same tree with the same check is remembered.
 - A pass adds one status line. A fail blocks Stop with the last 1500 characters and the path of a log file holding
   the full output. A failing check cannot be dismissed; after 3 failed rounds in a repo (counted per repo, across
-  sessions) it is over to you. Past 10 minutes the round ends not verified, as does a repo with no check.
+  sessions; a new task or a `/verify` pass starts the count afresh) it is over to you. Past 10 minutes the round ends not verified, as does a repo with no check.
 - The config is read as committed at the branch's fork point with origin's default branch (else the task's start
   snapshot), so a branch cannot weaken its own check.
 - `mode`: `on` (default) or `off`. Legacy `light` reads as `on`, `full` as `on` with two reviewers forced for code
@@ -115,7 +115,11 @@ point plus uncommitted work, and judges their final `FINDINGS:` lines at the nex
 | anything larger, or legacy `full` mode | `standards-reviewer` and `spec-reviewer`, reports side by side |
 
 - One review per branch in a repo, across sessions: after it, `CODE REVIEW` and `TASK DONE` only re-run the check.
-  The review is spent once every reviewer's report has its `FINDINGS:` line. Findings are advisory: the agent fixes
+  The review is spent once every reviewer's report has its `FINDINGS:` line within the 10 minutes. It belongs to the
+  branch at its fork point, so a reused branch name starts fresh; on the default branch itself (or with no fork
+  point) it is spent for the current task only. Entries for deleted branches are dropped.
+- Files edited while a round runs (reviewers, prove it works) are checked when the round is judged: a failing check
+  blocks, like any other, before the round can end the task. Findings are advisory: the agent fixes
   or dismisses each with a reason. A new prompt drops a review round still waiting for reports.
 - A reviewer that did not report, or whose report has no `FINDINGS:` line (a background launch, cut-off text), ends
   the round not verified and spends nothing; one without that line that shows an unknown agent type error asks you to
@@ -130,7 +134,8 @@ point plus uncommitted work, and judges their final `FINDINGS:` lines at the nex
 gate also asks for the `prove-it-works` agent, beside the reviewers, to follow that skill against the real build. Its
 report must end with `VERDICT: PASS` or `VERDICT: FAIL`. Anything but PASS, a missing verdict line included, is a
 failing check: it cannot be dismissed (a new prompt keeps it owed), and every Stop asks for it again (the spent
-reviewers are not re-run) and counts a round; after 3 failed rounds in a repo it is over to you. Past 10 minutes the round ends not verified. `proveItWorks` is
+reviewers are not re-run) and counts a round; after 3 failed rounds in a repo it is over to you. Past 10 minutes the round ends not verified. A pass is
+remembered for the branch at its fork point, like the review. `proveItWorks` is
 read from the fork point even when that config has no check, so a branch cannot remove it. Unset, it is skipped
 silently. A prove-it-works launch that fails with an unknown agent type asks you to restart Claude Code and counts
 nothing.

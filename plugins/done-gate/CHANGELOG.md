@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.7.1 - 2026-12-09
+
+- Files edited while a code review round runs (reviewers, prove it works) are checked when the round is judged: the
+  check runs on them and a failure blocks like any failing check. Before, a round that passed or ended not verified
+  moved the task's base past those edits unchecked.
+- The fail counts (check and prove it works) start afresh with each new task, and a `/verify` pass resets the check's.
+- A spent review and a prove-it-works pass belong to the branch at its fork point, so a reused branch name starts
+  fresh; on the default branch itself (or with no fork point) they last for the current task only. Recording one
+  drops entries for branches deleted locally. Branches reviewed before 0.7.1 are reviewed once more.
+- A round past the 10-minute review cap no longer spends the review. A round where only prove it works ran, with no
+  check configured, says prove it works passed instead of claiming a code review.
+
 ## 0.7.0 - 2026-12-09
 
 - Prove it works: when `proveItWorks` names a skill, a code-review round whose check passed (or with no check) also
