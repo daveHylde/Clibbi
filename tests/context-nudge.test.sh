@@ -93,11 +93,11 @@ pane run w1:p9 CLAUDE_CONFIG_DIR=/cfg command claude /implement\\ 7"
 }
 
 test_to_tickets_points_at_the_implementation_switch() {
-  run_hook context-nudge UserPromptExpansion skills:to-tickets \
-    <<<'{"hook_event_name": "UserPromptExpansion", "session_id": "s1", "command_name": "skills:to-tickets"}'
+  run_hook context-nudge UserPromptExpansion pb:to-tickets \
+    <<<'{"hook_event_name": "UserPromptExpansion", "session_id": "s1", "command_name": "pb:to-tickets"}'
   expect_contains "$(context)" "auto-handoff"
   expect_eq "$(jq -r .hookSpecificOutput.hookEventName <<<"$OUT")" UserPromptExpansion
-  run_hook context-nudge UserPromptExpansion skills:to-spec \
-    <<<'{"hook_event_name": "UserPromptExpansion", "session_id": "s1", "command_name": "skills:to-spec"}'
+  run_hook context-nudge UserPromptExpansion pb:to-spec \
+    <<<'{"hook_event_name": "UserPromptExpansion", "session_id": "s1", "command_name": "pb:to-spec"}'
   expect_empty "$OUT"
 }

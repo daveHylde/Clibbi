@@ -32,10 +32,10 @@ test_tool_call_logs_tool() {
 }
 
 test_skill_tool_and_skill_file_read_log_skill() {
-  hook PreToolUse Skill '{"tool_name": "Skill", "tool_input": {"skill": "skills:catch"}}'
+  hook PreToolUse Skill '{"tool_name": "Skill", "tool_input": {"skill": "pb:catch"}}'
   hook PreToolUse Read '{"tool_name": "Read", "tool_input": {"file_path": "/x/skills/tdd/SKILL.md"}}'
   hook PreToolUse Read '{"tool_name": "Read", "tool_input": {"file_path": "/x/README.md"}}'
-  expect_eq "$(lines skill)" '["skills:catch"] ["tdd"]'
+  expect_eq "$(lines skill)" '["pb:catch"] ["tdd"]'
   expect_eq "$(lines tool)" '["Skill"] ["Read"] ["Read"]'
 }
 

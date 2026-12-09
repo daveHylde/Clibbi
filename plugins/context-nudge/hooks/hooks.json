@@ -9,7 +9,7 @@
     ],
     "UserPromptExpansion": [
       { "matcher": "^(context-nudge:)?marathon$", "hooks": [ { "type": "command", "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/marathon.sh\"", "timeout": 10 } ] },
-      { "matcher": "^(skills:)?to-tickets$", "hooks": [ { "type": "command", "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/after-to-tickets.sh\"", "timeout": 5 } ] }
+      { "matcher": "^(pb:)?to-tickets$", "hooks": [ { "type": "command", "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/after-to-tickets.sh\"", "timeout": 5 } ] }
     ]
   }
 }

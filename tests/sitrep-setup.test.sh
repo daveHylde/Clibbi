@@ -38,7 +38,7 @@ installed() {
     '. + [{id: "agents@clibbi", scope: "project"}, {id: "other@elsewhere", scope: "user"}]' >"$T/installed.json"
 }
 
-FULL="sitrep statusline agents context-nudge skills style done-gate usage-stats"
+FULL="sitrep statusline agents context-nudge pb style done-gate usage-stats"
 
 test_plan_visuals_lists_plugins_and_diff_and_writes_nothing() {
   stub_claude
@@ -163,6 +163,15 @@ test_apply_full_uninstalls_the_retired_matt_skills_plugin() {
   [[ "$(calls)" != *"plugin install"* ]] || fail "reinstalled: $(calls)"
 }
 
+test_apply_full_swaps_the_renamed_skills_plugin_for_pb() {
+  stub_claude '[{"name": "clibbi"}]'
+  installed ${FULL/pb/skills}
+  setup apply full
+  expect_eq "$CODE" 0
+  expect_contains "$(calls)" "plugin install pb@clibbi -s user"
+  expect_contains "$(calls)" "plugin uninstall skills@clibbi -s user"
+}
+
 test_plan_full_shows_auto_compact_window_in_diff() {
   stub_claude
   echo '{"model": "opus"}' >"$SETTINGS"
@@ -195,7 +204,7 @@ test_plan_downgrade_lists_plugins_to_uninstall() {
   setup plan visuals
   expect_eq "$CODE" 0
   expect_contains "$OUT" "Install (user scope): none"
-  expect_contains "$OUT" "Uninstall (user scope): agents context-nudge skills style done-gate"
+  expect_contains "$OUT" "Uninstall (user scope): agents context-nudge pb style done-gate"
   [[ "$(calls)" != *install* ]] || fail "plan ran: $(calls)"
 }
 
@@ -205,7 +214,7 @@ test_apply_downgrade_uninstalls_workflow_plugins_at_user_scope() {
   setup apply visuals
   expect_eq "$CODE" 0
   local p
-  for p in agents context-nudge skills style done-gate; do
+  for p in agents context-nudge pb style done-gate; do
     expect_contains "$(calls)" "plugin uninstall $p@clibbi -s user"
   done
   [[ "$(calls)" != *"plugin install"* ]] || fail "reinstalled: $(calls)"

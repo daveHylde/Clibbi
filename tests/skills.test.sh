@@ -1,6 +1,6 @@
-# skills: the plugin ships its own skills with names matching their directories.
+# pb: the plugin ships its own skills with names matching their directories.
 
-SKILLS="$REPO/plugins/skills/skills"
+SKILLS="$REPO/plugins/pb/skills"
 
 test_ships_its_skills_with_matching_names() {
   for s in spin-up-local stop-local spec-branch spec-owner shippediduda catch spec-n-ticket context7-mcp retro; do
@@ -18,7 +18,7 @@ test_user_only_skills_stay_out_of_model_invocation() {
 test_autoship_and_ship_fix_are_named_only_in_history() {
   expect_empty "$(git -C "$REPO" grep -lE 'autoship|ship-fix' -- . ':!*CHANGELOG.md' ':!tests/skills.test.sh')"
   [ ! -e "$SKILLS/autoship" ] || fail "autoship skill still exists"
-  [ ! -e "$REPO/plugins/skills/commands/ship-fix.md" ] || fail "ship-fix command still exists"
+  [ ! -e "$REPO/plugins/pb/commands/ship-fix.md" ] || fail "ship-fix command still exists"
 }
 
 test_shippediduda_hands_review_to_the_done_gate_and_bounds_its_loop() {
@@ -74,7 +74,7 @@ test_forked_matt_pocock_skills_ship_flat_in_the_skills_plugin() {
 }
 
 test_forked_skills_ship_upstream_license_and_attribution() {
-  local d="$REPO/plugins/skills"
+  local d="$REPO/plugins/pb"
   grep -q 'Copyright (c) 2026 Matt Pocock' "$d/LICENSE-matt-pocock-skills" || fail "upstream license missing"
   grep -q 'github.com/mattpocock/skills' "$d/THIRD-PARTY.md" || fail "THIRD-PARTY lacks the upstream repo"
   grep -q 'fe3b143d813e0d9f0b22531e4e4c5f239745d643' "$d/THIRD-PARTY.md" || fail "THIRD-PARTY lacks the forked commit"
@@ -83,7 +83,7 @@ test_forked_skills_ship_upstream_license_and_attribution() {
 }
 
 test_matt_skills_plugin_is_named_only_in_history() {
-  expect_empty "$(git -C "$REPO" grep -l matt-skills -- . ':!*CHANGELOG.md' ':!plugins/skills/THIRD-PARTY.md' ':!tests/skills.test.sh' ':!tests/sitrep-setup.test.sh')"
+  expect_empty "$(git -C "$REPO" grep -l matt-skills -- . ':!*CHANGELOG.md' ':!plugins/pb/THIRD-PARTY.md' ':!tests/skills.test.sh' ':!tests/sitrep-setup.test.sh')"
 }
 
 test_code_review_skill_hands_the_review_to_the_done_gate() {

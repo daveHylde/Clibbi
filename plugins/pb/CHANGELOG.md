@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.13.0 - 2026-12-09
+
+- **Breaking:** the plugin is renamed `skills` → `pb`, so its slash commands read `/pb:<skill>` (e.g. `/pb:tdd`).
+  What to do: rerun `/sitrep:setup` (it installs `pb@clibbi` and uninstalls `skills@clibbi`), and replace
+  `skills@clibbi` with `pb@clibbi` in any `enabledPlugins`.
+
 ## 0.12.1 - 2026-12-09
 
 - `/shippediduda` says the code review runs once per branch, matching the done gate.
