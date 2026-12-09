@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.6.1 - 2026-12-09
+
+- The implementation kickoff fires on `/to-tickets` from the `skills` plugin (`skills:to-tickets`), where Matt Pocock's skills now live.
+
 ## 0.6.0 - 2026-12-08
 
 - Inside herdr, an `/implement-spec` kickoff asks **Subagents** (hand off here, `/implement-spec <n> subagents`) or **New window** (launch a spec-owner workspace via the `spec-owner` skill, no handoff). `/implement` kickoffs keep **This session** / **New tab**.

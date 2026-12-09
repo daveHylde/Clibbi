@@ -125,21 +125,31 @@ test_report_empty_kinds_say_none() {
   expect_contains "$OUT" "Outcomes per session: none"
 }
 
-# verify-gate reports its verdicts here once the stats file exists (usage-stats installed).
-test_verify_gate_reports_verdict_and_task_done() {
+# done-gate reports its verdicts here once the stats file exists (usage-stats installed).
+test_done_gate_reports_verdict_and_task_done() {
   : >"$STATS"
   R=$T/repo; mkdir -p "$R" && cd "$R" && git init -q && git config user.email t@t && git config user.name t
   echo 'echo hi' >app.sh && git add -A && git commit -qm init
   ev() { jq -nc --arg e "$1" --arg c "$R" --arg m "${2-}" '{hook_event_name: $e, session_id: "s9", cwd: $c, transcript_path: "/none", last_assistant_message: $m}'; }
-  run_hook verify-gate UserPromptSubmit <<<"$(ev UserPromptSubmit)"
-  run_hook verify-gate Stop <<<"$(ev Stop "TASK DONE")" # no change: no diff
+  run_hook done-gate UserPromptSubmit <<<"$(ev UserPromptSubmit)"
+  run_hook done-gate Stop <<<"$(ev Stop "TASK DONE")" # no change: no diff
   expect_eq "$(jq -c '[.session, .kind, .name]' "$STATS")" '["s9","task_done","no diff"]'
 }
 
-test_verify_gate_silent_without_stats_file() {
+test_done_gate_silent_without_stats_file() {
   R=$T/repo; mkdir -p "$R" && cd "$R" && git init -q && git config user.email t@t && git config user.name t
   echo 'echo hi' >app.sh && git add -A && git commit -qm init
-  run_hook verify-gate Stop <<<"$(jq -nc --arg c "$R" '{hook_event_name: "Stop", session_id: "s9", cwd: $c, last_assistant_message: "TASK DONE"}')"
+  run_hook done-gate Stop <<<"$(jq -nc --arg c "$R" '{hook_event_name: "Stop", session_id: "s9", cwd: $c, last_assistant_message: "TASK DONE"}')"
   [ -e "$STATS" ] && fail "stats file created"
   return 0
+}
+
+test_report_records_findings_events_outside_the_counters() {
+  line 1 s1 tool Bash
+  jq -nc '{ts: (now - 3600 | todate), session: "s1", kind: "findings", repo: "Clibbi",
+    findings: [{reviewer: "standards-reviewer", text: "app.sh:3 — secret detail"}]}' >>"$STATS"
+  report
+  expect_contains "$OUT" "(2 events)"
+  expect_contains "$OUT" "tool: Bash 1"$'\n'
+  [[ "$OUT" != *"secret detail"* && "$OUT" != *standards-reviewer* ]] || fail "findings counted: $OUT"
 }

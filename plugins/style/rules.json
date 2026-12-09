@@ -80,7 +80,7 @@
       "General-purpose subagents only make small, fully specified mechanical writes (codegen, bulk rename, fixture update) or `/implement-spec` tickets, one writer per change; open reading goes to Explore or researcher.",
       "`/implement-spec`, `/implement` and `/to-tickets` also follow the `spec-owner` skill.",
       "Filter bulk output before reading; keep subagent reports ≤12 lines, verify a claim with one targeted check.",
-      "After code changes → verifier; on non-trivial diffs also correctness-reviewer and spec-reviewer, in parallel."
+      "Run the repo's checks while working; leave code review to the done gate at task done and ship."
     ]
   },
   {

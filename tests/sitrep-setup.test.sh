@@ -38,7 +38,7 @@ installed() {
     '. + [{id: "agents@clibbi", scope: "project"}, {id: "other@elsewhere", scope: "user"}]' >"$T/installed.json"
 }
 
-FULL="sitrep statusline agents context-nudge skills style matt-skills verify-gate usage-stats"
+FULL="sitrep statusline agents context-nudge skills style done-gate usage-stats"
 
 test_plan_visuals_lists_plugins_and_diff_and_writes_nothing() {
   stub_claude
@@ -152,12 +152,23 @@ test_apply_full_installs_every_marketplace_plugin_at_user_scope() {
   done
 }
 
+test_apply_full_uninstalls_the_retired_matt_skills_plugin() {
+  stub_claude '[{"name": "clibbi"}]'
+  installed $FULL matt-skills
+  setup plan full
+  expect_contains "$OUT" "Uninstall (user scope): matt-skills"
+  setup apply full
+  expect_eq "$CODE" 0
+  expect_contains "$(calls)" "plugin uninstall matt-skills@clibbi -s user"
+  [[ "$(calls)" != *"plugin install"* ]] || fail "reinstalled: $(calls)"
+}
+
 test_plan_full_shows_auto_compact_window_in_diff() {
   stub_claude
   echo '{"model": "opus"}' >"$SETTINGS"
   setup plan full
   expect_eq "$CODE" 0
-  expect_contains "$OUT" '+  "autoCompactWindow": 150000'
+  expect_contains "$OUT" '+  "autoCompactWindow": 183000'
   expect_contains "$OUT" '+  "statusLine": {'
   expect_eq "$(cat "$SETTINGS")" '{"model": "opus"}'
 }
@@ -168,7 +179,7 @@ test_apply_full_writes_auto_compact_window_keeps_other_keys() {
   setup apply full
   expect_eq "$CODE" 0
   expect_eq "$(jq -c '{model, autoCompactWindow, t: .statusLine.type}' "$SETTINGS")" \
-    '{"model":"opus","autoCompactWindow":150000,"t":"command"}'
+    '{"model":"opus","autoCompactWindow":183000,"t":"command"}'
 }
 
 test_apply_visuals_leaves_auto_compact_window_alone() {
@@ -184,7 +195,7 @@ test_plan_downgrade_lists_plugins_to_uninstall() {
   setup plan visuals
   expect_eq "$CODE" 0
   expect_contains "$OUT" "Install (user scope): none"
-  expect_contains "$OUT" "Uninstall (user scope): agents context-nudge skills style matt-skills"
+  expect_contains "$OUT" "Uninstall (user scope): agents context-nudge skills style done-gate"
   [[ "$(calls)" != *install* ]] || fail "plan ran: $(calls)"
 }
 
@@ -194,7 +205,7 @@ test_apply_downgrade_uninstalls_workflow_plugins_at_user_scope() {
   setup apply visuals
   expect_eq "$CODE" 0
   local p
-  for p in agents context-nudge skills style matt-skills; do
+  for p in agents context-nudge skills style done-gate; do
     expect_contains "$(calls)" "plugin uninstall $p@clibbi -s user"
   done
   [[ "$(calls)" != *"plugin install"* ]] || fail "reinstalled: $(calls)"
@@ -205,10 +216,28 @@ test_apply_downgrade_uninstalls_workflow_plugins_at_user_scope() {
 test_apply_downgrade_removes_auto_compact_window_written_by_setup() {
   stub_claude '[{"name": "clibbi"}]'
   installed $FULL
-  echo '{"model": "opus", "autoCompactWindow": 150000}' >"$SETTINGS"
+  echo '{"model": "opus", "autoCompactWindow": 183000}' >"$SETTINGS"
   setup apply visuals
   expect_eq "$CODE" 0
   expect_eq "$(jq -c '{model, a: (has("autoCompactWindow"))}' "$SETTINGS")" '{"model":"opus","a":false}'
+}
+
+test_apply_downgrade_removes_legacy_150k_window() {
+  stub_claude '[{"name": "clibbi"}]'
+  installed $FULL
+  echo '{"autoCompactWindow": 150000}' >"$SETTINGS"
+  setup apply visuals
+  expect_eq "$CODE" 0
+  expect_eq "$(jq -c 'has("autoCompactWindow")' "$SETTINGS")" 'false'
+}
+
+test_apply_full_raises_legacy_150k_window() {
+  stub_claude '[{"name": "clibbi"}]'
+  installed $FULL
+  echo '{"autoCompactWindow": 150000}' >"$SETTINGS"
+  setup apply full
+  expect_eq "$CODE" 0
+  expect_eq "$(jq -c .autoCompactWindow "$SETTINGS")" '183000'
 }
 
 test_apply_downgrade_removes_legacy_250k_window() {
@@ -222,9 +251,9 @@ test_apply_downgrade_removes_legacy_250k_window() {
 
 test_plan_downgrade_shows_auto_compact_window_removal() {
   stub_claude
-  echo '{"autoCompactWindow": 150000}' >"$SETTINGS"
+  echo '{"autoCompactWindow": 183000}' >"$SETTINGS"
   setup plan visuals
-  expect_contains "$OUT" '-  "autoCompactWindow": 150000'
+  expect_contains "$OUT" '-  "autoCompactWindow": 183000'
   expect_eq "$(grep -c '^+.*autoCompactWindow' <<<"$OUT")" 0
 }
 
@@ -246,6 +275,27 @@ test_apply_upgrade_installs_only_missing_plugins() {
   [[ "$(calls)" != *uninstall* ]] || fail "uninstalled: $(calls)"
 }
 
+# verify-gate was renamed done-gate: a full setup swaps the old plugin for the new one.
+test_plan_full_swaps_verify_gate_for_done_gate() {
+  stub_claude
+  installed ${FULL/done-gate/verify-gate}
+  setup plan full
+  expect_eq "$CODE" 0
+  expect_contains "$OUT" "Install (user scope): done-gate"$'\n'
+  expect_contains "$OUT" "Uninstall (user scope): verify-gate"$'\n'
+  [[ "$(calls)" != *install* ]] || fail "plan ran: $(calls)"
+}
+
+test_apply_full_swaps_verify_gate_for_done_gate() {
+  stub_claude '[{"name": "clibbi"}]'
+  installed ${FULL/done-gate/verify-gate}
+  setup apply full
+  expect_eq "$CODE" 0
+  expect_contains "$(calls)" "plugin install done-gate@clibbi -s user"
+  expect_contains "$(calls)" "plugin uninstall verify-gate@clibbi -s user"
+  expect_eq "$(grep -cE '^plugin (un)?install ' "$T/calls")" 2
+}
+
 # same_mode_rerun MODE PLUGINS SETTINGS: the state setup leaves behind; a rerun touches nothing.
 same_mode_rerun() {
   stub_claude '[{"name": "clibbi"}]'
@@ -264,7 +314,7 @@ test_same_mode_rerun_visuals_changes_nothing() {
 }
 
 test_same_mode_rerun_full_changes_nothing() {
-  same_mode_rerun full "$FULL" "$(jq -n '{statusLine: {type: "command", command: "bash ~/.claude/plugins/data/statusline-clibbi/statusline.sh", hideVimModeIndicator: true}, autoCompactWindow: 150000}')"
+  same_mode_rerun full "$FULL" "$(jq -n '{statusLine: {type: "command", command: "bash ~/.claude/plugins/data/statusline-clibbi/statusline.sh", hideVimModeIndicator: true}, autoCompactWindow: 183000}')"
 }
 
 test_same_mode_rerun_fixes_drift() {

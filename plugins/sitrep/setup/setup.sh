@@ -21,7 +21,7 @@ action=$1 mode=$2
 [[ "$action" == plan || "$action" == apply ]] || usage
 case "$mode" in
   visuals) plugins=(sitrep statusline) ;;
-  full) plugins=(sitrep statusline agents context-nudge skills style matt-skills verify-gate usage-stats) ;;
+  full) plugins=(sitrep statusline agents context-nudge skills style done-gate usage-stats) ;;
   *) usage ;;
 esac
 
@@ -56,11 +56,11 @@ current='{}'
 if [ -s "$SETTINGS" ]; then
   current=$(jq . "$SETTINGS") || { echo "✘ $SETTINGS is not valid JSON; nothing changed." >&2; exit 1; }
 fi
-# Downgrade drops a window setup wrote: 150000, or 250000 before sitrep 0.8.3.
+# Downgrade drops a window setup wrote: 183000, 150000 before sitrep 0.10.2, or 250000 before 0.8.3.
 wanted=$(jq --argjson s "$STATUSLINE" --arg mode "$mode" \
   '.statusLine = $s
-   | if $mode == "full" then .autoCompactWindow = 150000
-     elif .autoCompactWindow == 150000 or .autoCompactWindow == 250000 then del(.autoCompactWindow)
+   | if $mode == "full" then .autoCompactWindow = 183000
+     elif .autoCompactWindow == 183000 or .autoCompactWindow == 150000 or .autoCompactWindow == 250000 then del(.autoCompactWindow)
      else . end' <<<"$current")
 
 # Clibbi plugins installed at user scope, by name.

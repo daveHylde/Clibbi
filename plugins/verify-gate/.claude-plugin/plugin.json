@@ -1,1 +1,0 @@
-{ "name": "verify-gate", "version": "0.2.0", "description": "Verify gate: a TASK DONE line runs the repo's check command, then light or full subagent review of the task's diff, with round and time caps", "author": { "name": "David Hyldgaard" }, "license": "MIT" }

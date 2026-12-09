@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.0 - 2026-12-09
+
+- `/usage-stats:stats` counts done-gate's `findings` events (code review findings, for `/retro`) as events, outside
+  the per-kind counters.
+
 ## 0.1.0 - 2026-12-07
 
 - First release, Pibbi usage-stats parity as Claude hooks. One JSONL line per event in

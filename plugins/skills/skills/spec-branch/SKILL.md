@@ -25,7 +25,7 @@ Find an existing spec branch before creating one: `git ls-remote --heads origin 
 
 1. **Frontier from the spec branch tip**, not `main`. A ticket is done when the spec branch has its commit (`git log origin/spec/... --grep "Ticket: #<n>"` on GitHub trackers) or its ticket file there says `Status: done` (local `specs/` tracker). Do not start a ticket whose blockers are not done.
 2. Work on a local ticket branch from `origin/spec/...`; implement per the repo's rules.
-3. **Verify locally — this is the only gate before the push**, since draft PRs and pushes to non-main branches may not run CI. Run the ticket's tests plus the repo's affected lint/build/test for the changed surface. Red → do not push; report.
+3. **Verify locally — this is the only gate before the push**, since draft PRs and pushes to non-main branches may not run CI. Run the ticket's tests plus the repo's affected lint/build/test for the changed surface, and end the ticket with `TASK DONE` (verification only, no code review). Red → do not push; report.
 4. **Land as one commit:** `git fetch origin spec/...`, squash the ticket's work into one commit rebased onto the fresh tip, with a conventional subject and a `Ticket: #<n>` (or ticket file path) trailer. On a local tracker, the same commit sets the ticket's `Status: done` (and deletes the spec directory if it is the last ticket, per the repo's tracker doc). If the tip moved since step 3, rerun the affected tests. Then `git push origin HEAD:spec/...` (fast-forward only; on rejection fetch, rebase, retest, retry).
 5. Tick the ticket in the spec PR's checklist (`gh pr edit <spec-pr> --body-file ...`). Delete the local ticket branch and worktree.
 
@@ -35,7 +35,7 @@ When `main` moves and the spec branch conflicts or falls far behind, merge `orig
 
 ## 4. Finish the spec
 
-When every ticket is landed (or `wontfix`): `gh pr ready <spec-pr>` — the one notification to reviewers, and the point where full CI runs if the repo skips drafts. Watch `gh pr checks <spec-pr> --watch`; fix any red with further commits on the spec branch. Report the URL. A human squash-merges it to `main`.
+When every ticket is landed (or `wontfix`), run the spec's single code review: on the spec branch, end a turn with a final `CODE REVIEW` line (or `/code-review`). The done gate runs the check and names the reviewers over the whole branch since its fork point; tickets get no review of their own. Its findings go to one fresh implementer, whose fixes land as further commits on the spec branch. Then `gh pr ready <spec-pr>` — the one notification to reviewers, and the point where full CI runs if the repo skips drafts. Watch `gh pr checks <spec-pr> --watch`; fix any red with further commits on the spec branch. Report the URL. A human squash-merges it to `main`.
 
 ## Authority
 

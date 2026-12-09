@@ -1,5 +1,61 @@
 # Changelog
 
+## 0.12.1 - 2026-12-09
+
+- `/shippediduda` says the code review runs once per branch, matching the done gate.
+
+## 0.12.0 - 2026-12-09
+
+- **Breaking:** `/shippediduda [green|auto|draft] [#PR] [guidance]` (user-only) replaces `autoship` and the `ship-fix`
+  command, both removed. `green` (default) ends with a ready PR, checks green and any feedback handled; `draft` pushes a
+  draft PR with no waits; `auto` squash-merges on one head SHA, closes the issues, fast-forwards the main checkout and
+  removes the worktree with `wt remove`. Before the PR goes up it ends with `CODE REVIEW`, so the done gate runs the
+  task's single code review. The loop stops on the third failed round on one cause or the sixth round overall. A repo's
+  own `.claude/skills/shippediduda/SKILL.md` wins.
+  What to do: use `/shippediduda auto` instead of `/autoship`, and `/shippediduda green #PR` instead of `/ship-fix PR`;
+  rename a repo's `.claude/skills/autoship` or `ship-fix` override to `.claude/skills/shippediduda`; run `/reload-plugins`.
+
+## 0.11.0 - 2026-12-09
+
+- **Breaking:** a spec costs one code review, not one per ticket. `spec-owner` implementers and `/implement` launch no
+  reviewer and run no `/code-review`: they run the repo's checks and end with `TASK DONE` (verification). The owner
+  reads each result before landing it but launches no reviewer. `spec-branch` and `/implement-spec` run the spec's
+  single code review as `CODE REVIEW` on the integration branch before the spec PR is marked ready; its findings go to
+  one fresh implementer.
+  What to do: update `done-gate` to 0.6.0 or later and run `/reload-plugins`; to review a lone ticket, run
+  `/code-review` yourself.
+
+## 0.10.0 - 2026-12-09
+
+- `/retro` reads Claude Code transcripts under `${CLAUDE_CONFIG_DIR:-~/.claude}/projects` and the done gate's
+  `findings` events in `clibbi-stats.jsonl`; it groups findings repeated across gate runs and proposes a deterministic
+  check (lint rule, test or script) for each group.
+
+## 0.9.0 - 2026-12-09
+
+- **Breaking:** `/code-review` no longer launches its own Standards and Spec sub-agents or takes a fixed point. It finds
+  the spec, then ends with a `CODE REVIEW` line: the done gate runs the check and names the reviewers by diff size,
+  over the branch since its fork point. One review per task, shared with the ship.
+  What to do: update `done-gate` to 0.6.0 and `agents` to 0.3.0 or later, then run `/reload-plugins`; without the done
+  gate `/code-review` reviews nothing.
+
+## 0.8.0 - 2026-12-09
+
+- **Breaking:** Matt Pocock's 40 skills are forked into this plugin as Clibbi skills (`skills/<name>/`), with upstream's licence as `LICENSE-matt-pocock-skills` and attribution in `THIRD-PARTY.md`. The separate `matt-skills` plugin and its byte-for-byte upstream pin are gone; Clibbi now adapts these skills in place.
+  What to do: rerun sitrep setup (or `claude plugin uninstall matt-skills`); invoke `/tdd` or `/skills:tdd` instead of `/matt-skills:tdd`; run `/reload-plugins`.
+
+## 0.7.2 - 2026-12-09
+
+- `autoship`: the gate step looks for `.claude/done-gate.json` (the renamed `done-gate` plugin).
+
+## 0.7.1 - 2026-12-09
+
+- `spec-owner`: implementers' combined review uses the renamed `combined-reviewer` agent.
+
+## 0.7.0 - 2026-12-09
+
+- Added `/skills:spec-n-ticket` (user-only): runs `/to-spec`, stops if you cancel there, otherwise runs `/to-tickets` on the new spec. When Claude Code blocks the user-only steps, it asks you to type them; the context-nudge after-to-tickets hand-off still applies.
+
 ## 0.6.0 - 2026-12-08
 
 - Added `spin-up-local` and `stop-local`: run the current branch locally for the user to test (deps, backends, frontend), and tear that run down keeping data. Pibbi's copies, adapted to Claude Code (`AskUserQuestion`, `.claude/skills/`); a repo's own skill of the same name wins.

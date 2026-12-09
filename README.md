@@ -14,7 +14,7 @@ A Claude Code distro, packaged as a plugin marketplace.
 diff, and applies them after you confirm (backup at `settings.json.bak`). Then run `/reload-plugins`.
 
 - **Visuals only**: `sitrep` and `statusline`, plus the `statusLine` setting.
-- **Full workflow**: every plugin below, plus `statusLine` and `autoCompactWindow: 150000`.
+- **Full workflow**: every plugin below, plus `statusLine` and `autoCompactWindow: 183000`.
 
 Setup checks for `jq` first: with Homebrew it offers `brew install jq`; with pacman or apt it prints the
 `! sudo …` command for you to run; then rerun `/sitrep:setup`. Icons need a Nerd Font (optional; setup
@@ -35,13 +35,11 @@ Install plugins one by one and add the settings yourself (see the per-plugin sec
 |---|---|
 | `sitrep` | Mod: sitrep-style prompt bar. |
 | `statusline` | Statusline script (needs one settings line, below). |
-| `agents` | Subagents: explore, researcher, browser, diagnoser, verifier, reviewers (correctness, spec, light). |
+| `agents` | Subagents: explore, researcher, browser, diagnoser, prove-it-works, reviewers (combined, standards, spec). |
 | `context-nudge` | Handoff-shaped compaction at 150k tokens, `/marathon` to opt out, plus the `auto-handoff` skill (in-place `/clear` inside herdr, implementation kickoff after `/to-tickets`). |
-| `skills` | `/skills:ship-fix`: get a PR mergeable (conflicts, CI, review threads). Also `context7-mcp` (current library docs), `spec-branch` (one squash-merged PR per spec), `spec-owner` (`/implement-spec` in subagents or a herdr window), `spin-up-local`/`stop-local` (run and tear down the current branch locally), `/skills:autoship` (PR to merge in one run), `/skills:catch` (catch ideas, then grill and publish specs). |
-| `skills` | `/skills:ship-fix`: get a PR mergeable (conflicts, CI, review threads). Also `context7-mcp` (current library docs), `spec-branch` (one squash-merged PR per spec), `spec-owner` (`/implement-spec` in subagents or a herdr window), `/skills:autoship` (PR to merge in one run), `/skills:catch` (catch ideas, then grill and publish specs). |
-| `matt-skills` | Matt Pocock's skills (grill-me, implement, tdd, …), a verbatim pinned snapshot under upstream names. |
+| `skills` | `/skills:shippediduda [green\|auto\|draft] [#PR] [guidance]`: ship the task as a PR — `green` (default) ends with checks green and feedback handled, `draft` pushes a draft PR, `auto` squash-merges and cleans up; a repo's own `.claude/skills/shippediduda` wins. Also `context7-mcp` (current library docs), `spec-branch` (one squash-merged PR per spec, one `CODE REVIEW` at ship, none per ticket), `spec-owner` (`/implement-spec` in subagents or a herdr window), `spin-up-local`/`stop-local` (run and tear down the current branch locally), `/skills:catch` (catch ideas, then grill and publish specs), `/skills:spec-n-ticket` (`/to-spec` then `/to-tickets`, stopping if you cancel the spec). Plus Matt Pocock's skills (grill-me, implement, tdd, …), forked as Clibbi skills. |
 | `style` | Working rules (worktrees, own-process waits, ask-user, sitrep output, subagent use, one slice, ready-for-human steps, smallest change), loaded at session start. |
-| `verify-gate` | A `TASK DONE` line ends a coding task: the repo's check command runs, then a light or full subagent review of the diff. |
+| `done-gate` | Verification: a `TASK DONE` line, or `/verify` at any time, runs the repo's check on the changed code files. Code review: a `CODE REVIEW` line (or `/code-review`) adds LLM reviewers over the branch, once per branch in a repo. |
 | `usage-stats` | Local usage stats (tools, skills, commands, errors, handoffs, subagent writes, gate verdicts); `/usage-stats:stats [days]` reports them. |
 
 Plugins land as they are built; see `.claude-plugin/marketplace.json` for what ships today.
@@ -58,11 +56,11 @@ the first session with the plugin enabled). Needs `jq` and a Nerd Font.
 
 ### context-nudge setup
 
-Long sessions compact at 150k; a PreCompact hook makes the summary a handoff document. Set the
-line in `~/.claude/settings.json`:
+Long sessions compact near 150k (the window minus a ~33k summary reserve); a PreCompact hook makes
+the summary a handoff document. Set the line in `~/.claude/settings.json`:
 
 ```json
-{ "autoCompactWindow": 150000 }
+{ "autoCompactWindow": 183000 }
 ```
 
 `/context-nudge:marathon` switches compaction off (and on) for one session.
@@ -82,45 +80,92 @@ whitespace ignored) already appears in your own instructions: `~/.claude/CLAUDE.
 `CLAUDE.md`, `CLAUDE.local.md`, `.claude/CLAUDE.md`, `.claude/rules/*.md` or `AGENTS.md` from the working directory up,
 and the files they `@import`. Disable the plugin to turn it off.
 
-### verify-gate
+### done-gate
 
-Needs the `agents` plugin (the reviewers). At session start the model learns to end a finished coding task
-with a `TASK DONE` line. The Stop hook then diffs the working tree against its snapshot from the prompt; docs
-and lockfiles alone skip the gate. Configure per repo in a committed `.claude/verify-gate.json`, all keys
-optional:
+Runs **verification**: the repo's check, judged by exit code, never an agent. At session start the model learns to
+end a finished coding task with a `TASK DONE` line; the Stop hook then runs the check on the task's changed code
+files (the working tree against its snapshot from the prompt). `/verify` runs the same check at any time, mid-task,
+and prints the result without ending the task or counting a round. Configure per repo in a committed
+`.claude/done-gate.json` (the legacy `.claude/verify-gate.json` is read only when it is absent), all keys optional:
 
 ```json
-{ "mode": "light", "command": "npm test", "quickTest": "npx vitest related --run \"$@\"" }
+{ "mode": "on", "check": "npm test -- \"$@\"", "proveItWorks": "my-smoke-test" }
 ```
 
-- `command` runs first; a failure goes back to the model, a second one ends the task NOT VERIFIED.
-- `light` (default): `quickTest` runs on the changed files, then `light-reviewer`; findings go to you after 1 round.
-- `full`: `verifier`, `correctness-reviewer` and `spec-reviewer`; problems go back to the model, over to you after
-  2 rounds. A Verifier failure cannot be dismissed. `off` disables the gate.
-- A Stop hook cannot spawn subagents, so the gate blocks Stop, the model runs the reviewers, and the next Stop
-  judges their last `FINDINGS:` / `VERDICT:` lines. A missing report or one past the round cap (5 / 10 min)
-  leaves the work not verified.
+- `check` runs in the repo root with the changed code files as arguments (no deletions, docs or lockfiles); use
+  `"$@"` to scope to them, or ignore them. A docs-only change skips it and passes; a deletion-only change runs it with
+  no arguments. A pass on the same tree with the same check is remembered.
+- A pass adds one status line. A fail blocks Stop with the last 1500 characters and the path of a log file holding
+  the full output. A failing check cannot be dismissed; after 3 failed rounds in a repo (counted per repo, across
+  sessions; a new task or a `/verify` pass starts the count afresh) it is over to you. Past 10 minutes the round ends not verified, as does a repo with no check.
+- The config is read as committed at the branch's fork point with origin's default branch (else the task's start
+  snapshot), so a branch cannot weaken its own check.
+- `mode`: `on` (default) or `off`. Legacy `light` reads as `on`, `full` as `on` with two reviewers forced for code
+  review. Legacy `command` and `quickTest` still act as the check, with a deprecation note in the report.
+- `proveItWorks` names a skill for code review (see below); `TASK DONE` and `/verify` never run it.
+
+**Code review** starts with a final `CODE REVIEW` line, which `/code-review` and the ship emit. The check runs first,
+on the branch's code changes since its fork point; a failing check launches no reviewer. Then, since a hook cannot
+launch subagents, the gate blocks and names the reviewers for the model to launch over the branch diff since the fork
+point plus uncommitted work, and judges their final `FINDINGS:` lines at the next Stop:
+
+| Diff (docs and lockfiles not counted) | Reviewers |
+| --- | --- |
+| under 50 changed lines in at most 2 code files | `combined-reviewer` |
+| anything larger, or legacy `full` mode | `standards-reviewer` and `spec-reviewer`, reports side by side |
+
+- One review per branch in a repo, across sessions: after it, `CODE REVIEW` and `TASK DONE` only re-run the check.
+  The review is spent once every reviewer's report has its `FINDINGS:` line within the 10 minutes. It belongs to the
+  branch at its fork point, so a reused branch name starts fresh; on the default branch itself (or with no fork
+  point) it is spent for the current task only. Entries for deleted branches are dropped.
+- Files edited while a round runs (reviewers, prove it works) are checked when the round is judged: a failing check
+  blocks, like any other, before the round can end the task. Findings are advisory: the agent fixes
+  or dismisses each with a reason. A new prompt drops a review round still waiting for reports.
+- A reviewer that did not report, or whose report has no `FINDINGS:` line (a background launch, cut-off text), ends
+  the round not verified and spends nothing; one without that line that shows an unknown agent type error asks you to
+  restart Claude Code. A reviewer past 10 minutes also ends it not verified. A repo with no check is still reviewed
+  once and ends not verified.
+- Rounds whose reviewers found problems append a `findings` event to `clibbi-stats.jsonl` (when it exists): the repo
+  (origin's repo name, else the main worktree folder) and per finding its reviewer and text, at most 20 of 200
+  characters. Check failures are not logged.
+- Repos under `${CLAUDE_CONFIG_DIR:-~/.claude}/plugins` (plugin installs and updates) are never gated.
+
+**Prove it works** is optional. When `proveItWorks` names a skill and the check passed (or none is configured), the
+gate also asks for the `prove-it-works` agent, beside the reviewers, to follow that skill against the real build. Its
+report must end with `VERDICT: PASS` or `VERDICT: FAIL`. Anything but PASS, a missing verdict line included, is a
+failing check: it cannot be dismissed (a new prompt keeps it owed), and every Stop asks for it again (the spent
+reviewers are not re-run) and counts a round; after 3 failed rounds in a repo it is over to you. Past 10 minutes the round ends not verified. A pass is
+remembered for the branch at its fork point, like the review. `proveItWorks` is
+read from the fork point even when that config has no check, so a branch cannot remove it. Unset, it is skipped
+silently. A prove-it-works launch that fails with an unknown agent type asks you to restart Claude Code and counts
+nothing.
 
 ### usage-stats
 
 Hooks append one line per event to `~/.claude/clibbi-stats.jsonl` (`$CLAUDE_CONFIG_DIR` honoured): kind, name,
 session id and time, never content, never network. Kinds: `tool`, `tool_error`, `skill` (Skill tool or a
 `SKILL.md` read), `command` (a `/name` prompt), `compaction`, `handoff` (an `auto-handoff` doc written),
-`subagent_writes` (Edit/Write calls a finished subagent made), and `verdict` / `task_done` from verify-gate.
+`subagent_writes` (Edit/Write calls a finished subagent made), and `verdict` / `task_done` / `findings` from done-gate
+(`findings` carries review findings' text for `/retro`; the report counts it as an event only).
 `/usage-stats:stats [days]` (default 60) shows each kind's top names, gate outcomes per session, and sessions
 where general-purpose subagents made more than 3 writes. Plain `/stats` is Claude Code's own command.
 
-### matt-skills
+### skills
 
-Ships [Matt Pocock's skills](https://github.com/mattpocock/skills) unmodified at a pinned commit; attribution, the commit and refresh steps are in
-`plugins/matt-skills/THIRD-PARTY.md`. Skills keep their upstream names; Clibbi adds no copies or
-wrappers. The everyday loop:
+Matt Pocock's skills are forked from [mattpocock/skills](https://github.com/mattpocock/skills) into
+the `skills` plugin under their upstream names (`/tdd` or `/skills:tdd`), and Clibbi adapts them in
+place. Attribution and the commit forked from are in
+[`plugins/skills/THIRD-PARTY.md`](plugins/skills/THIRD-PARTY.md). The everyday loop:
 
 ```text
 /grill-me → /to-spec → /to-tickets → /implement <n> → /code-review → /retro
 ```
 
 `/implement-spec <n>` works through a whole spec's tickets.
+
+`/retro` reviews a session from its Claude Code transcript (default: the current one) and reads the
+done gate's `findings` events in `clibbi-stats.jsonl`: findings repeated across gate runs become a
+proposed deterministic check (lint rule, test or script) each.
 
 Plugins cannot set `skillOverrides`, and Claude Code ignores it for plugin skills ("Plugin skills
 are not affected by `skillOverrides`"). Upstream's own frontmatter already makes the flow skills
