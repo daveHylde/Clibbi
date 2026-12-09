@@ -38,7 +38,7 @@ installed() {
     '. + [{id: "agents@clibbi", scope: "project"}, {id: "other@elsewhere", scope: "user"}]' >"$T/installed.json"
 }
 
-FULL="sitrep statusline agents context-nudge skills style matt-skills verify-gate usage-stats"
+FULL="sitrep statusline agents context-nudge skills style matt-skills done-gate usage-stats"
 
 test_plan_visuals_lists_plugins_and_diff_and_writes_nothing() {
   stub_claude
@@ -244,6 +244,27 @@ test_apply_upgrade_installs_only_missing_plugins() {
   expect_eq "$(grep -c '^plugin install ' "$T/calls")" "$(( $(wc -w <<<"$FULL") - 2 ))"
   [[ "$(calls)" != *"install sitrep@"* && "$(calls)" != *"install statusline@"* ]] || fail "reinstalled: $(calls)"
   [[ "$(calls)" != *uninstall* ]] || fail "uninstalled: $(calls)"
+}
+
+# verify-gate was renamed done-gate: a full setup swaps the old plugin for the new one.
+test_plan_full_swaps_verify_gate_for_done_gate() {
+  stub_claude
+  installed ${FULL/done-gate/verify-gate}
+  setup plan full
+  expect_eq "$CODE" 0
+  expect_contains "$OUT" "Install (user scope): done-gate"$'\n'
+  expect_contains "$OUT" "Uninstall (user scope): verify-gate"$'\n'
+  [[ "$(calls)" != *install* ]] || fail "plan ran: $(calls)"
+}
+
+test_apply_full_swaps_verify_gate_for_done_gate() {
+  stub_claude '[{"name": "clibbi"}]'
+  installed ${FULL/done-gate/verify-gate}
+  setup apply full
+  expect_eq "$CODE" 0
+  expect_contains "$(calls)" "plugin install done-gate@clibbi -s user"
+  expect_contains "$(calls)" "plugin uninstall verify-gate@clibbi -s user"
+  expect_eq "$(grep -cE '^plugin (un)?install ' "$T/calls")" 2
 }
 
 # same_mode_rerun MODE PLUGINS SETTINGS: the state setup leaves behind; a rerun touches nothing.

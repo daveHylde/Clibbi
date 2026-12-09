@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# Verify gate.
-#   verify-gate.sh session (SessionStart): tells the model to end a finished coding task with a `TASK DONE` line.
-#   verify-gate.sh start   (UserPromptSubmit): snapshot the repo's working tree once per task (the base).
-#   verify-gate.sh stop    (Stop): on a `TASK DONE` final line, or while a round or failure is pending, check the
+# Done gate.
+#   done-gate.sh session (SessionStart): tells the model to end a finished coding task with a `TASK DONE` line.
+#   done-gate.sh start   (UserPromptSubmit): snapshot the repo's working tree once per task (the base).
+#   done-gate.sh stop    (Stop): on a `TASK DONE` final line, or while a round or failure is pending, check the
 #     task's code diff (base snapshot vs now; docs and lockfiles alone skip the gate):
-#     1. The repo's fixed `command` (.claude/verify-gate.json, read from the base) runs and is judged by exit code.
+#     1. The repo's fixed `command` (.claude/done-gate.json, read from the base) runs and is judged by exit code.
 #        A failure goes back to the model; a second failure in a row ends the task NOT VERIFIED.
 #     2. A review round: a Stop hook cannot spawn subagents, so the gate blocks Stop and asks the model to run the
 #        reviewers (light: combined-reviewer, after the repo's `quickTest` on the changed files; full: prove-it-works,
@@ -12,17 +12,17 @@
 #     Verdicts: passed (task ends), problems found (back to the model, or "over to you" at the round cap),
 #     not verified (a report missing, unavailable or past the round's time cap). Reviewer findings may be dismissed
 #     by ending with TASK DONE unchanged; a prove-it-works failure cannot: closing with one ends NOT VERIFIED.
-# .claude/verify-gate.json: {"mode": "light|full|off", "command": "...", "quickTest": "..."}, all optional; mode light.
+# .claude/done-gate.json (else legacy .claude/verify-gate.json): {"mode": "light|full|off", "command": "...", "quickTest": "..."}, all optional; mode light.
 set -u
 mode=${1:?session|start|stop}
-config_path=.claude/verify-gate.json
-state_dir=${CLAUDE_PLUGIN_DATA:-${XDG_STATE_HOME:-$HOME/.local/state}/clibbi-verify-gate}/gate
+config_path=.claude/done-gate.json legacy_config_path=.claude/verify-gate.json # legacy: read only when the new one is absent
+state_dir=${CLAUDE_PLUGIN_DATA:-${XDG_STATE_HOME:-$HOME/.local/state}/clibbi-done-gate}/gate
 # Limits: rounds before handing over, per-round time cap (s); quickTest and command caps (s).
 declare -A ROUNDS=([light]=1 [full]=2) TIMEOUT=([light]=300 [full]=600)
 QUICK_TIMEOUT=180 COMMAND_TIMEOUT=900 COMMAND_TRIES=2
 
 if [ "$mode" = session ]; then
-  jq -nc '{hookSpecificOutput: {hookEventName: "SessionStart", additionalContext: "Verify gate: when a coding task that changed files is completely finished (every requested change made, nothing left to ask the user), end your final message with a line `TASK DONE`. The gate then reviews the diff; follow its instructions. Do not write it for read-only answers, partial progress, or when stopping to ask a question. After fixing verify-gate findings, end with `TASK DONE` again."}}'
+  jq -nc '{hookSpecificOutput: {hookEventName: "SessionStart", additionalContext: "Done gate: when a coding task that changed files is completely finished (every requested change made, nothing left to ask the user), end your final message with a line `TASK DONE`. The gate then reviews the diff; follow its instructions. Do not write it for read-only answers, partial progress, or when stopping to ask a question. After fixing done-gate findings, end with `TASK DONE` again."}}'
   exit 0
 fi
 
@@ -31,6 +31,10 @@ session=$(jq -r '.session_id // empty' <<<"$input")
 cwd=$(jq -r '.cwd // empty' <<<"$input")
 [ -n "$session" ] && [ -n "$cwd" ] || exit 0
 root=$(git -C "$cwd" rev-parse --show-toplevel 2>/dev/null) || exit 0
+# Plugin installs and updates live under the config dir's plugins folder: never snapshotted or gated.
+plugins_dir=${CLAUDE_CONFIG_DIR:-$HOME/.claude}/plugins
+plugins_dir=$(cd "$plugins_dir" 2>/dev/null && pwd -P || printf %s "$plugins_dir")
+case "$root/" in "$plugins_dir"/*) exit 0 ;; esac
 mkdir -p "$state_dir"
 key=$state_dir/$session-$(printf %s "$root" | md5sum | cut -c1-12).json
 
@@ -90,7 +94,7 @@ fi
 
 # Shown to the user only; the model cannot talk its way past it.
 not_verified_close() { # REASON [VERDICT]
-  conclude "${2:-not verified}"; tell "verify-gate: task closed NOT VERIFIED in $root — $1 Check it yourself."; end_task
+  conclude "${2:-not verified}"; tell "done-gate: task closed NOT VERIFIED in $root — $1 Check it yourself."; end_task
 }
 
 [ -n "$(get .ended)" ] && put 'del(.ended)' # a new round in the same turn reopens the task
@@ -99,14 +103,16 @@ if [ -z "$base" ]; then # repo not snapshotted at prompt time (cd, new worktree)
   base=$(git -C "$root" rev-parse -q --verify 'HEAD^{tree}') || exit 0
   put --arg b "$base" '.base = $b'
 fi
-config=$(git -C "$root" show "$base:$config_path" 2>/dev/null) || config='{}'
+if ! config=$(git -C "$root" show "$base:$config_path" 2>/dev/null); then
+  config=$(git -C "$root" show "$base:$legacy_config_path" 2>/dev/null) && config_path=$legacy_config_path || config='{}'
+fi
 if ! jq -e 'type == "object" and ((.command // "x") | type == "string" and length > 0)
   and ((.quickTest // "x") | type == "string")' >/dev/null 2>&1 <<<"$config"; then
   bad="$root/$config_path is invalid; it needs a JSON object whose optional \"command\" is a non-empty string."
   [ -n "$(get .badconfig)" ] && { now=$(snapshot); not_verified_close "$bad"; }
   put '.badconfig = true'
   conclude "problems found"
-  block "verify-gate: $bad Fix it (the gate reads it from the task's starting snapshot, so the fix counts from the next prompt) or tell the user."
+  block "done-gate: $bad Fix it (the gate reads it from the task's starting snapshot, so the fix counts from the next prompt) or tell the user."
 fi
 put 'del(.badconfig)'
 review=$(jq -r '.mode // "light"' <<<"$config")
@@ -162,20 +168,20 @@ if [ -n "$pending" ]; then
       cap=${ROUNDS[$review]}; s=s; [ "$cap" = 1 ] && s=
       extra=; [ -n "$vfail" ] && extra=" NOT VERIFIED — prove-it-works still fails."
       conclude "problems found"
-      tell "verify-gate round $round: problems found — stopping after $cap round$s; over to you.$extra"$'\n'"$summary"
+      tell "done-gate round $round: problems found — stopping after $cap round$s; over to you.$extra"$'\n'"$summary"
       end_task
     fi
     conclude "problems found"
-    block "verify-gate round $round: problems found"$'\n'"$summary"$'\n\n'"Fix the real problems the reports above name, then end with TASK DONE again; the gate will re-check. Reviewer points you judge wrong may be ignored: say why, and end with TASK DONE without changing anything. A prove-it-works failure cannot be dismissed that way — fix it, or stop and tell the user why it cannot be fixed."
+    block "done-gate round $round: problems found"$'\n'"$summary"$'\n\n'"Fix the real problems the reports above name, then end with TASK DONE again; the gate will re-check. Reviewer points you judge wrong may be ignored: say why, and end with TASK DONE without changing anything. A prove-it-works failure cannot be dismissed that way — fix it, or stop and tell the user why it cannot be fixed."
   fi
   if [ -n "$missing" ]; then
     put '.round = 0 | del(.checked)'
     conclude "not verified"
-    tell "verify-gate round $round: not verified — $missing, so this work is not verified; end a later task with TASK DONE to retry."$'\n'"$summary"
+    tell "done-gate round $round: not verified — $missing, so this work is not verified; end a later task with TASK DONE to retry."$'\n'"$summary"
     exit 0
   fi
   conclude passed
-  tell "verify-gate round $round: passed"$'\n'"$summary"
+  tell "done-gate round $round: passed"$'\n'"$summary"
   end_task
 fi
 
@@ -197,7 +203,7 @@ if [ -n "$command" ]; then
       ((tries >= COMMAND_TRIES)) && not_verified_close "\`$command\` still fails (exit $code)." "problems found"
       put --argjson n "$tries" '.tries = $n'
       conclude "problems found"
-      block "verify-gate: \`$command\` failed in $root (exit $code). Fix the failure, then end with TASK DONE again, or stop and tell the user why it cannot be fixed. Last output:"$'\n'"$(tail -c 4000 <<<"$out")"
+      block "done-gate: \`$command\` failed in $root (exit $code). Fix the failure, then end with TASK DONE again, or stop and tell the user why it cannot be fixed. Last output:"$'\n'"$(tail -c 4000 <<<"$out")"
     fi
     echo "$now" >"$passed"
   fi
@@ -237,5 +243,5 @@ line=$(wc -l <"$transcript" 2>/dev/null) || line=0
 put --arg t "$now" --argjson r "$round" --argjson l "${line:-0}" --argjson s "$(date +%s)" --arg q "$quick" \
   --arg v "$review" --args '.round = $r | .checked = $t
     | .pending = {tree: $t, line: $l, started: $s, review: $v, quick: $q, reviewers: $ARGS.positional}' "${reviewers[@]}"
-block "verify-gate round $round ($review): before this task counts as done, run each reviewer below with the Agent tool, in parallel and in the foreground (not in the background), with the prompt given (fill in the spec). Do not edit files meanwhile. Then end your turn; the gate judges their final lines.
+block "done-gate round $round ($review): before this task counts as done, run each reviewer below with the Agent tool, in parallel and in the foreground (not in the background), with the prompt given (fill in the spec). Do not edit files meanwhile. Then end your turn; the gate judges their final lines.
 $prompts"

@@ -41,8 +41,8 @@
       "description": "Matt Pocock's skills, verbatim pinned snapshot (40 skills) under upstream names"
     },
     {
-      "name": "verify-gate",
-      "source": "./plugins/verify-gate",
+      "name": "done-gate",
+      "source": "./plugins/done-gate",
       "description": "TASK DONE runs the repo check command, then light or full subagent review of the diff"
     },
     {

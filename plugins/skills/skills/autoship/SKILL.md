@@ -32,7 +32,7 @@ Done when every changed path is committed as this task or listed as excluded wit
    regenerate lockfiles and generated files rather than hand-merging them.
 2. Run the repo's own checks (its `AGENTS.md`, CI workflow, or package scripts: lint, build, test) on the
    merged result. On failure, fix the root cause, commit, rerun until green.
-3. When the repo has `.claude/verify-gate.json` (the verify-gate plugin), end a turn with the line `TASK DONE` and
+3. When the repo has `.claude/done-gate.json` (the done-gate plugin), end a turn with the line `TASK DONE` and
    follow what the gate asks. On findings, fix the real ones, commit, and end with `TASK DONE` again until it passes;
    if it reports NOT VERIFIED or stops after its round limit, do not push: stop with that as the named blocker.
 4. Push, then `gh pr create` **ready for review** (not draft) against the default branch. Write the body by the `pr`

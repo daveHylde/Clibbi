@@ -4,7 +4,7 @@
 #   tool (PreToolUse), skill (Skill tool, or a Read of a SKILL.md), tool_error (PostToolUseFailure),
 #   command (a /name prompt), compaction (PreCompact: auto|manual), handoff (Write of an auto-handoff doc),
 #   subagent_writes (SubagentStop: Edit/Write/NotebookEdit calls in the subagent's transcript, when > 0).
-#   verify-gate appends verdict and task_done itself, once this file exists (SessionStart creates it).
+#   done-gate appends verdict and task_done itself, once this file exists (SessionStart creates it).
 # Best effort: prints nothing and always exits 0, so it never blocks or fails anything.
 file=${CLAUDE_CONFIG_DIR:-$HOME/.claude}/clibbi-stats.jsonl
 command -v jq >/dev/null || exit 0

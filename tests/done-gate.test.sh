@@ -1,4 +1,4 @@
-# verify-gate: a `TASK DONE` final line makes the Stop hook review the task's diff. The repo's fixed command
+# done-gate: a `TASK DONE` final line makes the Stop hook review the task's diff. The repo's fixed command
 # runs first; then light (combined-reviewer, 1 round) or full (prove-it-works + standards + spec reviewers, 2 rounds)
 # reviewers are dispatched by the model and judged from their final lines in the transcript.
 
@@ -6,12 +6,14 @@ export CLAUDE_CONFIG_DIR=$T/claude # usage events go to $CLAUDE_CONFIG_DIR/clibb
 [ -z "${T-}" ] || mkdir -p "$CLAUDE_CONFIG_DIR" # unset while run.sh lists the tests
 usage() { jq -c '[.kind, .name]' "$CLAUDE_CONFIG_DIR/clibbi-stats.jsonl" 2>/dev/null | paste -sd' '; }
 
-# A git repo in $T/repo with one committed code file; optional .claude/verify-gate.json body as $1.
+# A git repo in $R (default $T/repo) with one committed code file; optional .claude/done-gate.json body as $1
+# and legacy .claude/verify-gate.json body as $2.
 repo() {
-  R=$T/repo; mkdir -p "$R" && cd "$R" || fail "no repo dir"
+  R=${R:-$T/repo}; mkdir -p "$R" && cd "$R" || fail "no repo dir"
   git init -q && git config user.email t@t && git config user.name t
   echo 'echo hi' >app.sh; echo '# readme' >README.md
-  if [ -n "${1-}" ]; then mkdir -p .claude && printf '%s' "$1" >.claude/verify-gate.json; fi
+  if [ -n "${1-}" ]; then mkdir -p .claude && printf '%s' "$1" >.claude/done-gate.json; fi
+  if [ -n "${2-}" ]; then mkdir -p .claude && printf '%s' "$2" >.claude/verify-gate.json; fi
   git add -A && git commit -qm init
   : >"$T/transcript.jsonl"
 }
@@ -20,8 +22,8 @@ event() { # event NAME [LAST-MESSAGE]
   jq -nc --arg e "$1" --arg c "$R" --arg t "$T/transcript.jsonl" --arg m "${2-}" \
     '{hook_event_name: $e, session_id: "s1", cwd: $c, transcript_path: $t, last_assistant_message: $m}'
 }
-start() { run_hook verify-gate UserPromptSubmit <<<"$(event UserPromptSubmit)"; }
-stop() { run_hook verify-gate Stop <<<"$(event Stop "${1-All done.
+start() { run_hook done-gate UserPromptSubmit <<<"$(event UserPromptSubmit)"; }
+stop() { run_hook done-gate Stop <<<"$(event Stop "${1-All done.
 TASK DONE}")"; [ "$CODE" -eq 0 ] || fail "exit $CODE: $ERR"; }
 reason() { jq -r '.reason // empty' <<<"$OUT"; }
 blocked() { [ "$(jq -r '.decision // empty' <<<"$OUT")" = block ] || fail "expected a block, got [$OUT] [$ERR]"; }
@@ -37,7 +39,7 @@ report() {
 }
 
 test_session_start_explains_task_done() {
-  run_hook verify-gate SessionStart startup <<<'{"hook_event_name":"SessionStart"}'
+  run_hook done-gate SessionStart startup <<<'{"hook_event_name":"SessionStart"}'
   expect_contains "$(context)" "TASK DONE"
 }
 
@@ -59,12 +61,12 @@ test_skips_docs_only_change() {
 test_light_pass() {
   repo; start; echo 'echo bye' >app.sh; : >"$CLAUDE_CONFIG_DIR/clibbi-stats.jsonl"
   stop; blocked
-  expect_contains "$(reason)" "verify-gate round 1 (light)"
+  expect_contains "$(reason)" "done-gate round 1 (light)"
   expect_contains "$(reason)" "combined-reviewer"
   expect_contains "$(reason)" "app.sh"
   expect_contains "$(reason)" "FINDINGS: NONE"
   report agents:combined-reviewer $'Looks right.\nFINDINGS: NONE'
-  stop "Reviewer ran."; expect_contains "$(said)" "verify-gate round 1: passed"
+  stop "Reviewer ran."; expect_contains "$(said)" "done-gate round 1: passed"
   expect_eq "$(usage)" '["verdict","passed"] ["task_done","passed"]'
   stop; expect_empty "$OUT" # task ended: nothing left to check
 }
@@ -123,6 +125,28 @@ test_invalid_config_blocks() {
   stop; expect_contains "$(said)" "NOT VERIFIED"
 }
 
+test_config_read_from_done_gate_json() {
+  repo '{"mode": "off"}'; start; echo 'echo bye' >app.sh
+  stop; expect_empty "$OUT"
+}
+
+test_legacy_verify_gate_json_is_the_fallback() {
+  repo '' '{"mode": "off"}'; start; echo 'echo bye' >app.sh
+  stop; expect_empty "$OUT"
+}
+
+test_done_gate_json_wins_over_legacy() {
+  repo '{"command": "echo new; exit 1"}' '{"mode": "off"}'; start; echo 'echo bye' >app.sh
+  stop; blocked; expect_contains "$(reason)" "new"
+}
+
+test_repo_under_plugins_dir_is_ignored_on_start_and_stop() {
+  R=$CLAUDE_CONFIG_DIR/plugins/marketplaces/clibbi; repo '{"command": "false"}'; start
+  expect_empty "$OUT"; expect_empty "$(ls -A "$T/data/done-gate/gate" 2>/dev/null)" # no snapshot taken
+  echo 'echo bye' >app.sh
+  stop; expect_empty "$OUT"
+}
+
 test_mode_off_skips() {
   repo '{"mode": "off"}'; start; echo 'echo bye' >app.sh; : >"$CLAUDE_CONFIG_DIR/clibbi-stats.jsonl"
   stop; expect_empty "$OUT"
@@ -146,7 +170,7 @@ test_full_problems_go_back_then_stop_after_two_rounds() {
   report prove-it-works 'VERDICT: PASS'; report standards-reviewer 'FINDINGS: 2'; report spec-reviewer 'FINDINGS: NONE'
   stop "Reviewers ran."; blocked; expect_contains "$(reason)" "Fix the real problems"
   echo 'echo fixed' >app.sh
-  stop; blocked; expect_contains "$(reason)" "verify-gate round 2 (full)"
+  stop; blocked; expect_contains "$(reason)" "done-gate round 2 (full)"
   report prove-it-works 'VERDICT: PASS'; report standards-reviewer 'FINDINGS: 1'; report spec-reviewer 'FINDINGS: NONE'
   stop "Reviewers ran."; expect_contains "$(said)" "stopping after 2 rounds; over to you"
 }
@@ -187,7 +211,7 @@ test_files_changed_during_review_rerun_the_round() {
   repo; start; echo 'echo bye' >app.sh
   stop; blocked
   report combined-reviewer 'FINDINGS: NONE'; echo 'echo later' >app.sh
-  stop "Reviewer ran."; blocked; expect_contains "$(reason)" "verify-gate round 1 (light)"
+  stop "Reviewer ran."; blocked; expect_contains "$(reason)" "done-gate round 1 (light)"
 }
 
 test_agent_call_without_result_keeps_other_reports() {

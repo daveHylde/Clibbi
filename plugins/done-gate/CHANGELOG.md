@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.4.0 - 2026-12-09
+
+- Breaking: renamed from `verify-gate` to `done-gate` (plugin, hook script, state dir `clibbi-done-gate`). Config
+  moves to `.claude/done-gate.json`; `.claude/verify-gate.json` is still read when the new file is absent.
+- Repos under `${CLAUDE_CONFIG_DIR:-~/.claude}/plugins` are never snapshotted or gated, so plugin installs and
+  updates don't trigger the gate.
+- What to do: run `/sitrep:setup` full (or uninstall `verify-gate@clibbi` and install `done-gate@clibbi`), restart
+  Claude Code, and rename `.claude/verify-gate.json` to `.claude/done-gate.json` in your repos.
+
 ## 0.3.0 - 2026-12-09
 
 - Breaking: rounds ask for the renamed agents (`combined-reviewer`; full mode `prove-it-works`, `standards-reviewer`, `spec-reviewer`). The prove-it-works prompt asks for `VERDICT: PASS` or `VERDICT: FAIL` only; verdict parsing is unchanged.

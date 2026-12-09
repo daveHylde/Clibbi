@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.10.0 - 2026-12-09
+
+- `/sitrep:setup` full mode installs `done-gate` (renamed from `verify-gate`); an installed `verify-gate` shows in
+  the plan's uninstall list and is removed on apply.
+
 ## 0.9.1 - 2026-12-07
 
 - `⚑` icon uses the theme's purple (`merged`).

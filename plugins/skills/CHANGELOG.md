@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.7.2 - 2026-12-09
+
+- `autoship`: the gate step looks for `.claude/done-gate.json` (the renamed `done-gate` plugin).
+
 ## 0.7.1 - 2026-12-09
 
 - `spec-owner`: implementers' combined review uses the renamed `combined-reviewer` agent.

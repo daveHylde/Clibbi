@@ -21,7 +21,7 @@ action=$1 mode=$2
 [[ "$action" == plan || "$action" == apply ]] || usage
 case "$mode" in
   visuals) plugins=(sitrep statusline) ;;
-  full) plugins=(sitrep statusline agents context-nudge skills style matt-skills verify-gate usage-stats) ;;
+  full) plugins=(sitrep statusline agents context-nudge skills style matt-skills done-gate usage-stats) ;;
   *) usage ;;
 esac
 
