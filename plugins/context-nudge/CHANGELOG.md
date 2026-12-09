@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.6.2 - 2026-12-09
+
+- The implementation kickoff matches `/pb:to-tickets`, following the `skills` → `pb` plugin rename.
+
 ## 0.6.1 - 2026-12-09
 
 - The implementation kickoff fires on `/to-tickets` from the `skills` plugin (`skills:to-tickets`), where Matt Pocock's skills now live.

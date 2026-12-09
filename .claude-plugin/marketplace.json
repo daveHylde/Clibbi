@@ -26,8 +26,8 @@
       "description": "Handoff-style compaction at 150k, /marathon opt-out, auto-handoff with implementation kickoff"
     },
     {
-      "name": "skills",
-      "source": "./plugins/skills",
+      "name": "pb",
+      "source": "./plugins/pb",
       "description": "/shippediduda ships PRs (green|auto|draft); spec-branch, spec-owner, catch, spec-n-ticket, context7-mcp and Matt Pocock's skills (forked, 40)"
     },
     {
