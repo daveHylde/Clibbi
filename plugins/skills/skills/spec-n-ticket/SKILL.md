@@ -9,7 +9,7 @@ guidance the user gave.
 
 ## 1. Spec
 
-Run `/to-spec` (matt-skills) with the `Skill` tool and follow it. It is user-only, so Claude Code may block the call:
+Run `/to-spec` with the `Skill` tool and follow it. It is user-only, so Claude Code may block the call:
 then ask the user to type `/to-spec` and follow it when they do.
 
 **If the user cancels at the spec step** (declines, aborts, or no spec gets published), stop here. Create no tickets

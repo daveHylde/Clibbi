@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.1 - 2026-12-09
+
+- `/sitrep:setup` full mode no longer installs `matt-skills` (its skills moved into `skills`) and uninstalls it where installed.
+
 ## 0.10.0 - 2026-12-09
 
 - `/sitrep:setup` full mode installs `done-gate` (renamed from `verify-gate`); an installed `verify-gate` shows in

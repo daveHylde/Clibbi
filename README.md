@@ -37,8 +37,7 @@ Install plugins one by one and add the settings yourself (see the per-plugin sec
 | `statusline` | Statusline script (needs one settings line, below). |
 | `agents` | Subagents: explore, researcher, browser, diagnoser, prove-it-works, reviewers (combined, standards, spec). |
 | `context-nudge` | Handoff-shaped compaction at 150k tokens, `/marathon` to opt out, plus the `auto-handoff` skill (in-place `/clear` inside herdr, implementation kickoff after `/to-tickets`). |
-| `skills` | `/skills:ship-fix`: get a PR mergeable (conflicts, CI, review threads). Also `context7-mcp` (current library docs), `spec-branch` (one squash-merged PR per spec), `spec-owner` (`/implement-spec` in subagents or a herdr window), `spin-up-local`/`stop-local` (run and tear down the current branch locally), `/skills:autoship` (PR to merge in one run), `/skills:catch` (catch ideas, then grill and publish specs), `/skills:spec-n-ticket` (`/to-spec` then `/to-tickets`, stopping if you cancel the spec). |
-| `matt-skills` | Matt Pocock's skills (grill-me, implement, tdd, …), a verbatim pinned snapshot under upstream names. |
+| `skills` | `/skills:ship-fix`: get a PR mergeable (conflicts, CI, review threads). Also `context7-mcp` (current library docs), `spec-branch` (one squash-merged PR per spec), `spec-owner` (`/implement-spec` in subagents or a herdr window), `spin-up-local`/`stop-local` (run and tear down the current branch locally), `/skills:autoship` (PR to merge in one run), `/skills:catch` (catch ideas, then grill and publish specs), `/skills:spec-n-ticket` (`/to-spec` then `/to-tickets`, stopping if you cancel the spec). Plus Matt Pocock's skills (grill-me, implement, tdd, …), forked as Clibbi skills. |
 | `style` | Working rules (worktrees, own-process waits, ask-user, sitrep output, subagent use, one slice, ready-for-human steps, smallest change), loaded at session start. |
 | `done-gate` | A `TASK DONE` line ends a coding task: the repo's check command runs, then a light or full subagent review of the diff. |
 | `usage-stats` | Local usage stats (tools, skills, commands, errors, handoffs, subagent writes, gate verdicts); `/usage-stats:stats [days]` reports them. |
@@ -110,11 +109,12 @@ session id and time, never content, never network. Kinds: `tool`, `tool_error`, 
 `/usage-stats:stats [days]` (default 60) shows each kind's top names, gate outcomes per session, and sessions
 where general-purpose subagents made more than 3 writes. Plain `/stats` is Claude Code's own command.
 
-### matt-skills
+### skills
 
-Ships [Matt Pocock's skills](https://github.com/mattpocock/skills) unmodified at a pinned commit; attribution, the commit and refresh steps are in
-`plugins/matt-skills/THIRD-PARTY.md`. Skills keep their upstream names; Clibbi adds no copies or
-wrappers. The everyday loop:
+Matt Pocock's skills are forked from [mattpocock/skills](https://github.com/mattpocock/skills) into
+the `skills` plugin under their upstream names (`/tdd` or `/skills:tdd`), and Clibbi adapts them in
+place. Attribution and the commit forked from are in
+[`plugins/skills/THIRD-PARTY.md`](plugins/skills/THIRD-PARTY.md). The everyday loop:
 
 ```text
 /grill-me → /to-spec → /to-tickets → /implement <n> → /code-review → /retro

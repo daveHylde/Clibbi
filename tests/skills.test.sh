@@ -28,11 +28,33 @@ test_no_pi_tool_names_or_paths_remain() {
   expect_empty "$hits"
 }
 
-test_to_spec_and_to_tickets_ship_once_under_upstream_names() {
-  local s
-  for s in to-spec to-tickets; do
-    [ -f "$REPO/plugins/matt-skills/skills/engineering/$s/SKILL.md" ] || fail "matt-skills lacks $s"
-    [ ! -e "$REPO/plugins/skills/commands/$s.md" ] || fail "skills plugin still ships $s"
+MATT_SKILLS="ask-matt codebase-design code-review diagnosing-bugs domain-modeling grill-with-docs implement
+  implement-spec improve-codebase-architecture pr prototype research retro setup-matt-pocock-skills tdd to-spec
+  to-tickets triage wayfinder wizard chief-of-staff claude-handoff loop-me perfect-docs setup-ts-deep-modules
+  software-factory writing-beats writing-fragments writing-shape git-guardrails-claude-code migrate-to-shoehorn
+  scaffold-exercises setup-pre-commit grilling grill-me handoff teach to-questionnaire wait-what writing-for-agents"
+
+test_forked_matt_pocock_skills_ship_flat_in_the_skills_plugin() {
+  local s n=0
+  for s in $MATT_SKILLS; do
+    n=$((n + 1))
+    [ -f "$SKILLS/$s/SKILL.md" ] || fail "missing $s/SKILL.md"
+    expect_eq "$(sed -n 's/^name: //p' "$SKILLS/$s/SKILL.md" | head -1)" "$s"
   done
-  [ ! -e "$REPO/plugins/matt-skills/commands" ] || fail "matt-skills still ships wrapper commands"
+  expect_eq "$n" 40
+  [ -f "$SKILLS/wizard/template.sh" ] || fail "wizard lost its template"
+  expect_empty "$(find "$SKILLS" -name openai.yaml -o -name README.md)"
+}
+
+test_forked_skills_ship_upstream_license_and_attribution() {
+  local d="$REPO/plugins/skills"
+  grep -q 'Copyright (c) 2026 Matt Pocock' "$d/LICENSE-matt-pocock-skills" || fail "upstream license missing"
+  grep -q 'github.com/mattpocock/skills' "$d/THIRD-PARTY.md" || fail "THIRD-PARTY lacks the upstream repo"
+  grep -q 'fe3b143d813e0d9f0b22531e4e4c5f239745d643' "$d/THIRD-PARTY.md" || fail "THIRD-PARTY lacks the forked commit"
+  [ ! -e "$REPO/plugins/matt-skills" ] || fail "matt-skills plugin still exists"
+  [ ! -e "$REPO/ci/check-matt-skills.sh" ] || fail "pin check still exists"
+}
+
+test_matt_skills_plugin_is_named_only_in_history() {
+  expect_empty "$(git -C "$REPO" grep -l matt-skills -- . ':!*CHANGELOG.md' ':!plugins/skills/THIRD-PARTY.md' ':!tests/skills.test.sh' ':!tests/sitrep-setup.test.sh')"
 }

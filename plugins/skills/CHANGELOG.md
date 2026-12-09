@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.8.0 - 2026-12-09
+
+- **Breaking:** Matt Pocock's 40 skills are forked into this plugin as Clibbi skills (`skills/<name>/`), with upstream's licence as `LICENSE-matt-pocock-skills` and attribution in `THIRD-PARTY.md`. The separate `matt-skills` plugin and its byte-for-byte upstream pin are gone; Clibbi now adapts these skills in place.
+  What to do: rerun sitrep setup (or `claude plugin uninstall matt-skills`); invoke `/tdd` or `/skills:tdd` instead of `/matt-skills:tdd`; run `/reload-plugins`.
+
 ## 0.7.2 - 2026-12-09
 
 - `autoship`: the gate step looks for `.claude/done-gate.json` (the renamed `done-gate` plugin).

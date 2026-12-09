@@ -28,17 +28,12 @@
     {
       "name": "skills",
       "source": "./plugins/skills",
-      "description": "/ship-fix for PRs; spec-branch, spec-owner, autoship, catch, spec-n-ticket and context7-mcp skills"
+      "description": "/ship-fix for PRs; spec-branch, spec-owner, autoship, catch, spec-n-ticket, context7-mcp and Matt Pocock's skills (forked, 40)"
     },
     {
       "name": "style",
       "source": "./plugins/style",
       "description": "Working rules at session start: worktrees, ask-user, sitrep, subagents, one slice, smallest change"
-    },
-    {
-      "name": "matt-skills",
-      "source": "./plugins/matt-skills",
-      "description": "Matt Pocock's skills, verbatim pinned snapshot (40 skills) under upstream names"
     },
     {
       "name": "done-gate",

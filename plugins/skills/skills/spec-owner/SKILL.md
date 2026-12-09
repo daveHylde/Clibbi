@@ -5,7 +5,7 @@ description: "Clibbi's additions to /implement-spec, /implement and /to-tickets:
 
 # Spec owner
 
-Applies on top of the matt-skills `implement-spec`, `implement` and `to-tickets` skills; where they differ, this wins. Branches and landing follow the `spec-branch` skill.
+Applies on top of the `implement-spec`, `implement` and `to-tickets` skills; where they differ, this wins. Branches and landing follow the `spec-branch` skill.
 
 ## /implement-spec
 
