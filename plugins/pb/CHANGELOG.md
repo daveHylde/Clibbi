@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.15.0 - 2026-12-10
+
+- `catch`: keeps and grills every theme in an order it picks (themes others build on first); asks neither which
+  themes to keep nor in what order, and starts grilling theme 1 right after showing the themes.
+
 ## 0.14.0 - 2026-12-09
 
 - `spec-owner`: at most 2 ticket agents at once; before parallel tickets the owner lists shared files and version
