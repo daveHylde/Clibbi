@@ -2,7 +2,7 @@
 
 ## 0.7.0 - 2026-12-10
 
-- Ask cards keep question text to one short sentence; structured content (tickets, plans, lists) goes in option previews as multi-line markdown, one item per line. Grilling cards drop the `<title>: <body>` question.
+- Ask cards keep question text to one short sentence; structured content (tickets, plans, lists) goes in option previews as multi-line markdown, one item per line; multi-select cards, which show no previews, carry it in the message above the call. Grilling cards drop the `<title>: <body>` question.
 
 ## 0.6.1 - 2026-12-09
 
