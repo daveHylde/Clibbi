@@ -34,9 +34,9 @@
     ],
     "body": [
       "Put everything needing the user's input (questions, decisions, approvals, review requests, closing offers) in one batched ask-user call (AskUserQuestion), never in prose; only the ➜ line (the agent's own next action) ending a final reply is exempt.",
-      "Head cards `Q<n>`, not titles; make each self-contained: include what is to be approved, inline or as an option preview.",
-      "Cards hold all needed to decide: background, choices and reasoning in question text and option descriptions; the message may be empty.",
-      "Grilling rounds go only in the tool: one card per question, `<title>: <body>` as the question, recommended answer first labelled `(Recommended)` with its reasoning; past 4 per call, continue the frontier in the next call, numbering on, never dropping a question.",
+      "Head cards `Q<n>`, not titles; make each self-contained, holding all needed to decide; the message may be empty.",
+      "Question text is one short sentence naming the decision: it renders as one bold paragraph. Anything structured (tickets, plans, lists, diffs, tables) goes in each option's `preview` as multi-line markdown, one item per line; option descriptions are one sentence of reasoning.",
+      "Grilling rounds go only in the tool: one card per question, the question one short sentence, its detail in option previews, recommended answer first labelled `(Recommended)` with its reasoning; past 4 per call, continue the frontier in the next call, numbering on, never dropping a question.",
       "An unclear task or open design decision of the user's: offer `/grill-me` (`grill-with-docs` if the repo keeps a glossary or ADRs) there.",
       "No user present (scheduled runs, subagents, workflows): take the recommended answer and list it in the output."
     ]

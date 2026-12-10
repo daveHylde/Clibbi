@@ -1,1 +1,1 @@
-{"name":"style","version":"0.6.1","description":"Working rules injected at session start: worktrees, own-process waits, ask-user, sitrep, subagent use, one slice, ready-for-human steps, smallest change","license":"MIT","author":{"name":"David Hyldgaard"}}
+{"name":"style","version":"0.7.0","description":"Working rules injected at session start: worktrees, own-process waits, ask-user, sitrep, subagent use, one slice, ready-for-human steps, smallest change","license":"MIT","author":{"name":"David Hyldgaard"}}

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.7.0 - 2026-12-10
+
+- Ask cards keep question text to one short sentence; structured content (tickets, plans, lists) goes in option previews as multi-line markdown, one item per line. Grilling cards drop the `<title>: <body>` question.
+
 ## 0.6.1 - 2026-12-09
 
 - Run the repo's checks while working and leave code review to the done gate at task done and ship, replacing the verifier/reviewer rule.
