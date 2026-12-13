@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
-import { backgroundTask, endedTaskIds, boldHead, halfBlocks, thumbSize, duration, formatDuration, gutterText, hash, head, imageLabels, layout, pngSize, readImage, segment, summarize } from '../hooks/register'
+import { backgroundTask, endedTaskIds, boldHead, halfBlocks, thumbSize, duration, formatDuration, gutterText, hash, head, imageLabels, layout, pngSize, readImage, segment, summarize, renderTable, tableCards, splitTables, columnWidths, wrapCell, cellWidth, plainInline } from '../hooks/register'
 
 const REPLY = 'Intro line.\n\n✔ PR #2201 merged: CI green.\n\nℹ Two decisions:\n- one\n- two\n\n```\n✘ not a mark\n```\n\n➜ I remove the worktree.'
 
@@ -213,5 +213,75 @@ test('desktop: the ask-user card rules the center width around the engine dialog
   const ui = await $.ui.mount({ plugin: 'sitrep', surface: 'desktop', component: 'AskUserQuestion', props: ASK })
   expect((await ui.find({ type: 'Text', text: /^─+$/ }))?.text).toHaveLength(78)
   expect(JSON.stringify(await ui.drawn())).toContain('"type":"engine"')
+  await ui.unmount()
+})
+
+const WIDE = [
+  '**Worth bringing over**',
+  '',
+  '| Pibbi feature | What it does | Clibbi today |',
+  '|---|---|---|',
+  '| Auto-continue on rate limits | When a run stops on a usage limit, it waits for the reset and sends "continue". Typing anything cancels it. | Nothing. The statusline only shows the limit bars. |',
+  '| Unused-feature report | Lists skills, tools and commands that were never used. | `/usage-stats:stats` shows only the most-used names per kind. |',
+  '',
+  'After the table.',
+].join('\n')
+
+test('tables split out of plain text and mark lines, not out of fences', () => {
+  expect(segment(WIDE).map(s => [s.kind, s.gap])).toEqual([['plain', false], ['table', true], ['plain', true]])
+  expect(segment('✔ Done:\n| a | b |\n|---|---|\n| 1 | 2 |').map(s => s.kind)).toEqual(['mark', 'table'])
+  expect(splitTables(['```', '| a | b |', '|---|---|', '```']).map(s => s.kind)).toEqual(['plain'])
+  const t = segment(WIDE)[1]
+  expect(t?.kind === 'table' && t.table.rows.length).toBe(2)
+})
+
+test('a table always fits the center column, wrapping its cells', () => {
+  const t = segment(WIDE)[1]
+  if (t?.kind !== 'table') throw new Error('no table')
+  for (const width of [75, 50, 30]) {
+    const lines = renderTable(t.table, width)
+    expect(lines).not.toBeNull()
+    for (const l of lines ?? []) expect(cellWidth(l.text)).toBeLessThanOrEqual(width)
+    // Every line of the grid is the same width, so the borders line up.
+    expect(new Set((lines ?? []).map(l => cellWidth(l.text))).size).toBe(1)
+  }
+  const lines = renderTable(t.table, 75) ?? []
+  expect(lines[0]?.text.startsWith('┌')).toBe(true)
+  expect(lines.some(l => l.head && l.text.includes('Pibbi feature'))).toBe(true)
+  expect(lines.some(l => l.text.includes('/usage-stats:stats'))).toBe(true)
+  expect(lines.some(l => l.text.includes('`'))).toBe(false)
+})
+
+test('a narrow table keeps its natural widths', () => {
+  const lines = renderTable({ head: ['a', 'bb'], align: ['left', 'right'], rows: [['1', '2']] }, 75) ?? []
+  expect(lines.map(l => l.text)).toEqual(['┌───┬────┐', '│ a │ bb │', '├───┼────┤', '│ 1 │  2 │', '└───┴────┘'])
+})
+
+test('column widths: short columns keep theirs, the rest share, null when too many', () => {
+  expect(columnWidths([3, 100, 50], [3, 9, 9], 60)).toEqual([3, 36, 21])
+  expect(columnWidths([3, 4], [3, 4], 60)).toEqual([3, 4])
+  expect(columnWidths([28, 105, 60], [13, 9, 18], 65)).toEqual([15, 26, 24])
+  expect(columnWidths([40, 40, 40, 40, 40, 40, 40, 40], [30, 30, 30, 30, 30, 30, 30, 30], 60)).toEqual([8, 8, 8, 8, 7, 7, 7, 7])
+  expect(columnWidths(Array(12).fill(20), Array(12).fill(5), 60)).toBeNull()
+  expect(wrapCell('a verylongword here', 5)).toEqual(['a', 'veryl', 'ongwo', 'rd', 'here'])
+  expect(plainInline('`x` **b** [l](u) a\\|b')).toBe('x b l a|b')
+})
+
+test('a table with too many columns becomes one block per row', () => {
+  const head = Array.from({ length: 12 }, (_, i) => `h${i}`)
+  const t = { head, align: head.map(() => 'left' as const), rows: [head.map(h => `${h}-value`)] }
+  expect(renderTable(t, 75)).toBeNull()
+  expect(tableCards(t)).toContain('- **h0:** h0-value')
+})
+
+test('terminal: a reply table draws as fitted lines', async $ => {
+  const ui = await $.ui.mount({
+    plugin: 'sitrep', surface: 'terminal', component: 'AssistantMessage',
+    props: { text: WIDE, isFirstOfReply: true },
+    viewport: { columns: 200, rows: 40 },
+  })
+  const top = await ui.find({ type: 'Text', text: /^┌/ })
+  expect(top?.props).toMatchObject({ wrap: 'truncate-end' })
+  expect(await ui.find({ type: 'Text', text: /Pibbi feature/ })).toBeDefined()
   await ui.unmount()
 })
