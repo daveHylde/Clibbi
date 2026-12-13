@@ -153,3 +153,49 @@ test_report_records_findings_events_outside_the_counters() {
   expect_contains "$OUT" "tool: Bash 1"$'\n'
   [[ "$OUT" != *"secret detail"* && "$OUT" != *standards-reviewer* ]] || fail "findings counted: $OUT"
 }
+
+test_agent_tool_logs_agent() {
+  hook PreToolUse Agent '{"tool_name": "Agent", "tool_input": {"subagent_type": "agents:researcher", "prompt": "secret"}}'
+  hook PreToolUse Agent '{"tool_name": "Agent", "tool_input": {"prompt": "x"}}'
+  expect_eq "$(lines agent)" '["agents:researcher"] ["general-purpose"]'
+  grep -q secret "$STATS" && fail "content logged"
+  return 0
+}
+
+# fake_plugin KEY DIR: an installed plugin at DIR with skill a, skill b, command c and agent Rev (file rev.md).
+fake_plugin() {
+  mkdir -p "$2/skills/a" "$2/skills/b" "$2/commands" "$2/agents"
+  touch "$2/skills/a/SKILL.md" "$2/skills/b/SKILL.md" "$2/commands/c.md"
+  printf -- '---\nname: Rev\n---\nbody\n' >"$2/agents/rev.md"
+  local ip=$CLAUDE_CONFIG_DIR/plugins/installed_plugins.json
+  mkdir -p "${ip%/*}"; [ -f "$ip" ] || echo '{"plugins": {}}' >"$ip"
+  jq --arg k "$1" --arg p "$2" '.plugins[$k] = [{scope: "user", installPath: $p}]' "$ip" >"$ip.t" && mv "$ip.t" "$ip"
+}
+
+test_report_lists_unused_installed_items_with_last_use() {
+  fake_plugin pb@m "$T/pb"; fake_plugin off@m "$T/off"
+  echo '{"enabledPlugins": {"off@m": false, "pb@m": true}}' >"$CLAUDE_CONFIG_DIR/settings.json"
+  mkdir -p "$CLAUDE_CONFIG_DIR/skills/mine" "$CLAUDE_CONFIG_DIR/agents"
+  touch "$CLAUDE_CONFIG_DIR/skills/mine/SKILL.md" "$CLAUDE_CONFIG_DIR/agents/helper.md"
+  line 1 s1 skill a          # bare name names pb:a
+  line 1 s1 command pb:c     # full name
+  line 90 s1 skill pb:b      # before the window
+  line 1 s1 skill other:mine # prefixed on both sides would differ, but mine is unprefixed: counts
+  line 1 s1 subagent_writes pb:Rev 2
+  cd "$T" && report
+  expect_contains "$OUT" "Unused in the last 60 days (installed, with last use):"$'\n'"  skill: pb:b ($(date -u -d '90 days ago' +%F))"$'\n'"  command: none"$'\n'"  agent: helper (never)"
+  [[ "$OUT" != *off:a* ]] || fail "disabled plugin listed: $OUT"
+}
+
+test_report_prefixed_names_from_other_plugins_do_not_count() {
+  fake_plugin pb@m "$T/pb"
+  line 1 s1 skill zz:a
+  cd "$T" && report
+  expect_contains "$OUT" "skill: pb:a (never), pb:b (never)"
+}
+
+test_report_without_inventory_says_so() {
+  line 1 s1 tool Bash
+  cd "$T" && report
+  expect_contains "$OUT" "Unused in the last 60 days (installed, with last use): no skills, commands or agents found"
+}

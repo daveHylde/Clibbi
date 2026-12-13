@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.16.0 - 2026-12-13
+
+- `retro`: new candidate category, unused features, from the last section of `/usage-stats:stats` (installed
+  skills, commands and agents unused in 60 days).
+
 ## 0.15.0 - 2026-12-10
 
 - `catch`: keeps and grills every theme in an order it picks (themes others build on first); asks neither which

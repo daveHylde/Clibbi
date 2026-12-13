@@ -40,7 +40,7 @@ Install plugins one by one and add the settings yourself (see the per-plugin sec
 | `pb` | `/pb:shippediduda [green\|auto\|draft] [#PR] [guidance]`: ship the task as a PR — `green` (default) ends with checks green and feedback handled, `draft` pushes a draft PR, `auto` squash-merges and cleans up; a repo's own `.claude/skills/shippediduda` wins. Also `context7-mcp` (current library docs), `spec-branch` (one squash-merged PR per spec, one `CODE REVIEW` at ship, none per ticket), `spec-owner` (`/implement-spec` in subagents or a herdr window), `spin-up-local`/`stop-local` (run and tear down the current branch locally), `/pb:catch` (catch ideas, then grill and publish specs), `/pb:spec-n-ticket` (`/to-spec` then `/to-tickets`, stopping if you cancel the spec). Plus Matt Pocock's skills (grill-me, implement, tdd, …), forked as Clibbi skills. |
 | `style` | Working rules (worktrees, own-process waits, ask-user, sitrep output, subagent use, one slice, ready-for-human steps, smallest change), loaded at session start. |
 | `done-gate` | Verification: a `TASK DONE` line, or `/verify` at any time, runs the repo's check on the changed code files. Code review: a `CODE REVIEW` line (or `/code-review`) adds LLM reviewers over the branch, once per branch in a repo. |
-| `usage-stats` | Local usage stats (tools, skills, commands, errors, handoffs, subagent writes, gate verdicts); `/usage-stats:stats [days]` reports them. |
+| `usage-stats` | Local usage stats (tools, skills, commands, agents, errors, handoffs, subagent writes, gate verdicts); `/usage-stats:stats [days]` reports them, plus installed features gone unused. |
 
 Plugins land as they are built; see `.claude-plugin/marketplace.json` for what ships today.
 
@@ -146,12 +146,14 @@ nothing.
 ### usage-stats
 
 Hooks append one line per event to `~/.claude/clibbi-stats.jsonl` (`$CLAUDE_CONFIG_DIR` honoured): kind, name,
-session id and time, never content, never network. Kinds: `tool`, `tool_error`, `skill` (Skill tool or a
+session id and time, never content, never network. Kinds: `tool`, `agent` (the Agent tool's `subagent_type`), `tool_error`, `skill` (Skill tool or a
 `SKILL.md` read), `command` (a `/name` prompt), `compaction`, `handoff` (an `auto-handoff` doc written),
 `subagent_writes` (Edit/Write calls a finished subagent made), and `verdict` / `task_done` / `findings` from done-gate
 (`findings` carries review findings' text for `/retro`; the report counts it as an event only).
 `/usage-stats:stats [days]` (default 60) shows each kind's top names, gate outcomes per session, and sessions
-where general-purpose subagents made more than 3 writes. Plain `/stats` is Claude Code's own command.
+where general-purpose subagents made more than 3 writes, then the installed skills, commands and agents (enabled
+plugins, `~/.claude`, the project's `.claude`) unused in that window, each with its last use or `never`; `/retro`
+uses that list to propose deletions. Plain `/stats` is Claude Code's own command.
 
 ### skills
 

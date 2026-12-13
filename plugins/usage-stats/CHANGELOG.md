@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.3.0 - 2026-12-13
+
+- New kind `agent`: the Agent tool's `subagent_type` (`general-purpose` when unset).
+- `/usage-stats:stats` ends with the installed skills, commands and agents unused in the window, each with its last
+  use ever or `never`. The inventory is every installed plugin not set false in `enabledPlugins` (names prefixed
+  `plugin:`), plus `~/.claude` and the project's `.claude`. A use counts when the names match, or when either side
+  is unprefixed and the bare names match; a `subagent_writes` line counts as a use of its agent.
+
 ## 0.2.0 - 2026-12-09
 
 - `/usage-stats:stats` counts done-gate's `findings` events (code review findings, for `/retro`) as events, outside
