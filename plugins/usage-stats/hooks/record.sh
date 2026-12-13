@@ -1,7 +1,7 @@
 #!/bin/bash
 # usage-stats: append one line per usage event to ${CLAUDE_CONFIG_DIR:-~/.claude}/clibbi-stats.jsonl:
 # {ts, session, kind, name[, count]}. Never content, never network. Kinds:
-#   tool (PreToolUse), skill (Skill tool, or a Read of a SKILL.md), tool_error (PostToolUseFailure),
+#   tool (PreToolUse), agent (Agent tool: its subagent_type), skill (Skill tool, or a Read of a SKILL.md), tool_error (PostToolUseFailure),
 #   command (a /name prompt), compaction (PreCompact: auto|manual), handoff (Write of an auto-handoff doc),
 #   subagent_writes (SubagentStop: Edit/Write/NotebookEdit calls in the subagent's transcript, when > 0).
 #   done-gate appends verdict, task_done and findings ({repo, findings: [{reviewer, text}]}, no name) itself, once
@@ -28,6 +28,7 @@ jq -c --arg count "$count" '
   | if .hook_event_name == "PreToolUse" then
       {kind: "tool", name: .tool_name},
       (if .tool_name == "Skill" then {kind: "skill", name: .tool_input.skill}
+       elif .tool_name == "Agent" or .tool_name == "Task" then {kind: "agent", name: (.tool_input.subagent_type // "general-purpose")}
        elif .tool_name == "Read" and (.tool_input.file_path // "" | test("(^|/)SKILL\\.md$"))
        then {kind: "skill", name: (.tool_input.file_path | split("/") | .[-2])} else empty end)
     elif .hook_event_name == "PostToolUseFailure" then {kind: "tool_error", name: .tool_name}
