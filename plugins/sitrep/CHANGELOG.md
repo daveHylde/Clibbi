@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.11.0 - 2026-12-13
+
+- Markdown tables in replies fit the 75-column center: sitrep draws them itself with box lines, wrapping
+  cells at word boundaries and keeping each column at least its longest word (up to 16 cells). A table
+  with too many columns to fit becomes one bullet block per row, each cell under its bold header. Cell
+  text loses inline styling (code, bold, links show as plain text).
+
 ## 0.10.3 - 2026-12-09
 
 - `/sitrep:setup` full mode installs `pb` (the renamed `skills` plugin); every mode uninstalls `skills`.

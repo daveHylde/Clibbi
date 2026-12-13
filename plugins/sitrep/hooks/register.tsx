@@ -54,6 +54,7 @@ export function layout(W: number): Layout {
 
 type Segment =
   | { kind: 'plain'; text: string; gap: boolean }
+  | { kind: 'table'; text: string; table: Table; gap: boolean }
   | { kind: 'mark'; mark: Mark; indent: number; head: string; rest: string; gap: boolean }
 
 /** Split a reply into runs of plain markdown and mark lines (each with its continuation lines). */
@@ -66,7 +67,7 @@ export function segment(text: string): Segment[] {
   let cur: Extract<Segment, { kind: 'mark' }> | null = null
   const flushPlain = () => {
     while (plain.length && plain[plain.length - 1]?.trim() === '') plain.pop()
-    if (plain.length) out.push({ kind: 'plain', text: plain.join('\n'), gap: plainGap })
+    splitTables(plain).forEach((s, i) => out.push({ ...s, gap: i === 0 ? plainGap : s.gap }))
     plain = []
   }
   for (const line of text.split('\n')) {
@@ -84,9 +85,10 @@ export function segment(text: string): Segment[] {
       cur = null
       if (plain.length) plain.push('')
       gap = true
-    } else if (cur) {
+    } else if (cur && !TABLE_ROW.test(line)) {
       cur.rest += (cur.rest ? '\n' : '') + line.replace(/^ {0,2}/, '')
     } else {
+      cur = null
       if (!plain.length) plainGap = gap
       plain.push(line)
       gap = false
@@ -94,6 +96,176 @@ export function segment(text: string): Segment[] {
   }
   flushPlain()
   return out
+}
+
+/** A GFM table: header cells, alignment per column, body rows (cells as inline markdown). */
+export type Table = { head: string[]; align: ('left' | 'center' | 'right')[]; rows: string[][] }
+
+const TABLE_ROW = /^\s*\|.*\|\s*$/
+const TABLE_RULE = /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/
+
+/** A table row's cells; `\|` stays a literal bar. */
+function cells(line: string): string[] {
+  const t = line.trim().replace(/^\|/, '').replace(/\|$/, '')
+  return t.split(/(?<!\\)\|/).map(c => c.trim().replace(/\\\|/g, '|'))
+}
+
+/** Split plain lines into runs of markdown and GFM tables (header, rule, rows), skipping fences. */
+export function splitTables(lines: string[]): Segment[] {
+  const out: Segment[] = []
+  let text: string[] = []
+  let textGap = false
+  let gap = false // a blank line since the last segment or text line
+  let inFence = false
+  const flush = () => {
+    while (text.length && text[text.length - 1]?.trim() === '') { text.pop(); gap = true }
+    if (text.length) out.push({ kind: 'plain', text: text.join('\n'), gap: textGap })
+    text = []
+  }
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i] ?? ''
+    if (FENCE.test(line)) inFence = !inFence
+    const rule = lines[i + 1]
+    if (!inFence && line.includes('|') && rule !== undefined && TABLE_RULE.test(rule) && rule.includes('-')) {
+      flush()
+      const head = cells(line)
+      const align = cells(rule).map(c => (c.startsWith(':') && c.endsWith(':') ? 'center' : c.endsWith(':') ? 'right' : 'left') as Table['align'][number])
+      const body = [line, rule]
+      const rows: string[][] = []
+      let j = i + 2
+      for (; j < lines.length && (lines[j] ?? '').includes('|') && (lines[j] ?? '').trim() !== ''; j++) {
+        body.push(lines[j] ?? '')
+        rows.push(cells(lines[j] ?? ''))
+      }
+      out.push({ kind: 'table', text: body.join('\n'), table: { head, align, rows }, gap })
+      gap = false
+      i = j - 1
+      continue
+    }
+    if (!text.length) {
+      if (line.trim() === '') { gap = true; continue }
+      textGap = gap
+      gap = false
+    }
+    text.push(line)
+  }
+  flush()
+  return out
+}
+
+/** Inline markdown reduced to the text it shows: code, bold, italics, strikes and links unwrapped. */
+export function plainInline(md: string): string {
+  return md
+    .replace(/<br\s*\/?>/gi, ' ')
+    .replace(/`([^`]*)`/g, '$1')
+    .replace(/!?\[([^\]]*)\]\(([^)]*)\)/g, '$1')
+    .replace(/(\*\*|__)(.+?)\1/g, '$2')
+    .replace(/~~(.+?)~~/g, '$1')
+    .replace(/(^|[\s(])[*_](\S(?:.*?\S)?)[*_](?=$|[\s).,;:!?])/g, '$1$2')
+    .replace(/\\([\\`*_{}\[\]()#+\-.!|])/g, '$1')
+}
+
+/** Terminal cells a string takes: wide East Asian and emoji count 2, combining marks 0. */
+export function cellWidth(s: string): number {
+  let w = 0
+  for (const ch of s) {
+    const c = ch.codePointAt(0) ?? 0
+    if ((c >= 0x300 && c <= 0x36f) || (c >= 0xfe00 && c <= 0xfe0f) || c === 0x200d) continue
+    w += (c >= 0x1100 && c <= 0x115f) || (c >= 0x2e80 && c <= 0xa4cf) || (c >= 0xac00 && c <= 0xd7a3)
+      || (c >= 0xf900 && c <= 0xfaff) || (c >= 0xfe30 && c <= 0xfe4f) || (c >= 0xff00 && c <= 0xff60)
+      || (c >= 0xffe0 && c <= 0xffe6) || (c >= 0x1f300 && c <= 0x1faff) || (c >= 0x20000 && c <= 0x3fffd) ? 2 : 1
+  }
+  return w
+}
+
+/** Word-wrap `text` to `width` cells; a word longer than the width is broken. Always one line at least. */
+export function wrapCell(text: string, width: number): string[] {
+  const lines: string[] = []
+  let line = ''
+  const push = () => { lines.push(line); line = '' }
+  for (const word of text.split(/\s+/).filter(Boolean)) {
+    let w = word
+    if (line && cellWidth(line) + 1 + cellWidth(w) <= width) { line += ' ' + w; continue }
+    if (line) push()
+    while (cellWidth(w) > width) {
+      let cut = ''
+      for (const ch of w) { if (cellWidth(cut + ch) > width) break; cut += ch }
+      if (!cut) cut = [...w][0] ?? ''
+      lines.push(cut)
+      w = w.slice(cut.length)
+    }
+    line = w
+  }
+  if (line || !lines.length) push()
+  return lines
+}
+
+/** Narrowest a column gets before the table gives up on a grid. */
+const MIN_COL = 6
+/** A column is not squeezed below its longest word, up to this many cells. */
+const WORD_COL = 16
+
+/**
+ * Column widths that fit `avail` content cells. All natural widths when they fit; else each column
+ * keeps its longest word (`words`, capped at WORD_COL), or failing that MIN_COL, and the room left
+ * goes to the columns in proportion to what they still lack. Null when not even MIN_COL fits.
+ */
+export function columnWidths(natural: number[], words: number[], avail: number): number[] | null {
+  const sum = (a: number[]) => a.reduce((x, y) => x + y, 0)
+  if (sum(natural) <= avail) return natural
+  let floor = natural.map((n, i) => Math.min(n, Math.max(MIN_COL, Math.min(WORD_COL, words[i] ?? 0))))
+  if (sum(floor) > avail) floor = natural.map(n => Math.min(n, MIN_COL))
+  if (sum(floor) > avail) return null
+  const lack = natural.map((n, i) => n - (floor[i] ?? 0))
+  const room = avail - sum(floor)
+  const total = sum(lack)
+  const widths = floor.map((f, i) => f + Math.floor((room * (lack[i] ?? 0)) / total))
+  // Rounding leaves a few cells: give them to the columns that lack the most.
+  const order = lack.map((_, i) => i).sort((x, y) => (lack[y] ?? 0) - (lack[x] ?? 0))
+  for (let spare = avail - sum(widths), k = 0; spare > 0; spare--, k++) {
+    const i = order[k % order.length] ?? 0
+    widths[i] = (widths[i] ?? 0) + 1
+  }
+  return widths
+}
+
+/** A table drawn as box-drawing lines no wider than `width`; `head` marks the header lines. */
+export type TableLine = { text: string; head: boolean }
+
+/** Draw `t` to fit `width` cells, wrapping cells; null when its columns cannot fit (see tableCards). */
+export function renderTable(t: Table, width: number): TableLine[] | null {
+  const n = Math.max(t.head.length, ...t.rows.map(r => r.length))
+  const grid = [t.head, ...t.rows].map(r => Array.from({ length: n }, (_, i) => plainInline(r[i] ?? '')))
+  const natural = Array.from({ length: n }, (_, i) => Math.max(1, ...grid.map(r => cellWidth(r[i] ?? ''))))
+  const words = Array.from({ length: n }, (_, i) =>
+    Math.max(1, ...grid.flatMap(r => (r[i] ?? '').split(/\s+/).map(cellWidth))))
+  const widths = columnWidths(natural, words, width - (3 * n + 1))
+  if (!widths) return null
+  const rule = (l: string, m: string, r: string) => l + widths.map(w => '─'.repeat(w + 2)).join(m) + r
+  const pad = (s: string, w: number, a: Table['align'][number] | undefined) => {
+    const room = w - cellWidth(s)
+    const before = a === 'right' ? room : a === 'center' ? Math.floor(room / 2) : 0
+    return ' '.repeat(before) + s + ' '.repeat(room - before)
+  }
+  const out: TableLine[] = [{ text: rule('┌', '┬', '┐'), head: false }]
+  grid.forEach((row, r) => {
+    const wrapped = row.map((c, i) => wrapCell(c, widths[i] ?? 1))
+    const height = Math.max(...wrapped.map(w => w.length))
+    for (let k = 0; k < height; k++) {
+      const text = '│ ' + wrapped.map((w, i) => pad(w[k] ?? '', widths[i] ?? 1, r === 0 ? 'center' : t.align[i])).join(' │ ') + ' │'
+      out.push({ text, head: r === 0 })
+    }
+    if (r < grid.length - 1) out.push({ text: rule('├', '┼', '┤'), head: false })
+  })
+  out.push({ text: rule('└', '┴', '┘'), head: false })
+  return out
+}
+
+/** A table too wide for a grid, as markdown: one block per row, each cell under its bold header. */
+export function tableCards(t: Table): string {
+  return t.rows
+    .map(row => t.head.map((h, i) => `- **${plainInline(h) || `Column ${i + 1}`}:** ${row[i] ?? ''}`).join('\n'))
+    .join('\n\n')
 }
 
 /** Bold the line's lead fragment (up to the first `: `, `. ` or ` — `) when it is plain text. */
@@ -675,7 +847,20 @@ export const register: Register = on => {
     const body = (
       <Box key="reply" flexDirection="column" marginTop={e.props.isFirstOfReply ? 1 : 0}>
         {segs.map((s, i) =>
-          s.kind === 'plain' ? (
+          s.kind === 'table' ? (
+            <Box key={`t${i}`} marginTop={s.gap && i > 0 ? 1 : 0} marginLeft={ICON_COL} flexDirection="column">
+              {(() => {
+                const lines = L ? renderTable(s.table, L.center) : null
+                if (!L) return <Markdown text={s.text} />
+                if (!lines) return <Markdown text={tableCards(s.table)} />
+                return lines.map((l, k) => (
+                  <Text key={k} bold={l.head} wrap="truncate-end">
+                    {l.text}
+                  </Text>
+                ))
+              })()}
+            </Box>
+          ) : s.kind === 'plain' ? (
             <Box key={`p${i}`} marginTop={s.gap && i > 0 ? 1 : 0} marginLeft={ICON_COL}>
               <Markdown text={s.text} />
             </Box>
