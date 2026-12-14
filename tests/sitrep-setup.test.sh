@@ -38,7 +38,7 @@ installed() {
     '. + [{id: "agents@clibbi", scope: "project"}, {id: "other@elsewhere", scope: "user"}]' >"$T/installed.json"
 }
 
-FULL="sitrep statusline agents context-nudge pb style done-gate usage-stats"
+FULL="sitrep statusline agents context-nudge pb style done-gate usage-stats herdr-names"
 
 test_plan_visuals_lists_plugins_and_diff_and_writes_nothing() {
   stub_claude
