@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.8.0 - 2026-12-14
+
+- Opt-in `retro-notes` rule, injected only with `CLIBBI_RETRO_NOTES=1`: note retro-worthy things with `/retro note`; process improvements go to a retro note, never an issue or a side PR. Rules may carry `optIn: <ENV_VAR>`.
+- `/style:retro`: `note` (bare `/retro`) writes one note per item to `<dir>/<repo>/` (`CLIBBI_RETRO_NOTES_DIR`, default `~/.local/share/retro-notes`, synced through git when it is a repo), or merges into an open note with the same title and bumps its `seen`; `flush` (user-invoked only) prunes merged and dropped notes, scans repeated done-gate findings in `clibbi-stats.jsonl`, grills you on the notes ranked by `seen`, and lands one PR per repo. Notes and format are shared with Pibbi.
+
 ## 0.7.0 - 2026-12-10
 
 - Ask cards keep question text to one short sentence; structured content (tickets, plans, lists) goes in option previews as multi-line markdown, one item per line; multi-select cards, which show no previews, carry it in the message above the call. Grilling cards drop the `<title>: <body>` question.

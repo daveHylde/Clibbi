@@ -38,7 +38,7 @@ Install plugins one by one and add the settings yourself (see the per-plugin sec
 | `agents` | Subagents: explore, researcher, browser, diagnoser, prove-it-works, reviewers (combined, standards, spec). |
 | `context-nudge` | Handoff-shaped compaction at 150k tokens, `/marathon` to opt out, plus the `auto-handoff` skill (in-place `/clear` inside herdr, implementation kickoff after `/to-tickets`). |
 | `pb` | `/pb:shippediduda [green\|auto\|draft] [#PR] [guidance]`: ship the task as a PR — `green` (default) ends with checks green and feedback handled, `draft` pushes a draft PR, `auto` squash-merges and cleans up; a repo's own `.claude/skills/shippediduda` wins. Also `context7-mcp` (current library docs), `spec-branch` (one squash-merged PR per spec, one `CODE REVIEW` at ship, none per ticket), `spec-owner` (`/implement-spec` in subagents or a herdr window), `spin-up-local`/`stop-local` (run and tear down the current branch locally), `/pb:catch` (catch ideas, then grill and publish specs), `/pb:spec-n-ticket` (`/to-spec` then `/to-tickets`, stopping if you cancel the spec). Plus Matt Pocock's skills (grill-me, implement, tdd, …), forked as Clibbi skills. |
-| `style` | Working rules (worktrees, own-process waits, ask-user, sitrep output, subagent use, one slice, ready-for-human steps, smallest change), loaded at session start. |
+| `style` | Working rules (worktrees, own-process waits, ask-user, sitrep output, subagent use, one slice, ready-for-human steps, smallest change), loaded at session start. `/style:retro`: retro notes (`note`) and the retro you run (`flush`). |
 | `done-gate` | Verification: a `TASK DONE` line, or `/verify` at any time, runs the repo's check on the changed code files. Code review: a `CODE REVIEW` line (or `/code-review`) adds LLM reviewers over the branch, once per branch in a repo. |
 | `usage-stats` | Local usage stats (tools, skills, commands, agents, errors, handoffs, subagent writes, gate verdicts); `/usage-stats:stats [days]` reports them, plus installed features gone unused. |
 
@@ -79,6 +79,14 @@ Injected as `SessionStart` context while the plugin is enabled; the rules live i
 whitespace ignored) already appears in your own instructions: `~/.claude/CLAUDE.md` and `rules/*.md`, any
 `CLAUDE.md`, `CLAUDE.local.md`, `.claude/CLAUDE.md`, `.claude/rules/*.md` or `AGENTS.md` from the working directory up,
 and the files they `@import`. Disable the plugin to turn it off.
+
+Retro notes: `/style:retro note` (bare `/retro note` when unambiguous; `/retro` alone is the `pb` retro skill)
+writes one note per retro-worthy item to `<dir>/<repo>/`, or bumps `seen` on an open note with the same title.
+`<dir>` is `CLIBBI_RETRO_NOTES_DIR` (default `~/.local/share/retro-notes`), shared with Pibbi on Pi; when it is a
+git repo, notes are pulled, committed and pushed through it. Only you run `/style:retro flush`: it grills you on
+the open notes and repeated done-gate findings and lands one PR per repo. The opt-in `retro-notes` rule, which
+tells the model to note things this way and never to open an issue or side PR for a process improvement, ships
+only with `CLIBBI_RETRO_NOTES=1` in the `env` of your user or project `settings.json`.
 
 ### done-gate
 

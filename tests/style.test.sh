@@ -98,3 +98,52 @@ test_leaves_code_review_to_the_done_gate() {
   expect_contains "$CTX" "Run the repo's checks while working; leave code review to the done gate at task done and ship."
   [[ "$CTX" != *"After code changes →"* ]] || fail "old reviewer rule still injected"
 }
+
+RETRO="Note retro-worthy things any time with /retro note, and sweep with /retro note at session end. Process improvements (rules, docs, checks, tooling) go to a retro note, never an issue or a side PR."
+
+test_retro_notes_rule_is_off_by_default() {
+  unset CLIBBI_RETRO_NOTES; rules
+  [[ "$CTX" != *"/retro note"* ]] || fail "retro-notes rule injected without CLIBBI_RETRO_NOTES=1"
+  CLIBBI_RETRO_NOTES=0 rules
+  [[ "$CTX" != *"/retro note"* ]] || fail "retro-notes rule injected with CLIBBI_RETRO_NOTES=0"
+}
+
+test_retro_notes_rule_ships_with_the_env_setting() {
+  CLIBBI_RETRO_NOTES=1 rules
+  expect_contains "$CTX" "## Note retro-worthy things with /retro note (opt-in)"
+  expect_contains "$CTX" "$RETRO"
+}
+
+RETRO_CMD="$REPO/plugins/style/commands/retro.md"
+
+test_retro_command_has_note_and_flush() {
+  [ -f "$RETRO_CMD" ] || fail "missing commands/retro.md"
+  grep -qx '## note' "$RETRO_CMD" || fail "retro has no note mode"
+  grep -qx '## flush' "$RETRO_CMD" || fail "retro has no flush mode"
+  expect_contains "$(cat "$RETRO_CMD")" "<dir>/<repo>/<date>-<session>-<slug>.md"
+  expect_contains "$(cat "$RETRO_CMD")" "CLIBBI_RETRO_NOTES_DIR"
+  expect_contains "$(cat "$RETRO_CMD")" "- \`title\`: one line"
+  expect_contains "$(cat "$RETRO_CMD")" "- \`seen\`: how many times"
+  # the parts shared with Pibbi's /retro
+  local c; c=$(cat "$RETRO_CMD")
+  for k in title kind big seen session evidence status pr; do grep -qn "^  - \`$k\`" "$RETRO_CMD" || fail "no $k key"; done
+  expect_eq "$(sed -n 's/^  - `\([a-z]*\)`:.*/\1/p' "$RETRO_CMD" | grep -xE 'title|kind|big|seen|session|evidence|status|pr' | paste -sd' ')" \
+    "title kind big seen session evidence status pr"
+  for w in "rev-parse --show-prefix" "pull --rebase --autostash" "git push origin HEAD:main" "git reset --keep origin/main" \
+    "<mode>: <repo>: <title or summary>" "<dir>/.last-flush" "pi <ISO-8601>" "claude <ISO-8601>"; do
+    expect_contains "$c" "$w"
+  done
+  # note must stay model-invocable so the opt-in rule can drive it
+  ! grep -q '^disable-model-invocation: true' "$RETRO_CMD" || fail "retro note is not model-invocable"
+}
+
+test_nothing_flushes_automatically() {
+  expect_contains "$(cat "$RETRO_CMD")" "Flush is user-invoked only"
+  local hits
+  hits=$(grep -rn 'retro flush' "$REPO"/plugins/*/hooks "$REPO/plugins/style/rules.json" || true)
+  expect_empty "$hits"
+}
+
+test_retro_skill_stays_beside_the_command() {
+  [ -f "$REPO/plugins/pb/skills/retro/SKILL.md" ] || fail "pb retro skill missing"
+}
