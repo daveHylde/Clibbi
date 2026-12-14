@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.2 - 2026-12-14
+
+- `/style:retro note` never copies raw command detail into a note beyond what the friction summary shows.
+
 ## 0.8.1 - 2026-12-14
 
 - `retro-notes` rule is end-only: sweep once with `/retro note` when the goal is done or before a handoff, not any time mid-session. `/style:retro note` says the same.

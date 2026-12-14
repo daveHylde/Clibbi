@@ -51,7 +51,8 @@ Run once per session, when its goal is done or before a handoff. First run
 the usage-stats file (gate verdicts in order, tool errors, commands failing 3+ times, compactions, handoffs).
 From that summary and your own memory, note the retro-worthy items: friction, mistakes an automated check could have
 caught, a missing rule or doc, a tool that misbehaved. Two or more verdicts mean extra review rounds; "not verified"
-means a timeout or similar. Do not reread the transcript and use no subagent. Write no code, open no PR or issue, show no card.
+means a timeout or similar. Never copy raw command detail into a note beyond what the summary shows. Do not reread
+the transcript and use no subagent. Write no code, open no PR or issue, show no card.
 
 In a git `<dir>`, pull first. Per item, list the titles of the repo's open notes, one line
 each: `grep -L '^status:' "$dir/<repo>"/*.md | xargs -r grep -H '^title:'`. That is all you read, apart from the one note you

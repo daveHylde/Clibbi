@@ -166,6 +166,7 @@ Handoffs: 0"
 
 test_retro_note_runs_the_summary_first() {
   expect_contains "$(cat "$RETRO_CMD")" 'bash "${CLAUDE_PLUGIN_ROOT}/retro-summary.sh" "${CLAUDE_SESSION_ID}"'
+  expect_contains "$(cat "$RETRO_CMD")" "Never copy raw command detail into a note beyond what the summary shows."
 }
 
 test_nothing_flushes_automatically() {
