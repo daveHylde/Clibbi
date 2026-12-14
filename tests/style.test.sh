@@ -143,11 +143,12 @@ test_retro_summary_prints_the_session_friction() {
   ev s1 verdict passed; ev s1 verdict "problems found"; ev s1 verdict passed; ev s2 verdict "not verified"
   for _ in 1 2 3; do ev s1 tool_error Bash "bun test"; done
   ev s1 tool_error Bash ls; ev s1 tool_error Edit /a.ts; ev s1 tool_error Edit /a.ts; ev s2 tool_error Bash "bun test"
+  ev s1 tool_error Bash; ev s1 tool_error Bash; ev s1 tool_error Bash; echo '{"ts": "t", "sess' >>"$f"
   ev s1 compaction auto; ev s1 tool Bash
   OUT=$(CLAUDE_CONFIG_DIR=$T/claude bash "$REPO/plugins/style/retro-summary.sh" s1)
   expect_eq "$OUT" "Friction summary, session s1
 Gate verdicts: passed → problems found → passed
-Tool errors: Bash 4, Edit 2
+Tool errors: Bash 7, Edit 2
 Failing 3+ times: Bash 3× \`bun test\`
 Compactions: 1
 Handoffs: 0"

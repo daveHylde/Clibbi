@@ -35,7 +35,7 @@ jq -c --arg count "$count" '
        then {kind: "skill", name: (.tool_input.file_path | split("/") | .[-2])} else empty end)
     elif .hook_event_name == "PostToolUseFailure" then
       (.tool_input // {}) as $i
-      | ($i | if (.command? | type) == "string" then .command
+      | ($i | if (.command? // null | type) == "string" then .command
           else ((objects | [.[] | strings] | first) // tojson) end) as $d
       | {kind: "tool_error", name: .tool_name, detail: ($d | gsub("\\s+"; " ") | .[:100])}
     elif .hook_event_name == "PostToolUse" then

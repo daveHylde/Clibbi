@@ -11,9 +11,9 @@
 session=${1:?usage: retro-summary.sh <session id>}
 file=${CLAUDE_CONFIG_DIR:-$HOME/.claude}/clibbi-stats.jsonl
 [ -f "$file" ] || file=/dev/null
-jq -rn --arg s "$session" '
+jq -Rrn --arg s "$session" '
   def list($sep): if length == 0 then "none" else join($sep) end;
-  [inputs | select(.session == $s)] as $l
+  [inputs | fromjson? | objects | select(.session == $s)] as $l
   | ($l | map(select(.kind == "tool_error"))) as $e
   | "Friction summary, session \($s)",
     "Gate verdicts: \($l | map(select(.kind == "verdict") | .name) | list(" → "))",
