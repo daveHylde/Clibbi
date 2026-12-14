@@ -214,3 +214,43 @@ test_report_without_inventory_says_so() {
   cd "$T" && report
   expect_contains "$OUT" "Unused in the last 60 days (installed, with last use): no skills, commands or agents found"
 }
+
+# mask_case INPUT EXPECTED: a failing Bash command INPUT is logged with detail EXPECTED.
+mask_case() {
+  : >"$STATS"
+  hook PostToolUseFailure Bash "$(jq -nc --arg c "$1" '{tool_name: "Bash", tool_input: {command: $c}}')"
+  expect_eq "$(jq -r 'select(.kind == "tool_error") | .detail' "$STATS")" "$2"
+}
+
+test_tool_error_detail_masks_bearer_tokens() {
+  mask_case 'curl -H "Authorization: Bearer abc.def" x' 'curl -H "Authorization: Bearer *** x'
+  mask_case 'curl -H "authorization: bearer abc" x' 'curl -H "authorization: Bearer *** x'
+}
+
+test_tool_error_detail_masks_url_credentials() {
+  mask_case 'git clone https://me:s3cret@github.com/a/b' 'git clone https://me:***@github.com/a/b'
+}
+
+test_tool_error_detail_masks_token_prefixes() {
+  local p
+  for p in ghp_ gho_ ghs_ github_pat_ sk- xox; do mask_case "use ${p}Ab12_-z9 now" "use ${p}*** now"; done
+}
+
+test_tool_error_detail_masks_secret_assignments() {
+  mask_case 'GH_TOKEN=abc gh pr list' 'GH_TOKEN=*** gh pr list'
+  mask_case 'DB_PASSWORD="a b" run' 'DB_PASSWORD=*** run'
+  mask_case "api_secret='x y' run" 'api_secret=*** run'
+  mask_case 'export aws-key=123 && x' 'export aws-key=*** && x'
+}
+
+test_tool_error_detail_masks_password_flags() {
+  mask_case 'mysql -psecret db' 'mysql -p*** db'
+  mask_case 'psql --password hunter2 db' 'psql --password *** db'
+  mask_case 'psql --PASSWORD=hunter2 db' 'psql --PASSWORD=*** db'
+  mask_case 'mkdir -p dir' 'mkdir -p dir'
+}
+
+test_tool_error_detail_masks_before_the_cut() {
+  local pad; pad=$(printf 'y%.0s' {1..95})
+  mask_case "$pad ghp_abcdefghij" "$pad ghp_"
+}

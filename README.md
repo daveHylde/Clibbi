@@ -156,7 +156,8 @@ nothing.
 
 Hooks append one line per event to `~/.claude/clibbi-stats.jsonl` (`$CLAUDE_CONFIG_DIR` honoured): kind, name,
 session id and time, never content (except a `tool_error`'s `detail`: the first 100 characters of the failing
-command or input), never network. Kinds: `tool`, `agent` (the Agent tool's `subagent_type`), `tool_error`, `skill` (Skill tool or a
+command or input, with `Bearer` tokens, `*TOKEN=`/`*PASSWORD=`/`*SECRET=`/`*KEY=` values, `-p`/`--password` values,
+`ghp_`/`gho_`/`ghs_`/`github_pat_`/`sk-`/`xox` tokens and URL `user:pass@` masked as `***`, the same list as Pibbi), never network. Kinds: `tool`, `agent` (the Agent tool's `subagent_type`), `tool_error`, `skill` (Skill tool or a
 `SKILL.md` read), `command` (a `/name` prompt), `compaction`, `handoff` (an `auto-handoff` doc written),
 `subagent_writes` (Edit/Write calls a finished subagent made), and `verdict` / `task_done` / `findings` from done-gate
 (`findings` carries review findings' text for `/retro`; the report counts it as an event only).
