@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.11.1 - 2026-12-14
+
+- `/sitrep:setup` full workflow also installs `herdr-names`.
+
 ## 0.11.0 - 2026-12-13
 
 - Markdown tables in replies fit the 75-column center: sitrep draws them itself with box lines, wrapping

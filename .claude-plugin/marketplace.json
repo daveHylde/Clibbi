@@ -44,6 +44,11 @@
       "name": "usage-stats",
       "source": "./plugins/usage-stats",
       "description": "Local usage stats to one JSONL file; /usage-stats:stats [days] reports them by kind"
+    },
+    {
+      "name": "herdr-names",
+      "source": "./plugins/herdr-names",
+      "description": "Inside herdr, names the tab and pane after what the session is doing (1-3 words), updated on each prompt"
     }
   ]
 }
