@@ -248,6 +248,9 @@ test_tool_error_detail_masks_password_flags() {
   mask_case 'psql --password hunter2 db' 'psql --password *** db'
   mask_case 'psql --PASSWORD=hunter2 db' 'psql --PASSWORD=*** db'
   mask_case 'mkdir -p dir' 'mkdir -p dir'
+  mask_case 'psql --password "a b" db' 'psql --password *** db'
+  mask_case 'mysql -p"my pass" db' 'mysql -p*** db'
+  mask_case "-p'a b' x" '-p*** x'
 }
 
 test_tool_error_detail_masks_before_the_cut() {

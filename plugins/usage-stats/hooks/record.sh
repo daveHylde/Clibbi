@@ -32,8 +32,8 @@ jq -c --arg count "$count" '
     | gsub("(?<u>//[^\\s:/@]+):[^\\s@/]+@"; "\(.u):***@")
     | gsub("\\b(?<p>ghp_|gho_|ghs_|github_pat_|sk-|xox)[A-Za-z0-9_-]+"; "\(.p)***")
     | gsub("(?<k>[A-Za-z0-9_-]*(?:TOKEN|PASSWORD|SECRET|KEY)=)(\"[^\"]*\"|\u0027[^\u0027]*\u0027|\\S+)"; "\(.k)***"; "i")
-    | gsub("(?<f>--password)(?<s>\\s+|=)\\S+"; "\(.f)\(.s)***"; "i")
-    | gsub("(?<b>^|\\s)-p\\S+"; "\(.b)-p***");
+    | gsub("(?<f>--password)(?<s>\\s+|=)(\"[^\"]*\"|\u0027[^\u0027]*\u0027|\\S+)"; "\(.f)\(.s)***"; "i")
+    | gsub("(?<b>^|\\s)-p(\"[^\"]*\"|\u0027[^\u0027]*\u0027|\\S+)"; "\(.b)-p***");
   .session_id as $s | (now | todate) as $ts
   | if .hook_event_name == "PreToolUse" then
       {kind: "tool", name: .tool_name},
