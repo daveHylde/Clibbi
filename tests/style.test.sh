@@ -124,6 +124,15 @@ test_retro_command_has_note_and_flush() {
   expect_contains "$(cat "$RETRO_CMD")" "CLIBBI_RETRO_NOTES_DIR"
   expect_contains "$(cat "$RETRO_CMD")" "- \`title\`: one line"
   expect_contains "$(cat "$RETRO_CMD")" "- \`seen\`: how many times"
+  # the parts shared with Pibbi's /retro
+  local c; c=$(cat "$RETRO_CMD")
+  for k in title kind big seen session evidence status pr; do grep -qn "^  - \`$k\`" "$RETRO_CMD" || fail "no $k key"; done
+  expect_eq "$(sed -n 's/^  - `\([a-z]*\)`:.*/\1/p' "$RETRO_CMD" | grep -xE 'title|kind|big|seen|session|evidence|status|pr' | paste -sd' ')" \
+    "title kind big seen session evidence status pr"
+  for w in "rev-parse --show-prefix" "pull --rebase --autostash" "git push origin HEAD:main" "git reset --keep origin/main" \
+    "<mode>: <repo>: <title or summary>" "<dir>/.last-flush" "pi <ISO-8601>" "claude <ISO-8601>"; do
+    expect_contains "$c" "$w"
+  done
   # note must stay model-invocable so the opt-in rule can drive it
   ! grep -q '^disable-model-invocation: true' "$RETRO_CMD" || fail "retro note is not model-invocable"
 }

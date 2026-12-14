@@ -28,17 +28,17 @@ Not a git repo: notes stay local.
 
 - One note per item; a new note is always a new file (concurrent writers never collide), the only edit is the
   merge in `note` below: `<dir>/<repo>/<date>-<session>-<slug>.md`.
-  - `<repo>`: the origin remote's repo name without `.git` (`basename "$(git remote get-url origin)" .git`),
-    else the folder of the main worktree (`dirname` of `git rev-parse --path-format=absolute --git-common-dir`);
-    `global` outside a repo. It matches the `repo` of the done gate's `findings` lines.
-  - `<date>`: local `YYYY-MM-DD`. `<session>`: the first 8 characters of the session id. `<slug>`: kebab-case,
-    at most 6 words. If the file exists, append `-2`, `-3`, ….
+  - `<repo>`: the name the done gate gives its `findings` lines' `repo`. With an origin remote: its URL minus a
+    trailing `/` and `.git`, the part after the last `/` or `:`. Without: the basename of
+    `git rev-parse --path-format=absolute --git-common-dir` minus a trailing `/.git`. `global` outside a repo.
+  - `<date>`: local `YYYY-MM-DD`. `<session>`: the first 8 characters of the session id (`${CLAUDE_SESSION_ID}`).
+    `<slug>`: kebab-case, at most 6 words. If the file exists, append `-2`, `-3`, ….
 - Frontmatter, keys in this order:
   - `title`: one line naming the snag
   - `kind`: `check` | `rule` | `doc` | `tool`
   - `big`: `true` | `false` (true: too large for a flush to build in passing)
   - `seen`: how many times it came up; a new note starts at `1`
-  - `session`: the full session id
+  - `session`: the full session id, `${CLAUDE_SESSION_ID}`
   - `evidence`: YAML list of strings: `file:line`, log paths, PR or issue URLs, the session transcript path
   - `status`: absent until a flush sets `in-pr`, `built` or `dropped`; a note without one is open
   - `pr`: the PR URL, set with `in-pr`
@@ -64,7 +64,7 @@ Reply with one line per note written or merged into (its path), or that there wa
 
 ## flush
 
-Flush is user-invoked only. If you invoked this command yourself rather than the user typing `/retro flush`
+Flush is user-invoked only. If you invoked this command yourself rather than the user typing it
 (a rule, a hook, an orchestrator or another agent asked), stop and say so: nothing flushes automatically.
 
 0. In a git `<dir>`, pull first.
