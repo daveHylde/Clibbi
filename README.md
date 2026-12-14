@@ -85,7 +85,7 @@ writes one note per retro-worthy item to `<dir>/<repo>/`, or bumps `seen` on an 
 `<dir>` is `CLIBBI_RETRO_NOTES_DIR` (default `~/.local/share/retro-notes`), shared with Pibbi on Pi; when it is a
 git repo, notes are pulled, committed and pushed through it. Only you run `/style:retro flush`: it grills you on
 the open notes and repeated done-gate findings and lands one PR per repo. The opt-in `retro-notes` rule, which
-tells the model to note things this way and never to open an issue or side PR for a process improvement, ships
+tells the model to sweep once with `/style:retro note` when its goal is done or before a handoff, and never to open an issue or side PR for a process improvement, ships
 only with `CLIBBI_RETRO_NOTES=1` in the `env` of your user or project `settings.json`.
 
 ### done-gate

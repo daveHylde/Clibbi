@@ -1,5 +1,5 @@
 ---
-description: "Retro notes. `/style:retro note` (no argument means note): note retro-worthy things from this session, cheaply. `/style:retro flush`: the real retro, user-invoked only — grill the notes and land one PR per repo."
+description: "Retro notes. `/style:retro note` (no argument means note): once, when the goal is done or before a handoff, note this session's retro-worthy things, cheaply. `/style:retro flush`: the real retro, user-invoked only — grill the notes and land one PR per repo."
 argument-hint: "[note|flush] [context]"
 ---
 
@@ -46,7 +46,7 @@ Not a git repo: notes stay local.
 
 ## note
 
-Note the retro-worthy items this session already knows about: friction, mistakes an automated check could have
+Run once per session, when its goal is done or before a handoff. Note the retro-worthy items this session already knows about: friction, mistakes an automated check could have
 caught, a missing rule or doc, a tool that misbehaved. Work from what you already know; do not reread the
 transcript and use no subagent. Write no code, open no PR or issue, show no card.
 

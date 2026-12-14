@@ -99,7 +99,7 @@ test_leaves_code_review_to_the_done_gate() {
   [[ "$CTX" != *"After code changes →"* ]] || fail "old reviewer rule still injected"
 }
 
-RETRO="Note retro-worthy things any time with /retro note, and sweep with /retro note at session end. Process improvements (rules, docs, checks, tooling) go to a retro note, never an issue or a side PR."
+RETRO="When your goal is done, or before a handoff, sweep once with /retro note. Process improvements (rules, docs, checks, tooling) go to a retro note, never an issue or a side PR."
 
 test_retro_notes_rule_is_off_by_default() {
   unset CLIBBI_RETRO_NOTES; rules
@@ -110,7 +110,7 @@ test_retro_notes_rule_is_off_by_default() {
 
 test_retro_notes_rule_ships_with_the_env_setting() {
   CLIBBI_RETRO_NOTES=1 rules
-  expect_contains "$CTX" "## Note retro-worthy things with /retro note (opt-in)"
+  expect_contains "$CTX" "## Sweep retro notes once with /retro note (opt-in)"
   expect_contains "$CTX" "$RETRO"
 }
 
