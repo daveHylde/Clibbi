@@ -1,5 +1,5 @@
 ---
-description: "Retro notes. `/retro note` (bare `/retro`): note retro-worthy things from this session, cheaply. `/retro flush`: the real retro, user-invoked only — grill the notes and land one PR per repo."
+description: "Retro notes. `/style:retro note` (no argument means note): note retro-worthy things from this session, cheaply. `/style:retro flush`: the real retro, user-invoked only — grill the notes and land one PR per repo."
 argument-hint: "[note|flush] [context]"
 ---
 
