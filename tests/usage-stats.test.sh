@@ -228,7 +228,7 @@ test_tool_error_detail_masks_bearer_tokens() {
 }
 
 test_tool_error_detail_masks_url_credentials() {
-  mask_case 'git clone https://me:s3cret@github.com/a/b' 'git clone https://me:***@github.com/a/b'
+  mask_case 'git clone https://me:s3cret@gitserver/a/b' 'git clone https://me:***@gitserver/a/b'
 }
 
 test_tool_error_detail_masks_token_prefixes() {
