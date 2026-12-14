@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.1 - 2026-12-14
+
+- `tool_error` lines carry `detail`: the failing input's command, else its first string field, else its JSON, whitespace collapsed, cut to 100 characters. The one exception to never logging content; it feeds `/style:retro note`'s friction summary.
+
 ## 0.3.0 - 2026-12-13
 
 - New kind `agent`: the Agent tool's `subagent_type` (`general-purpose` when unset).

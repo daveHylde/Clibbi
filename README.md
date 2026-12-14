@@ -81,7 +81,8 @@ whitespace ignored) already appears in your own instructions: `~/.claude/CLAUDE.
 and the files they `@import`. Disable the plugin to turn it off.
 
 Retro notes: `/style:retro note` (bare `/retro note` when unambiguous; `/retro` alone is the `pb` retro skill)
-writes one note per retro-worthy item to `<dir>/<repo>/`, or bumps `seen` on an open note with the same title.
+first prints the session's friction summary from the usage-stats file (gate verdicts, tool errors, commands
+failing 3+ times, compactions, handoffs), then writes one note per retro-worthy item to `<dir>/<repo>/`, or bumps `seen` on an open note with the same title.
 `<dir>` is `CLIBBI_RETRO_NOTES_DIR` (default `~/.local/share/retro-notes`), shared with Pibbi on Pi; when it is a
 git repo, notes are pulled, committed and pushed through it. Only you run `/style:retro flush`: it grills you on
 the open notes and repeated done-gate findings and lands one PR per repo. The opt-in `retro-notes` rule, which
@@ -154,7 +155,8 @@ nothing.
 ### usage-stats
 
 Hooks append one line per event to `~/.claude/clibbi-stats.jsonl` (`$CLAUDE_CONFIG_DIR` honoured): kind, name,
-session id and time, never content, never network. Kinds: `tool`, `agent` (the Agent tool's `subagent_type`), `tool_error`, `skill` (Skill tool or a
+session id and time, never content (except a `tool_error`'s `detail`: the first 100 characters of the failing
+command or input), never network. Kinds: `tool`, `agent` (the Agent tool's `subagent_type`), `tool_error`, `skill` (Skill tool or a
 `SKILL.md` read), `command` (a `/name` prompt), `compaction`, `handoff` (an `auto-handoff` doc written),
 `subagent_writes` (Edit/Write calls a finished subagent made), and `verdict` / `task_done` / `findings` from done-gate
 (`findings` carries review findings' text for `/retro`; the report counts it as an event only).

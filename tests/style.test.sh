@@ -137,6 +137,36 @@ test_retro_command_has_note_and_flush() {
   ! grep -q '^disable-model-invocation: true' "$RETRO_CMD" || fail "retro note is not model-invocable"
 }
 
+test_retro_summary_prints_the_session_friction() {
+  local f=$T/claude/clibbi-stats.jsonl; mkdir -p "$T/claude"
+  ev() { jq -nc --arg s "$1" --arg k "$2" --arg n "$3" --arg d "${4-}" '{ts: "t", session: $s, kind: $k, name: $n} + (if $d == "" then {} else {detail: $d} end)' >>"$f"; }
+  ev s1 verdict passed; ev s1 verdict "problems found"; ev s1 verdict passed; ev s2 verdict "not verified"
+  for _ in 1 2 3; do ev s1 tool_error Bash "bun test"; done
+  ev s1 tool_error Bash ls; ev s1 tool_error Edit /a.ts; ev s1 tool_error Edit /a.ts; ev s2 tool_error Bash "bun test"
+  ev s1 compaction auto; ev s1 tool Bash
+  OUT=$(CLAUDE_CONFIG_DIR=$T/claude bash "$REPO/plugins/style/retro-summary.sh" s1)
+  expect_eq "$OUT" "Friction summary, session s1
+Gate verdicts: passed → problems found → passed
+Tool errors: Bash 4, Edit 2
+Failing 3+ times: Bash 3× \`bun test\`
+Compactions: 1
+Handoffs: 0"
+}
+
+test_retro_summary_without_stats_prints_none() {
+  OUT=$(CLAUDE_CONFIG_DIR=$T/none bash "$REPO/plugins/style/retro-summary.sh" s9)
+  expect_eq "$OUT" "Friction summary, session s9
+Gate verdicts: none
+Tool errors: none
+Failing 3+ times: none
+Compactions: 0
+Handoffs: 0"
+}
+
+test_retro_note_runs_the_summary_first() {
+  expect_contains "$(cat "$RETRO_CMD")" 'bash "${CLAUDE_PLUGIN_ROOT}/retro-summary.sh" "${CLAUDE_SESSION_ID}"'
+}
+
 test_nothing_flushes_automatically() {
   expect_contains "$(cat "$RETRO_CMD")" "Flush is user-invoked only"
   local hits

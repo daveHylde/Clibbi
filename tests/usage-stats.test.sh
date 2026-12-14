@@ -44,6 +44,19 @@ test_tool_failure_logs_tool_error() {
   expect_eq "$(lines tool_error)" '["Bash"]'
 }
 
+test_tool_error_detail_is_the_command_cut_to_100_chars() {
+  hook PostToolUseFailure Bash "$(jq -nc --arg c "bun  run"$'\n\t'"  test $(printf 'x%.0s' {1..120})" '{tool_name: "Bash", tool_input: {command: $c, description: "d"}}')"
+  local d; d=$(jq -r 'select(.kind == "tool_error") | .detail' "$STATS")
+  expect_eq "${#d}" 100
+  expect_eq "${d:0:16}" "bun run test xxx"
+}
+
+test_tool_error_detail_falls_back_to_first_string_then_json() {
+  hook PostToolUseFailure Edit '{"tool_name": "Edit", "tool_input": {"replace_all": true, "file_path": "/a/b.ts", "old_string": "x"}}'
+  hook PostToolUseFailure Foo '{"tool_name": "Foo", "tool_input": {"n": 1}}'
+  expect_eq "$(jq -r 'select(.kind == "tool_error") | .detail' "$STATS" | paste -sd' ')" '/a/b.ts {"n":1}'
+}
+
 test_slash_prompt_logs_command() {
   hook UserPromptSubmit '' '{"prompt": "/sitrep:setup full"}'
   hook UserPromptSubmit '' '{"prompt": "fix the /tmp path"}'
