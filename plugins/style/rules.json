@@ -118,13 +118,13 @@
   },
   {
     "id": "retro-notes",
-    "title": "Note retro-worthy things with /retro note (opt-in)",
+    "title": "Sweep retro notes once with /retro note (opt-in)",
     "optIn": "CLIBBI_RETRO_NOTES",
     "markers": [
-      "note retro-worthy things any time with /retro note"
+      "sweep once with /retro note"
     ],
     "body": [
-      "Note retro-worthy things any time with /retro note, and sweep with /retro note at session end. Process improvements (rules, docs, checks, tooling) go to a retro note, never an issue or a side PR."
+      "When your goal is done, or before a handoff, sweep once with /retro note. Process improvements (rules, docs, checks, tooling) go to a retro note, never an issue or a side PR."
     ]
   }
 ]

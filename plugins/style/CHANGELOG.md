@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.8.1 - 2026-12-14
+
+- `retro-notes` rule is end-only: sweep once with `/retro note` when the goal is done or before a handoff, not any time mid-session. `/style:retro note` says the same.
+- `/style:retro note` first runs `retro-summary.sh`: the session's friction summary from the usage-stats file (gate verdicts in order, tool errors, commands failing 3+ times, compactions, handoffs), in the same format as Pibbi's.
+
 ## 0.8.0 - 2026-12-14
 
 - Opt-in `retro-notes` rule, injected only with `CLIBBI_RETRO_NOTES=1`: note retro-worthy things with `/retro note`; process improvements go to a retro note, never an issue or a side PR. Rules may carry `optIn: <ENV_VAR>`.
