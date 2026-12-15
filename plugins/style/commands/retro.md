@@ -1,5 +1,5 @@
 ---
-description: "Retro notes as `retro-note` issues. `/style:retro note`: once, when the goal is done or before a handoff, note this session's retro-worthy things, cheaply. `/style:retro` (or `flush`): the real retro, user-invoked only, on this repo's open notes — grill them and land one PR; `/style:retro all`: the same for every open note involving you."
+description: "Retro notes as `retro-note` issues. `/style:retro note`: once, when the goal is done or before a handoff, note this session's retro-worthy things, cheaply. `/style:retro` (or `flush`): the real retro, user-invoked only, on this repo's open notes — grill them and land one PR; `/style:retro all`: the same for every open note under you and your orgs."
 argument-hint: "[flush|all|note] [context]"
 ---
 
@@ -10,9 +10,10 @@ Notes are shared with Pi's Pibbi `/retro`; keep their label and body format exac
 
 ## Note format
 
-- A note is a GitHub issue in `<repo>` labelled `retro-note`. `<repo>`: the current repo's `owner/name`
-  (`gh repo view --json nameWithOwner -q .nameWithOwner`); outside a repo, or in one without GitHub issues,
-  `daveHylde/Clibbi`. Create the label once if missing:
+- A note is a GitHub issue in `<repo>` labelled `retro-note`. `<repo>`: the origin remote's `owner/name`
+  (`gh repo view "$(git remote get-url origin)" --json nameWithOwner,hasIssuesEnabled,viewerPermission`, never gh's
+  default repo, which in a fork is upstream); outside a repo, or when issues are off or `viewerPermission` is not
+  `WRITE`, `MAINTAIN` or `ADMIN`, `daveHylde/Clibbi`. Stats lines' `repo` is the `name` part alone. Create the label once if missing:
   `gh label create retro-note -R <repo> --color C5DEF5 --description "Retro note: a process improvement for /retro to grill" 2>/dev/null || true`.
   A note never gets a triage label (`ready-for-agent`, `needs-triage`, …): only this command works it.
 - Notes are public. Write every note as a proper issue anyone may read, whatever the repo's visibility: never a
@@ -38,11 +39,13 @@ means a timeout or similar. Never copy raw command detail into a note beyond wha
 the transcript and use no subagent. Write no code, open no PR and no other issue, show no card.
 
 First list the open notes, one line each:
-`gh issue list -R <repo> --label retro-note --state open --limit 200 --json number,title`. That is all you read,
-apart from the one note you merge into:
+`gh issue list -R <repo> --label retro-note --state open --limit 200 --json number,title`, and per snag the other
+open issues: `gh issue list -R <repo> --state open --search "<two or three key words> in:title" --json number,title`.
+That is all you read, apart from the one issue you merge into:
 
-- A title already covers the snag: comment `## <YYYY-MM-DD>` with the new public-safe evidence and raise the
-  body's `**Seen:**` by one (`gh issue edit <n> -R <repo> --body-file …`).
+- A note's title already covers the snag: comment `## <YYYY-MM-DD>` with the new public-safe evidence, then
+  re-read the body and raise its `**Seen:**` by one (`gh issue edit <n> -R <repo> --body-file …`).
+- Another open issue covers it: comment the evidence there; open no note.
 - Otherwise: `gh issue create -R <repo> --label retro-note --title "<title>" --body-file …`.
 
 Reply with one line per note opened or merged into (its URL), or that there was nothing to note.
@@ -53,7 +56,8 @@ Flush is user-invoked only. If you invoked this command yourself rather than the
 (a rule, a hook, an orchestrator or another agent asked), stop and say so: nothing flushes automatically.
 
 Scope: `flush` covers only `<repo>`'s open notes and findings; `all` covers every open note
-`gh search issues --label retro-note --state open --involves @me --limit 200` finds, and every repo's findings.
+`gh search issues --label retro-note --state open --limit 200` finds with `--owner` for you and each org in
+`gh org list`, and every repo's findings.
 Every step stays inside the scope. The cutoff file is `${CLAUDE_CONFIG_DIR:-~/.claude}/clibbi-retro-last-flush`
 (the stats are per machine, so it is too), lines `<owner/name> <ISO-8601>` and `all <ISO-8601>`. Each repo's cutoff
 is the later of its line and the `all` line; no line in either: all.

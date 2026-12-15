@@ -132,8 +132,8 @@ test_retro_command_has_note_and_flush() {
   expect_eq "$(sed -n 's/^  - `\*\*\([A-Za-z]*\):\*\*.*/\1/p' "$RETRO_CMD" | paste -sd' ')" "Kind Seen Big"
   for w in "gh issue list -R <repo> --label retro-note --state open --limit 200 --json number,title" \
     "gh issue create -R <repo> --label retro-note" "open no PR and no other issue" "## Evidence" \
-    "comment \`## <YYYY-MM-DD>\` with the new public-safe evidence and raise the
-  body's \`**Seen:**\` by one"; do
+    "comment \`## <YYYY-MM-DD>\` with the new public-safe evidence, then
+  re-read the body and raise its \`**Seen:**\` by one"; do
     expect_contains "$c" "$w"
   done
   ! grep -q 'CLIBBI_RETRO_NOTES_DIR\|<dir>\|session8' "$RETRO_CMD" || fail "retro still names the notes dir"
@@ -141,7 +141,13 @@ test_retro_command_has_note_and_flush() {
   expect_contains "$c" 'argument-hint: "[flush|all|note] [context]"'
   expect_contains "$c" "or \`flush\`
 for this \`<repo>\` only (also when it is empty or any other word"
-  expect_contains "$c" "gh search issues --label retro-note --state open --involves @me --limit 200"
+  expect_contains "$c" "gh search issues --label retro-note --state open --limit 200\` finds with \`--owner\` for you and each org in"
+  # an unlabelled issue on the same snag gets the evidence instead of a duplicate note
+  expect_contains "$c" "--search \"<two or three key words> in:title\""
+  expect_contains "$c" "Another open issue covers it: comment the evidence there; open no note."
+  # the origin remote, never gh's default (upstream in a fork); no write access falls back to Clibbi
+  expect_contains "$c" 'gh repo view "$(git remote get-url origin)" --json nameWithOwner,hasIssuesEnabled,viewerPermission'
+  expect_contains "$c" "Stats lines' \`repo\` is the \`name\` part alone."
   # stats are per machine, so the cutoff is; all and one repo honour each other's newer cutoff
   expect_contains "$c" "\${CLAUDE_CONFIG_DIR:-~/.claude}/clibbi-retro-last-flush"
   expect_contains "$c" "Each repo's cutoff
