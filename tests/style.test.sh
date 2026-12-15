@@ -99,7 +99,7 @@ test_leaves_code_review_to_the_done_gate() {
   [[ "$CTX" != *"After code changes →"* ]] || fail "old reviewer rule still injected"
 }
 
-RETRO="When your goal is done, or before a handoff, sweep once with /retro note. Process improvements (rules, docs, checks, tooling) go to a retro note, never an issue or a side PR."
+RETRO="When your goal is done, or before a handoff, sweep once with /retro note. Process improvements (rules, docs, checks, tooling) go to a retro note, never a side PR or another issue."
 
 test_retro_notes_rule_is_off_by_default() {
   unset CLIBBI_RETRO_NOTES; rules
@@ -120,27 +120,35 @@ test_retro_command_has_note_and_flush() {
   [ -f "$RETRO_CMD" ] || fail "missing commands/retro.md"
   grep -qx '## note' "$RETRO_CMD" || fail "retro has no note mode"
   grep -qx '## flush' "$RETRO_CMD" || fail "retro has no flush mode"
-  expect_contains "$(cat "$RETRO_CMD")" "<dir>/<repo>/<date>-<session>-<slug>.md"
-  expect_contains "$(cat "$RETRO_CMD")" "CLIBBI_RETRO_NOTES_DIR"
-  expect_contains "$(cat "$RETRO_CMD")" "- \`title\`: one line"
-  expect_contains "$(cat "$RETRO_CMD")" "- \`seen\`: how many times"
-  # the parts shared with Pibbi's /retro
   local c; c=$(cat "$RETRO_CMD")
-  for k in title kind big seen session evidence status pr; do grep -qn "^  - \`$k\`" "$RETRO_CMD" || fail "no $k key"; done
-  expect_eq "$(sed -n 's/^  - `\([a-z]*\)`:.*/\1/p' "$RETRO_CMD" | grep -xE 'title|kind|big|seen|session|evidence|status|pr' | paste -sd' ')" \
-    "title kind big seen session evidence status pr"
-  for w in "rev-parse --show-prefix" "pull --rebase --autostash" "git push origin HEAD:main" "git reset --keep origin/main" \
-    "<mode>: <repo>: <title or summary>" "<dir>/.last-flush" "<dir>/<repo>/.last-flush" "pi <ISO-8601>" "claude <ISO-8601>"; do
+  # the parts shared with Pibbi's /retro: a retro-note issue, public-safe, Kind/Seen/Big then evidence
+  expect_contains "$c" "A note is a GitHub issue in \`<repo>\` labelled \`retro-note\`"
+  expect_contains "$c" "\`daveHylde/Clibbi\`"
+  expect_contains "$c" "gh label create retro-note -R <repo>"
+  expect_contains "$c" "A note never gets a triage label"
+  expect_contains "$c" "Notes are public. Write every note as a proper issue anyone may read, whatever the repo's visibility: never a
+  session id, transcript, log or home path, hostname, username, token, secret, raw command line"
+  expect_contains "$c" "nor another repo's private code or data"
+  expect_eq "$(sed -n 's/^  - `\*\*\([A-Za-z]*\):\*\*.*/\1/p' "$RETRO_CMD" | paste -sd' ')" "Kind Seen Big"
+  for w in "gh issue list -R <repo> --label retro-note --state open --limit 200 --json number,title" \
+    "gh issue create -R <repo> --label retro-note" "open no PR and no other issue" "## Evidence" \
+    "comment \`## <YYYY-MM-DD>\` with the new public-safe evidence and raise the
+  body's \`**Seen:**\` by one"; do
     expect_contains "$c" "$w"
   done
-  # bare /style:retro flushes this repo; all flushes every repo; note only by name
+  ! grep -q 'CLIBBI_RETRO_NOTES_DIR\|<dir>\|session8' "$RETRO_CMD" || fail "retro still names the notes dir"
+  # bare /style:retro flushes this repo; all flushes every note involving you; note only by name
   expect_contains "$c" 'argument-hint: "[flush|all|note] [context]"'
   expect_contains "$c" "or \`flush\`
 for this \`<repo>\` only (also when it is empty or any other word"
-  # all honours a one-repo flush's newer cutoff, so dropped findings never come back
-  expect_contains "$c" "Each repo's cutoff is the
-later \`claude\` timestamp of \`<dir>/<repo>/.last-flush\` and \`<dir>/.last-flush\`"
-  expect_contains "$c" "\`all\` commits as \`flush: all: <summary>\`"
+  expect_contains "$c" "gh search issues --label retro-note --state open --involves @me --limit 200"
+  # stats are per machine, so the cutoff is; all and one repo honour each other's newer cutoff
+  expect_contains "$c" "\${CLAUDE_CONFIG_DIR:-~/.claude}/clibbi-retro-last-flush"
+  expect_contains "$c" "Each repo's cutoff
+is the later of its line and the \`all\` line; no line in either: all."
+  # merged PRs close notes; drops and duplicates close as not planned
+  expect_contains "$c" "its body saying \`Fixes <owner/name>#<n>\` per note"
+  expect_contains "$c" "drop closes the note \`--reason \"not planned\"\`"
   # note must stay model-invocable so the opt-in rule can drive it
   ! grep -q '^disable-model-invocation: true' "$RETRO_CMD" || fail "retro note is not model-invocable"
 }

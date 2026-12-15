@@ -82,11 +82,11 @@ and the files they `@import`. Disable the plugin to turn it off.
 
 Retro notes: `/style:retro note` (bare `/retro note` when unambiguous; `/retro` alone is the `pb` retro skill)
 first prints the session's friction summary from the usage-stats file (gate verdicts, tool errors, commands
-failing 3+ times, compactions, handoffs), then writes one note per retro-worthy item to `<dir>/<repo>/`, or bumps `seen` on an open note with the same title.
-`<dir>` is `CLIBBI_RETRO_NOTES_DIR` (default `~/.local/share/retro-notes`), shared with Pibbi on Pi; when it is a
-git repo, notes are pulled, committed and pushed through it. Only you run `/style:retro` (or `flush`): it grills you on
-the current repo's open notes and repeated done-gate findings and lands one PR; `/style:retro all` does it for every repo. The opt-in `retro-notes` rule, which
-tells the model to sweep once with `/style:retro note` when its goal is done or before a handoff, and never to open an issue or side PR for a process improvement, ships
+failing 3+ times, compactions, handoffs), then opens one `retro-note` issue per retro-worthy item in the current repo (outside one, `daveHylde/Clibbi`), or
+comments and bumps `Seen` on an open note with the same title. Notes are shared with Pibbi on Pi and written to be
+public: no session ids, local paths, secrets, raw commands or another repo's private data. Only you run `/style:retro` (or `flush`): it grills you on
+the current repo's open notes and repeated done-gate findings and lands one PR; `/style:retro all` does it for every open note involving you; built notes close through the PR's `Fixes` lines. The opt-in `retro-notes` rule, which
+tells the model to sweep once with `/style:retro note` when its goal is done or before a handoff, and never to open a side PR or another issue for a process improvement, ships
 only with `CLIBBI_RETRO_NOTES=1` in the `env` of your user or project `settings.json`.
 
 ### done-gate
