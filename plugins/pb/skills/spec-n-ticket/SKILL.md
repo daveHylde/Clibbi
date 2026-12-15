@@ -20,7 +20,6 @@ and do not move on to step 2.
 Run `/to-tickets` on the spec from step 1, the same way: the `Skill` tool, or, if Claude Code blocks it, ask the user
 to type `/to-tickets` and follow it.
 
-The context-nudge hook fires only when the user types `/to-tickets`. If you ran it through the `Skill` tool, use the
-`auto-handoff` skill yourself once the tickets are published (its speccing → implementation step).
 
-Done when the spec and its tickets are published. Close with the spec link and one line per ticket link.
+Done when the spec and its tickets are published. Close with the spec link and one line per ticket link, then stop:
+no code and no implementation kickoff or handoff; the user starts implementation in a session of their own.

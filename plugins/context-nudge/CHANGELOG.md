@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.7.0 - 2026-12-15
+
+- `/to-tickets` no longer triggers the implementation kickoff: the `after-to-tickets` hook is gone, and `auto-handoff` runs only when the user asks to implement published tickets.
+
 ## 0.6.2 - 2026-12-09
 
 - The implementation kickoff matches `/pb:to-tickets`, following the `skills` → `pb` plugin rename.

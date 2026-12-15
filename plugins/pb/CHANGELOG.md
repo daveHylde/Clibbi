@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.16.1 - 2026-12-15
+
+- `to-tickets`, `spec-owner` and `spec-n-ticket`: `/to-tickets` writes tickets only and stops; no code, prefactoring,
+  branch or implementation kickoff.
+
 ## 0.16.0 - 2026-12-13
 
 - `retro`: new candidate category, unused features, from the last section of `/usage-stats:stats` (installed
