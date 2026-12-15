@@ -17,7 +17,9 @@ Notes are shared with Pi's Pibbi `/retro`; keep their label and body format exac
   A note never gets a triage label (`ready-for-agent`, `needs-triage`, …): only this command works it.
 - No issues to write to (outside a repo, issues off, or `viewerPermission` not `WRITE`, `MAINTAIN` or `ADMIN`, as
   on a machine with no repo of its own): the note is a local file instead, `~/.retro-notes/<folder>/<slug>.md`,
-  `<folder>` the repo folder's name or `global` outside a repo, shared with Pibbi. It starts `# <title>`, then the
+  `<folder>` `<repo>`'s `name` part, else the main checkout's folder name
+  (`basename "$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")"`, the same from every worktree),
+  or `global` outside a repo, shared with Pibbi. It starts `# <title>`, then the
   same body; a merge appends a `## <YYYY-MM-DD>` section instead of a comment. Every `gh issue` step below acts on
   the file: list = the folder's `# ` lines, close or drop = delete the file.
 - Notes are public. Write every note as a proper issue anyone may read, whatever the repo's visibility: never a

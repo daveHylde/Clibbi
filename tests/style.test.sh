@@ -126,6 +126,8 @@ test_retro_command_has_note_and_flush() {
   # no repo or no write access (a machine without a dotfiles repo): a local file, shared with Pibbi
   expect_contains "$c" "the note is a local file instead, \`~/.retro-notes/<folder>/<slug>.md\`"
   expect_contains "$c" "close or drop = delete the file"
+  # one folder per repo, not per worktree
+  expect_contains "$c" "the same from every worktree"
   expect_contains "$c" "plus every local note under \`~/.retro-notes/\`"
   ! grep -q 'daveHylde/Clibbi' "$RETRO_CMD" || fail "retro still falls back to Clibbi's repo"
   expect_contains "$c" "gh label create retro-note -R <repo>"
