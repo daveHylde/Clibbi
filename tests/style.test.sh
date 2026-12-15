@@ -123,7 +123,11 @@ test_retro_command_has_note_and_flush() {
   local c; c=$(cat "$RETRO_CMD")
   # the parts shared with Pibbi's /retro: a retro-note issue, public-safe, Kind/Seen/Big then evidence
   expect_contains "$c" "A note is a GitHub issue in \`<repo>\` labelled \`retro-note\`"
-  expect_contains "$c" "\`daveHylde/Clibbi\`"
+  # no repo or no write access (a machine without a dotfiles repo): a local file, shared with Pibbi
+  expect_contains "$c" "the note is a local file instead, \`~/.retro-notes/<folder>/<slug>.md\`"
+  expect_contains "$c" "close or drop = delete the file"
+  expect_contains "$c" "plus every local note under \`~/.retro-notes/\`"
+  ! grep -q 'daveHylde/Clibbi' "$RETRO_CMD" || fail "retro still falls back to Clibbi's repo"
   expect_contains "$c" "gh label create retro-note -R <repo>"
   expect_contains "$c" "A note never gets a triage label"
   expect_contains "$c" "Notes are public. Write every note as a proper issue anyone may read, whatever the repo's visibility: never a

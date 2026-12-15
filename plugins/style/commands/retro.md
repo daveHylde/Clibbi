@@ -12,10 +12,14 @@ Notes are shared with Pi's Pibbi `/retro`; keep their label and body format exac
 
 - A note is a GitHub issue in `<repo>` labelled `retro-note`. `<repo>`: the origin remote's `owner/name`
   (`gh repo view "$(git remote get-url origin)" --json nameWithOwner,hasIssuesEnabled,viewerPermission`, never gh's
-  default repo, which in a fork is upstream); outside a repo, or when issues are off or `viewerPermission` is not
-  `WRITE`, `MAINTAIN` or `ADMIN`, `daveHylde/Clibbi`. Stats lines' `repo` is the `name` part alone. Create the label once if missing:
+  default repo, which in a fork is upstream). Stats lines' `repo` is the `name` part alone. Create the label once if missing:
   `gh label create retro-note -R <repo> --color C5DEF5 --description "Retro note: a process improvement for /retro to grill" 2>/dev/null || true`.
   A note never gets a triage label (`ready-for-agent`, `needs-triage`, …): only this command works it.
+- No issues to write to (outside a repo, issues off, or `viewerPermission` not `WRITE`, `MAINTAIN` or `ADMIN`, as
+  on a machine with no repo of its own): the note is a local file instead, `~/.retro-notes/<folder>/<slug>.md`,
+  `<folder>` the repo folder's name or `global` outside a repo, shared with Pibbi. It starts `# <title>`, then the
+  same body; a merge appends a `## <YYYY-MM-DD>` section instead of a comment. Every `gh issue` step below acts on
+  the file: list = the folder's `# ` lines, close or drop = delete the file.
 - Notes are public. Write every note as a proper issue anyone may read, whatever the repo's visibility: never a
   session id, transcript, log or home path, hostname, username, token, secret, raw command line or output beyond
   the friction summary, nor another repo's private code or data. Evidence is public-safe: `path:line` in `<repo>`,
@@ -57,7 +61,8 @@ Flush is user-invoked only. If you invoked this command yourself rather than the
 
 Scope: `flush` covers only `<repo>`'s open notes and findings; `all` covers every open note
 `gh search issues --label retro-note --state open --limit 200` finds with `--owner` for you and each org in
-`gh org list`, and every repo's findings.
+`gh org list`, plus every local note under `~/.retro-notes/`, and every repo's findings; `flush` also takes its own
+`<folder>`'s local notes.
 Every step stays inside the scope. The cutoff file is `${CLAUDE_CONFIG_DIR:-~/.claude}/clibbi-retro-last-flush`
 (the stats are per machine, so it is too), lines `<owner/name> <ISO-8601>` and `all <ISO-8601>`. Each repo's cutoff
 is the later of its line and the `all` line; no line in either: all.
@@ -84,7 +89,8 @@ is the later of its line and the `all` line; no line in either: all.
 4. After the user confirms, build every confirmed note (no cap):
    - a code repo: one worktree and one PR for all its notes, its body saying `Fixes <owner/name>#<n>` per note,
      shipped with `/pb:shippediduda`; the merge closes the notes,
-   - dotfiles (`~/dotfiles`): one commit on `main`, pushed, then `gh issue close <n> --comment "<commit URL>"`.
+   - dotfiles (`~/dotfiles`): one commit on `main`, pushed, then `gh issue close <n> --comment "<commit URL>"`,
+   - a local note: delete its file once the change it names is made.
 
    Reword edits the title or body; drop closes the note `--reason "not planned"`; mark big sets `**Big:** yes`
    and leaves it open. Then set each in-scope repo's line in the cutoff file to now (UTC, ISO-8601), and for `all`

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.1 - 2026-12-15
+
+- Retro notes with no issues to write to (outside a repo, issues off, no write access) are local files in `~/.retro-notes/<repo folder or global>/`, shared with Pibbi, instead of issues in `daveHylde/Clibbi`. Flush reads them and deletes one once built or dropped.
+
 ## 0.10.0 - 2026-12-15
 
 - Retro notes are `retro-note` GitHub issues in the session's repo (outside one, `daveHylde/Clibbi`), shared with Pibbi and written to be public: no session ids, local paths, secrets, raw commands or another repo's private data. `note` merges into an open issue with the same title (dated comment, `Seen` bumped); flush closes notes through its PRs' `Fixes` lines, drops and duplicates as not planned, and keeps its cutoff in `clibbi-retro-last-flush` in the Claude config dir. `CLIBBI_RETRO_NOTES_DIR` is unused. The `retro-notes` rule now says "never a side PR or another issue".
