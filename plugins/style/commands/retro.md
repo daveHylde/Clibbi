@@ -1,48 +1,32 @@
 ---
-description: "Retro notes. `/style:retro note`: once, when the goal is done or before a handoff, note this session's retro-worthy things, cheaply. `/style:retro` (or `flush`): the real retro, user-invoked only, on this repo's open notes — grill them and land one PR; `/style:retro all`: the same for every repo."
+description: "Retro notes as `retro-note` issues. `/style:retro note`: once, when the goal is done or before a handoff, note this session's retro-worthy things, cheaply. `/style:retro` (or `flush`): the real retro, user-invoked only, on this repo's open notes — grill them and land one PR; `/style:retro all`: the same for every open note under you and your orgs."
 argument-hint: "[flush|all|note] [context]"
 ---
 
 Mode and context: "$ARGUMENTS". The first word picks the mode: `note`; `all` (flush every repo); or `flush`
 for this `<repo>` only (also when it is empty or any other word; then the whole text is context).
 
-Notes are shared with Pi's Pibbi `/retro`; keep their path and format exactly as below.
-
-## Notes dir
-
-`<dir>` is `$CLIBBI_RETRO_NOTES_DIR` with `~` expanded, default `~/.local/share/retro-notes`:
-`dir=${CLIBBI_RETRO_NOTES_DIR:-$HOME/.local/share/retro-notes}; dir=${dir/#\~/$HOME}`.
-
-When `<dir>` is the top of a git repo (`git -C "$dir" rev-parse --show-prefix` succeeds and prints nothing), notes
-travel between machines through it:
-
-- Pull before reading: `git -C "$dir" pull --rebase --autostash`.
-- After writing, `git add` only the files this run wrote, merged into or deleted (never `add -A`), commit with the
-  message `<mode>: <repo>: <title or summary>` (mode `note` or `flush`; `all` commits as `flush: all: <summary>`), and `git push origin HEAD:main`.
-- A rejected push: pull with rebase as above and push again. A rebase conflict: `git rebase --abort`,
-  `git reset --keep origin/main`, then redo the write or merge (a lost append is acceptable).
-
-Not a git repo: notes stay local.
+Notes are shared with Pi's Pibbi `/retro`; keep their label and body format exactly as below.
 
 ## Note format
 
-- One note per item; a new note is always a new file (concurrent writers never collide), the only edit is the
-  merge in `note` below: `<dir>/<repo>/<date>-<session>-<slug>.md`.
-  - `<repo>`: the name the done gate gives its `findings` lines' `repo`. With an origin remote: its URL minus a
-    trailing `/` and `.git`, the part after the last `/` or `:`. Without: the basename of
-    `git rev-parse --path-format=absolute --git-common-dir` minus a trailing `/.git`. `global` outside a repo.
-  - `<date>`: local `YYYY-MM-DD`. `<session>`: the first 8 characters of the session id (`${CLAUDE_SESSION_ID}`).
-    `<slug>`: kebab-case, at most 6 words. If the file exists, append `-2`, `-3`, ….
-- Frontmatter, keys in this order:
-  - `title`: one line naming the snag
-  - `kind`: `check` | `rule` | `doc` | `tool`
-  - `big`: `true` | `false` (true: too large for a flush to build in passing)
-  - `seen`: how many times it came up; a new note starts at `1`
-  - `session`: the full session id, `${CLAUDE_SESSION_ID}`
-  - `evidence`: YAML list of strings: `file:line`, log paths, PR or issue URLs, the session transcript path
-  - `status`: absent until a flush sets `in-pr`, `built` or `dropped`; a note without one is open
-  - `pr`: the PR URL, set with `in-pr`
-- Body: free-form, with as much evidence as is useful (log lines, diffs, `file:line`).
+- A note is a GitHub issue in `<repo>` labelled `retro-note`. `<repo>`: the origin remote's `owner/name`
+  (`gh repo view "$(git remote get-url origin)" --json nameWithOwner,hasIssuesEnabled,viewerPermission`, never gh's
+  default repo, which in a fork is upstream); outside a repo, or when issues are off or `viewerPermission` is not
+  `WRITE`, `MAINTAIN` or `ADMIN`, `daveHylde/Clibbi`. Stats lines' `repo` is the `name` part alone. Create the label once if missing:
+  `gh label create retro-note -R <repo> --color C5DEF5 --description "Retro note: a process improvement for /retro to grill" 2>/dev/null || true`.
+  A note never gets a triage label (`ready-for-agent`, `needs-triage`, …): only this command works it.
+- Notes are public. Write every note as a proper issue anyone may read, whatever the repo's visibility: never a
+  session id, transcript, log or home path, hostname, username, token, secret, raw command line or output beyond
+  the friction summary, nor another repo's private code or data. Evidence is public-safe: `path:line` in `<repo>`,
+  PR and issue URLs, a short quoted error message with any secret, path or private name cut. Generalise what a
+  private session taught ("a .NET test project", not its name).
+- Title: one line naming the snag. Body, in this order:
+  - `**Kind:** check` (`check` | `rule` | `doc` | `tool`)
+  - `**Seen:** 1` (how many times it came up)
+  - `**Big:** no` (`yes`: too large for a flush to build in passing)
+  - what went wrong or cost time, and the change that would prevent it
+  - `## Evidence`, a list of public-safe evidence
 
 ## note
 
@@ -52,56 +36,56 @@ the usage-stats file (gate verdicts in order, tool errors, commands failing 3+ t
 From that summary and your own memory, note the retro-worthy items: friction, mistakes an automated check could have
 caught, a missing rule or doc, a tool that misbehaved. Two or more verdicts mean extra review rounds; "not verified"
 means a timeout or similar. Never copy raw command detail into a note beyond what the summary shows. Do not reread
-the transcript and use no subagent. Write no code, open no PR or issue, show no card.
+the transcript and use no subagent. Write no code, open no PR and no other issue, show no card.
 
-In a git `<dir>`, pull first. Per item, list the titles of the repo's open notes, one line
-each: `grep -L '^status:' "$dir/<repo>"/*.md | xargs -r grep -H '^title:'`. That is all you read, apart from the one note you
-merge into:
+First list the open notes, one line each:
+`gh issue list -R <repo> --label retro-note --state open --limit 200 --json number,title`, and per snag the other
+open issues: `gh issue list -R <repo> --state open --search "<two or three key words> in:title" --json number,title`.
+That is all you read, apart from the one issue you merge into:
 
-- A title already covers the snag: append a `## <YYYY-MM-DD> <session8>` block with the new evidence to that
-  note's body and bump its `seen`; keep its `session` and `evidence` frontmatter.
-- Otherwise: write a new note file.
+- A note's title already covers the snag: comment `## <YYYY-MM-DD>` with the new public-safe evidence, then
+  re-read the body and raise its `**Seen:**` by one (`gh issue edit <n> -R <repo> --body-file …`).
+- Another open issue covers it: comment the evidence there; open no note.
+- Otherwise: `gh issue create -R <repo> --label retro-note --title "<title>" --body-file …`.
 
-In a git `<dir>`, then commit and push the notes.
-
-Reply with one line per note written or merged into (its path), or that there was nothing to note.
+Reply with one line per note opened or merged into (its URL), or that there was nothing to note.
 
 ## flush
 
 Flush is user-invoked only. If you invoked this command yourself rather than the user typing it
 (a rule, a hook, an orchestrator or another agent asked), stop and say so: nothing flushes automatically.
 
-Scope: `flush` covers only this `<repo>`'s directory `<dir>/<repo>/` and its findings; `all` covers every repo
-directory under `<dir>`. Every step stays inside the scope. `.last-flush` files hold lines `pi <ISO-8601>` /
-`claude <ISO-8601>`: `<dir>/<repo>/.last-flush` per repo, `<dir>/.last-flush` for `all`. Each repo's cutoff is the
-later `claude` timestamp of `<dir>/<repo>/.last-flush` and `<dir>/.last-flush`; no file or no line in either: all.
+Scope: `flush` covers only `<repo>`'s open notes and findings; `all` covers every open note
+`gh search issues --label retro-note --state open --limit 200` finds with `--owner` for you and each org in
+`gh org list`, and every repo's findings.
+Every step stays inside the scope. The cutoff file is `${CLAUDE_CONFIG_DIR:-~/.claude}/clibbi-retro-last-flush`
+(the stats are per machine, so it is too), lines `<owner/name> <ISO-8601>` and `all <ISO-8601>`. Each repo's cutoff
+is the later of its line and the `all` line; no line in either: all.
 
-0. In a git `<dir>`, pull first.
-1. For in-scope notes with `status: in-pr`, check the PR (`gh pr view <url> --json state`). If it merged, set `status: built`.
-2. Delete the in-scope notes whose status is `built` or `dropped`.
-3. Repeated reviewer findings, from Claude Code's stats only: `${CLAUDE_CONFIG_DIR:-~/.claude}/clibbi-stats.jsonl`.
+1. Repeated reviewer findings, from Claude Code's stats only: `${CLAUDE_CONFIG_DIR:-~/.claude}/clibbi-stats.jsonl`.
    Its `"kind": "findings"` lines are done-gate code-review rounds whose reviewers found problems: `repo` names it,
-   `findings` lists `{reviewer, text}`, `ts` dates it. Read only in-scope repos' lines after their repo's cutoff. Group findings that describe the same mistake in 2 or more gate runs (same kind of problem, not the same
-   wording); a repeat within one run is not a repeat. Each group becomes a note candidate of kind `check`: one
-   deterministic check (lint rule, test, script in the repo's check command or CI) that would have caught all of
-   it. A finding that is a reviewer's own timeout or throttle report is no code mistake: when it repeats, propose
+   `findings` lists `{reviewer, text}`, `ts` dates it. Read only in-scope repos' lines after their repo's cutoff.
+   Group findings that describe the same mistake in 2 or more gate runs (same kind of problem, not the same
+   wording); a repeat within one run is not a repeat. Each group becomes a `check` note, opened or merged as in
+   `note`: one deterministic check (lint rule, test, script in the repo's check command or CI) that would have
+   caught all of it, citing reviewer, count, first and last date and two or three findings rewritten public-safe.
+   A finding that is a reviewer's own timeout or throttle report is no code mistake: when it repeats, propose
    raising the reviewer budget or splitting the diff, never a check.
-4. Read the `pb` plugin's `retro` skill (the newest
+2. Read the `pb` plugin's `retro` skill (the newest
    `${CLAUDE_CONFIG_DIR:-~/.claude}/plugins/cache/*/pb/*/skills/retro/SKILL.md`) as a lens only: judge notes by its
    candidate categories and Reference; do not follow its Steps.
-   Take the in-scope notes without a status, plus the step-3 candidates, ranked by `seen`
-   (highest first):
-   - drop what main already has (read the repo's current default branch),
-   - merge duplicates,
-   - open a cited session transcript only when a note needs more detail.
-5. Grill the user on the survivors in rounds with AskUserQuestion. One card per note or merged group, its
+   Take the in-scope open notes, ranked by `Seen` (highest first):
+   - close what main already has (`gh issue close <n> --reason completed --comment "<where main has it>"`),
+   - merge duplicates: add the evidence and `Seen` to one, close the rest `--reason "not planned"` naming it,
+   - read a note's comments only when it needs more detail.
+3. Grill the user on the survivors in rounds with AskUserQuestion. One card per note or merged group, its
    question carrying the note's gist and evidence; options build / reword / drop / mark big, the recommended one
    first. Notes that depend on another go in a later round.
-6. After the user confirms, build every confirmed note (no cap):
-   - a code repo: one worktree and one PR for all its notes, shipped with `/pb:shippediduda`,
-   - dotfiles (`~/dotfiles`): one commit on `main`, pushed.
+4. After the user confirms, build every confirmed note (no cap):
+   - a code repo: one worktree and one PR for all its notes, its body saying `Fixes <owner/name>#<n>` per note,
+     shipped with `/pb:shippediduda`; the merge closes the notes,
+   - dotfiles (`~/dotfiles`): one commit on `main`, pushed, then `gh issue close <n> --comment "<commit URL>"`.
 
-   Built notes get `status: in-pr` and `pr: <url>` (a dotfiles commit: `status: built`), dropped notes
-   `status: dropped`; `big` notes stay without a status. Then set the `claude` line of each in-scope repo's `<dir>/<repo>/.last-flush` (and, for `all`, of `<dir>/.last-flush`) to now
-   (UTC, ISO-8601), keeping the `pi` line. In a git `<dir>`, commit the status changes, deletions and
-   `.last-flush` once, and push.
+   Reword edits the title or body; drop closes the note `--reason "not planned"`; mark big sets `**Big:** yes`
+   and leaves it open. Then set each in-scope repo's line in the cutoff file to now (UTC, ISO-8601), and for `all`
+   the `all` line too, keeping the other lines.

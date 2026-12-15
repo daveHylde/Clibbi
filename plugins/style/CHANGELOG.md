@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.0 - 2026-12-15
+
+- Retro notes are `retro-note` GitHub issues in the session's repo (outside one, `daveHylde/Clibbi`), shared with Pibbi and written to be public: no session ids, local paths, secrets, raw commands or another repo's private data. `note` merges into an open issue with the same title (dated comment, `Seen` bumped); flush closes notes through its PRs' `Fixes` lines, drops and duplicates as not planned, and keeps its cutoff in `clibbi-retro-last-flush` in the Claude config dir. `CLIBBI_RETRO_NOTES_DIR` is unused. The `retro-notes` rule now says "never a side PR or another issue".
+
 ## 0.9.0 - 2026-12-15
 
 - `/style:retro` with no argument now flushes, scoped to the current repo's open notes and findings; `/style:retro all` flushes every repo; `note` must be named. Each scope keeps its own `.last-flush` (`<dir>/<repo>/.last-flush`, `<dir>/.last-flush` for `all`); a repo's cutoff is the later of the two.
