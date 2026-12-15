@@ -2,7 +2,7 @@
 
 ## 0.9.0 - 2026-12-15
 
-- `/style:retro` with no argument now flushes, scoped to the current repo's open notes and findings; `/style:retro all` flushes every repo; `note` must be named. Each scope keeps its own `.last-flush` (`<dir>/<repo>/.last-flush`, `<dir>/.last-flush` for `all`).
+- `/style:retro` with no argument now flushes, scoped to the current repo's open notes and findings; `/style:retro all` flushes every repo; `note` must be named. Each scope keeps its own `.last-flush` (`<dir>/<repo>/.last-flush`, `<dir>/.last-flush` for `all`); a repo's cutoff is the later of the two.
 
 ## 0.8.2 - 2026-12-14
 

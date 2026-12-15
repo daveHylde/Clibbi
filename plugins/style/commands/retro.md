@@ -18,7 +18,7 @@ travel between machines through it:
 
 - Pull before reading: `git -C "$dir" pull --rebase --autostash`.
 - After writing, `git add` only the files this run wrote, merged into or deleted (never `add -A`), commit with the
-  message `<mode>: <repo>: <title or summary>` (mode `note` or `flush`), and `git push origin HEAD:main`.
+  message `<mode>: <repo>: <title or summary>` (mode `note` or `flush`; `all` commits as `flush: all: <summary>`), and `git push origin HEAD:main`.
 - A rejected push: pull with rebase as above and push again. A rebase conflict: `git rebase --abort`,
   `git reset --keep origin/main`, then redo the write or merge (a lost append is acceptable).
 
@@ -72,16 +72,16 @@ Flush is user-invoked only. If you invoked this command yourself rather than the
 (a rule, a hook, an orchestrator or another agent asked), stop and say so: nothing flushes automatically.
 
 Scope: `flush` covers only this `<repo>`'s directory `<dir>/<repo>/` and its findings; `all` covers every repo
-directory under `<dir>`. Every step stays inside the scope. Its `.last-flush` (lines `pi <ISO-8601>` /
-`claude <ISO-8601>`) is `<dir>/<repo>/.last-flush`, or `<dir>/.last-flush` for `all`. The cutoff is the `claude`
-line's timestamp there, for one repo the later of that and `<dir>/.last-flush`'s; no file or no line anywhere: all.
+directory under `<dir>`. Every step stays inside the scope. `.last-flush` files hold lines `pi <ISO-8601>` /
+`claude <ISO-8601>`: `<dir>/<repo>/.last-flush` per repo, `<dir>/.last-flush` for `all`. Each repo's cutoff is the
+later `claude` timestamp of `<dir>/<repo>/.last-flush` and `<dir>/.last-flush`; no file or no line in either: all.
 
 0. In a git `<dir>`, pull first.
 1. For in-scope notes with `status: in-pr`, check the PR (`gh pr view <url> --json state`). If it merged, set `status: built`.
 2. Delete the in-scope notes whose status is `built` or `dropped`.
 3. Repeated reviewer findings, from Claude Code's stats only: `${CLAUDE_CONFIG_DIR:-~/.claude}/clibbi-stats.jsonl`.
    Its `"kind": "findings"` lines are done-gate code-review rounds whose reviewers found problems: `repo` names it,
-   `findings` lists `{reviewer, text}`, `ts` dates it. Read only in-scope repos' lines after the cutoff. Group findings that describe the same mistake in 2 or more gate runs (same kind of problem, not the same
+   `findings` lists `{reviewer, text}`, `ts` dates it. Read only in-scope repos' lines after their repo's cutoff. Group findings that describe the same mistake in 2 or more gate runs (same kind of problem, not the same
    wording); a repeat within one run is not a repeat. Each group becomes a note candidate of kind `check`: one
    deterministic check (lint rule, test, script in the repo's check command or CI) that would have caught all of
    it. A finding that is a reviewer's own timeout or throttle report is no code mistake: when it repeats, propose
@@ -102,6 +102,6 @@ line's timestamp there, for one repo the later of that and `<dir>/.last-flush`'s
    - dotfiles (`~/dotfiles`): one commit on `main`, pushed.
 
    Built notes get `status: in-pr` and `pr: <url>` (a dotfiles commit: `status: built`), dropped notes
-   `status: dropped`; `big` notes stay without a status. Then set the `claude` line of the scope's `.last-flush` to now
+   `status: dropped`; `big` notes stay without a status. Then set the `claude` line of each in-scope repo's `<dir>/<repo>/.last-flush` (and, for `all`, of `<dir>/.last-flush`) to now
    (UTC, ISO-8601), keeping the `pi` line. In a git `<dir>`, commit the status changes, deletions and
    `.last-flush` once, and push.

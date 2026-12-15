@@ -137,7 +137,10 @@ test_retro_command_has_note_and_flush() {
   expect_contains "$c" 'argument-hint: "[flush|all|note] [context]"'
   expect_contains "$c" "or \`flush\`
 for this \`<repo>\` only (also when it is empty or any other word"
-  expect_contains "$c" "the later of that and \`<dir>/.last-flush\`'s"
+  # all honours a one-repo flush's newer cutoff, so dropped findings never come back
+  expect_contains "$c" "Each repo's cutoff is the
+later \`claude\` timestamp of \`<dir>/<repo>/.last-flush\` and \`<dir>/.last-flush\`"
+  expect_contains "$c" "\`all\` commits as \`flush: all: <summary>\`"
   # note must stay model-invocable so the opt-in rule can drive it
   ! grep -q '^disable-model-invocation: true' "$RETRO_CMD" || fail "retro note is not model-invocable"
 }
