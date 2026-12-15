@@ -130,9 +130,14 @@ test_retro_command_has_note_and_flush() {
   expect_eq "$(sed -n 's/^  - `\([a-z]*\)`:.*/\1/p' "$RETRO_CMD" | grep -xE 'title|kind|big|seen|session|evidence|status|pr' | paste -sd' ')" \
     "title kind big seen session evidence status pr"
   for w in "rev-parse --show-prefix" "pull --rebase --autostash" "git push origin HEAD:main" "git reset --keep origin/main" \
-    "<mode>: <repo>: <title or summary>" "<dir>/.last-flush" "pi <ISO-8601>" "claude <ISO-8601>"; do
+    "<mode>: <repo>: <title or summary>" "<dir>/.last-flush" "<dir>/<repo>/.last-flush" "pi <ISO-8601>" "claude <ISO-8601>"; do
     expect_contains "$c" "$w"
   done
+  # bare /style:retro flushes this repo; all flushes every repo; note only by name
+  expect_contains "$c" 'argument-hint: "[flush|all|note] [context]"'
+  expect_contains "$c" "or \`flush\`
+for this \`<repo>\` only (also when it is empty or any other word"
+  expect_contains "$c" "the later of that and \`<dir>/.last-flush\`'s"
   # note must stay model-invocable so the opt-in rule can drive it
   ! grep -q '^disable-model-invocation: true' "$RETRO_CMD" || fail "retro note is not model-invocable"
 }
