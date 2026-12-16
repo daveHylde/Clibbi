@@ -3,7 +3,7 @@
 SKILLS="$REPO/plugins/pb/skills"
 
 test_ships_its_skills_with_matching_names() {
-  for s in spin-up-local stop-local spec-branch spec-owner shippediduda catch spec-n-ticket context7-mcp retro; do
+  for s in spin-up-local stop-local spec-branch spec-owner shippediduda catch spec-n-ticket context7-mcp retro merge-train; do
     [ -f "$SKILLS/$s/SKILL.md" ] || fail "missing $s/SKILL.md"
     expect_eq "$(sed -n 's/^name: //p' "$SKILLS/$s/SKILL.md" | head -1)" "$s"
   done
