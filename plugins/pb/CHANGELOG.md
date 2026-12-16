@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.17.0 - 2026-12-16
+
+- `merge-train`: new skill. A script lands a repo's auto-merge PRs one at a time where main requires up-to-date
+  branches and there is no merge queue: it levels the oldest BEHIND PR only while none has CI running, reruns a
+  failed PR's jobs once, pulls a PR that fails again, conflicts or sits blocked while green, and reports pulls and
+  merges to the overseer through herdr.
+
 ## 0.16.0 - 2026-12-13
 
 - `retro`: new candidate category, unused features, from the last section of `/usage-stats:stats` (installed
