@@ -70,3 +70,34 @@ test_non_user_prompt_and_empty_reply_do_nothing() {
   prompt 'fix the login test'
   expect_empty "$(calls)"
 }
+
+test_naming_session_loads_no_settings_plugins_or_mcp() {
+  stub 'Login Test'
+  sed -i '2i printf "%s\\n" "$*" >>"'"$T"'/args"' "$T/bin/claude"
+  prompt 'fix the login test'
+  expect_contains "$(cat "$T/args")" '--setting-sources= --strict-mcp-config --disable-slash-commands'
+}
+
+test_leading_dashes_stripped_from_name() {
+  stub '- --Fix Login'
+  prompt 'fix the login test'
+  expect_eq "$(calls)" 'tab rename w1:t0 Fix Login|pane rename w1:p2 Fix Login'
+}
+
+test_job_superseded_by_newer_prompt_does_not_rename() {
+  stub 'Old Work'
+  # A newer prompt's hook fires while this job waits on claude.
+  sed -i '2i echo newer >"'"$T"'/data/herdr-names/s1.job"' "$T/bin/claude"
+  prompt 'fix the login test'
+  expect_empty "$(calls)"
+  [ -f "$T/data/herdr-names/s1" ] && fail "superseded job saved its name"
+  return 0
+}
+
+test_detached_job_renames() {
+  stub 'Login Test'
+  unset HERDR_NAMES_SYNC
+  prompt 'fix the login test'
+  for _ in $(seq 50); do [ "$(calls)" = 'tab rename w1:t0 Login Test|pane rename w1:p2 Login Test' ] && return 0; sleep 0.1; done
+  fail "detached job never renamed: $(calls)"
+}

@@ -14,6 +14,9 @@ prompt=$(jq -r '.prompt // empty' <<<"$input" | head -c 2000)
 
 state="${CLAUDE_PLUGIN_DATA:-${TMPDIR:-/tmp}/herdr-names}/${session//[^A-Za-z0-9_-]/_}"
 mkdir -p "$(dirname "$state")"
+# Only the newest prompt's job may rename: each hook writes its own token, a job whose token was replaced stops.
+job="$$.$(date +%s%N)"
+printf '%s' "$job" >"$state.job"
 
 name_job() {
   local current ask name
@@ -24,11 +27,15 @@ Reply with the name only.
 
 Message:
 $prompt"
-  # The child is a headless session: no herdr ids, so its own prompt hook does nothing.
+  # The child is a bare headless session: no settings, plugins, hooks, MCP servers or skills, and no herdr ids.
+  # A leading dash would read as a herdr flag, so each word loses its leading dashes.
   name=$(env -u HERDR_PANE_ID -u HERDR_TAB_ID timeout 60 claude -p --model haiku --tools "" \
-    --no-session-persistence "$ask" </dev/null 2>/dev/null | head -n1 | tr -cd '[:alnum:] -' \
-    | awk '{ for (i = 1; i <= NF && i <= 3; i++) printf "%s%s", (i > 1 ? " " : ""), $i }' | cut -c1-30)
+    --no-session-persistence --setting-sources= --strict-mcp-config --disable-slash-commands "$ask" \
+    </dev/null 2>/dev/null | head -n1 | tr -cd '[:alnum:] -' \
+    | awk '{ n = 0; for (i = 1; i <= NF && n < 3; i++) { sub(/^-+/, "", $i); if ($i != "") printf "%s%s", (n++ ? " " : ""), $i } }' \
+    | cut -c1-30)
   [ -n "$name" ] || return 0
+  [ "$(cat "$state.job" 2>/dev/null)" = "$job" ] || return 0
   [ "$name" = "$current" ] && return 0
   printf '%s' "$name" >"$state"
   herdr tab rename "$HERDR_TAB_ID" "$name" >/dev/null
@@ -38,7 +45,7 @@ $prompt"
 if [ "${HERDR_NAMES_SYNC:-}" = 1 ]; then
   name_job
 else
-  export -f name_job; export state prompt
+  export -f name_job; export state prompt job
   setsid -f bash -c name_job </dev/null >/dev/null 2>&1
 fi
 exit 0
