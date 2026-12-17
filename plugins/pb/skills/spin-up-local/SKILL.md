@@ -34,11 +34,10 @@ Before starting each service, check its port: `ss -ltnp "sport = :<port>"`.
 
 ## 4. Start the services
 
-The **state dir** is `${XDG_STATE_HOME:-$HOME/.local/state}/spin-up-local/<repo>/<branch>` (`/` in the branch → `-`). Start each service detached in its own process group, so it outlives the tool call and stops as a unit:
+The **state dir** is `${XDG_STATE_HOME:-$HOME/.local/state}/spin-up-local/<repo>/<branch>` (`/` in the branch → `-`). Start each service detached in its own process group, so it outlives the tool call and stops as a unit. The service's shell records its own pid, which is the group id; `$!` would be `setsid`'s short-lived parent:
 
 ```bash
-cd "$checkout/<dir>" && setsid nohup <cmd> > "$state/<svc>.log" 2>&1 < /dev/null &
-echo $! > "$state/<svc>.pid"
+cd "$checkout/<dir>" && setsid -f sh -c 'echo $$ > "$0"; exec "$@"' "$state/<svc>.pid" <cmd> <args…> > "$state/<svc>.log" 2>&1 < /dev/null
 ```
 
 Start backends before the frontend. Then wait for each to be **ready**, with a timeout near its expected startup (a cold .NET or JVM build: a few minutes):
