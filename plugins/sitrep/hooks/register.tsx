@@ -688,8 +688,8 @@ function thumbStrip(ui: Pick<UI, 'Box' | 'Text' | 'Image' | 'Raster'>, L: Layout
 // --- Draft thumbnails: the images pasted into the prompt box, shown above it before the prompt is sent.
 // No API hands a plugin a draft's images, so a new `[Image #N]` chip is read off the clipboard it was pasted
 // from (wl-paste, else xclip). Inside herdr the paste comes from the herdr client's clipboard, which herdr saves
-// as a file per paste; the oldest recent file not yet shown is used instead, since the local clipboard may hold
-// another image. A dragged-in file is not on the clipboard and gets none.
+// as a file per paste; the newest file from the last few seconds is used instead, never the local clipboard,
+// which may hold another image. A dragged-in file is not on the clipboard and gets none.
 
 const draft = atom({ plugin: 'sitrep', key: 'draft' } as const, [])
 
@@ -703,16 +703,32 @@ const CLIPBOARD_IMAGE = [
   'else t=$(xclip -selection clipboard -t TARGETS -o 2>/dev/null | grep -m1 "^image/") && xclip -selection clipboard -t "$t" -o; fi',
 ].join('; ')
 
-/** herdr's saved pastes from the last minute, oldest first, one path per line. */
-const HERDR_PASTES = `d=/tmp/herdr-clipboard-images-$(id -u); [ -d "$d" ] && find "$d" -maxdepth 1 -type f -mmin -1 -printf '%T@ %p\\n' | sort -n | cut -d' ' -f2-`
+/** Inside herdr (HERDR_ENV=1): `herdr`, then each saved paste as `<mtime seconds> <path>`; outside, nothing. */
+const HERDR_PASTES = `[ "$HERDR_ENV" = 1 ] || exit 0; echo herdr; d=/tmp/herdr-clipboard-images-$(id -u); [ -d "$d" ] && find "$d" -maxdepth 1 -type f -printf '%T@ %p\\n'; true`
+
+/** How fresh a herdr paste must be to belong to a chip just noticed: the chip shows within moments of the paste. */
+const HERDR_PASTE_SECONDS = 10
 
 /** herdr paste files already shown for a chip. */
 const usedPastes = new Set<string>()
 
-/** The image just pasted through herdr, base64; '' outside herdr or when no unshown paste is recent. */
-async function herdrPaste($: Api): Promise<string> {
-  const files = (await sh($, HERDR_PASTES, '')).split('\n').filter(Boolean)
-  const file = files.find(f => !usedPastes.has(f))
+/** The newest paste among `<mtime> <path>` lines from the last HERDR_PASTE_SECONDS before `now` not in `used`. */
+export function freshPaste(lines: string[], now: number, used: ReadonlySet<string>): string | null {
+  const recent = lines
+    .map(l => ({ at: Number(l.slice(0, l.indexOf(' '))), path: l.slice(l.indexOf(' ') + 1) }))
+    .filter(p => p.path && !used.has(p.path) && now - p.at >= 0 && now - p.at <= HERDR_PASTE_SECONDS)
+    .sort((a, b) => b.at - a.at)
+  return recent[0]?.path ?? null
+}
+
+/**
+ * The image just pasted through herdr, base64: null outside herdr, '' inside it when no fresh paste file is found
+ * (the local clipboard may hold another image, so the chip then gets no thumbnail rather than a wrong one).
+ */
+async function herdrPaste($: Api): Promise<string | null> {
+  const [mark, ...lines] = (await sh($, HERDR_PASTES, '')).split('\n').filter(Boolean)
+  if (mark !== 'herdr') return null
+  const file = freshPaste(lines, Date.now() / 1000, usedPastes)
   if (!file) return ''
   usedPastes.add(file)
   return sh($, 'base64 -w0 "$(cat)"', file)
@@ -732,7 +748,7 @@ async function noticeDraft($: Api, text: string): Promise<void> {
     if (known[key] !== undefined || pending.has(key) || grabbing.has(key)) continue
     grabbing.add(key)
     try {
-      const base64 = (await herdrPaste($)) || (await sh($, `{ ${CLIPBOARD_IMAGE}; } | base64 -w0`, ''))
+      const base64 = (await herdrPaste($)) ?? (await sh($, `{ ${CLIPBOARD_IMAGE}; } | base64 -w0`, ''))
       if (base64) await makeThumbs($, key, [{ base64, label }])
       else await update($, thumbs, all => ({ ...all, [key]: null }))
     } finally {

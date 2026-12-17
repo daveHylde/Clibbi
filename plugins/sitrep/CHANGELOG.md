@@ -3,7 +3,7 @@
 ## 0.11.2 - 2026-12-17
 
 - Inside herdr, a draft's image thumbnail shows the image pasted through herdr (its saved paste file), not
-  whatever the local clipboard holds.
+  whatever the local clipboard holds; with no fresh paste file it shows none.
 
 ## 0.11.1 - 2026-12-14
 
