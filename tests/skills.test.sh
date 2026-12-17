@@ -83,10 +83,21 @@ test_daddy_keeps_one_workspace_per_repo_per_device() {
 
 test_daddy_holds_tab_one_and_kids_get_a_tab_each() {
   local f="$SKILLS/daddy/SKILL.md"
-  grep -qF 'alone in the **first tab**, labelled `daddy-<repo>` whatever daddy' "$f" || fail "daddy does not hold tab one"
+  grep -qF 'sits in the **first tab**, labelled `daddy-<repo>` whatever daddy' "$f" || fail "daddy does not hold tab one"
   grep -qF "herdr tab rename <daddy's tab> daddy-<repo>" "$f" || fail "daddy does not label its tab"
   grep -q 'every other pane has a tab of its own' "$f" || fail "kids may share a tab"
   grep -q 'Layout broken' "$f" || fail "Drive does not restore the layout"
+}
+
+test_daddy_keeps_an_overview_pane_beside_it() {
+  local f="$SKILLS/daddy/SKILL.md"
+  grep -qF 'with only its **overview pane** beside it on the right' "$f" || fail "daddy's tab has no overview pane"
+  grep -qF '<skill dir>/overview.sh ~/.claude/daddy/<owner_repo>.overview.md' "$f" || fail "overview pane does not run the viewer"
+  grep -q 'Rewrite it whole after' "$f" || fail "daddy does not keep the overview current"
+  for s in 'Tabs' 'Plan ahead' 'Waiting on you' 'Merge train' 'Needs triage'; do
+    grep -qF "**$s**:" "$f" || fail "overview lacks $s"
+  done
+  [ -x "$SKILLS/daddy/overview.sh" ] || fail "overview.sh missing or not executable"
 }
 
 test_daddy_asks_the_merge_mode_every_session() {

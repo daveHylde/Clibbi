@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.21.0 - 2026-12-17
+
+- `daddy`: an overview pane on the right of daddy's tab shows the run at a glance: end goal, merge mode, each tab's
+  kid, issue and next step, the plan ahead, what waits on the user, the merge train's queue and the untriaged issues.
+  Daddy rewrites `~/.claude/daddy/<owner_repo>.overview.md` after every ledger write; `overview.sh` redraws it live.
+
 ## 0.20.0 - 2026-12-17
 
 - `daddy`: new Layout. In the repo's workspace daddy sits alone in the first tab, labelled `daddy-<repo>` whatever it
