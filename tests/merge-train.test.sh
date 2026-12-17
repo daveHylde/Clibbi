@@ -145,8 +145,9 @@ test_enqueue_starts_the_train_when_none_runs() {
   grep -q 'started the train' <<<"$OUT" || fail "no train started: $OUT"
   for _ in $(seq 50); do grep -q 'queue: #9' "$T/state/merge-train/o_r/train.log" 2>/dev/null && break; sleep 0.1; done
   grep -q 'queue: #9 CLEAN' "$T/state/merge-train/o_r/train.log" || fail "train did not run a round"
-  pid=$(cat "$T/state/merge-train/o_r/pid")
-  for _ in $(seq 50); do kill -0 "$pid" 2>/dev/null || break; sleep 0.1; done
+  for _ in $(seq 50); do [ -e "$T/state/merge-train/o_r/pid" ] || break; sleep 0.1; done
+  pid=$(cat "$T/state/merge-train/o_r/pid" 2>/dev/null) && kill "$pid" 2>/dev/null && fail "the --once train did not exit"
+  true
 }
 
 test_enqueue_starts_no_second_train() {
@@ -169,4 +170,15 @@ test_reports_go_to_the_target_recorded_for_each_pr() {
   grep -q '^agent prompt overseer .*pulled #12' "$T/herdr.log" || fail "#12 report did not fall back to --notify"
   grep -q 'overseer .*#9' "$T/herdr.log" && fail "#9 report also went to the overseer"
   true
+}
+
+test_a_pr_that_merges_on_enqueue_is_still_reported() {
+  setup_train
+  hold_train_lock
+  echo '{"state":"MERGED"}' >"$T/gh/view-9.json"
+  run_enqueue 9 --notify kid9
+  kill "$HOLDER"; wait "$HOLDER" 2>/dev/null
+  echo '[]' >"$T/gh/prs.json"
+  run_train
+  grep -q '^agent prompt kid9 .*merged #9' "$T/herdr.log" || fail "merge not reported: $(cat "$T/herdr.log" 2>/dev/null)"
 }

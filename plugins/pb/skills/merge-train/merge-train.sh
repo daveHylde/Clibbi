@@ -39,9 +39,12 @@ mkdir -p "$state"
 touch "$state/targets"
 
 if [ "$cmd" = enqueue ]; then
-  gh pr merge "$pr" --squash --auto || exit 1
+  # A PR already mergeable may merge at once (or refuse auto-merge because it just did).
+  gh pr merge "$pr" --squash --auto || [ "$(gh pr view "$pr" --json state -q .state)" = MERGED ] || exit 1
   sed -i "/^$pr /d" "$state/targets"
   [ -n "$notify" ] && echo "$pr $notify" >>"$state/targets"
+  # Tracked now, so the train reports the merge even if the PR never shows up in its queue.
+  touch "$state/tracked"; grep -qx "$pr" "$state/tracked" || echo "$pr" >>"$state/tracked"
   if flock -n "$state/lock" true; then
     nohup "$0" "${train_args[@]}" >>"$state/train.log" 2>&1 </dev/null &
     echo "queued #$pr; started the train (pid $!, log $state/train.log)"
@@ -54,6 +57,7 @@ fi
 exec 9>"$state/lock"
 flock -n 9 || { echo "a train already runs for $repo" >&2; exit 3; }
 echo $$ >"$state/pid"
+trap 'rm -f "$state/pid"' EXIT
 
 log() { echo "$(date +%T) $*"; }
 
@@ -69,6 +73,7 @@ flush_outbox() {
   [ -s "$state/outbox" ] || return 0
   local to msg rest=()
   while IFS=$'\t' read -r to msg; do
+    [ -n "$msg" ] || continue # a line from before per-PR targets
     herdr agent prompt "$to" "$msg" >/dev/null 2>&1 || rest+=("$to"$'\t'"$msg")
   done <"$state/outbox"
   if [ ${#rest[@]} -gt 0 ]; then printf '%s\n' "${rest[@]}" >"$state/outbox"; else : >"$state/outbox"; fi

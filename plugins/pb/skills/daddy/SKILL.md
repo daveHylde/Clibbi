@@ -139,12 +139,14 @@ On `ready #N`:
 
 1. Check the PR: CI green (`gh pr checks <N>`), no open review threads. Not so → back to the kid with what is open.
 2. Apply the merge mode. Not cleared → ask the user, mark the kid `ready`, and wait for the answer.
-3. Make sure the train runs: `kill -0 $(cat <state dir>/pid)`. If it does not, start or restart it in its own tab in
-   the repo's workspace, never as a hidden background job:
+3. Make sure the train runs: it holds its lock while it does (`! flock -n <state dir>/lock true`). If it does not,
+   start or restart it in its own tab in the repo's workspace, never as a hidden background job, and wait until it
+   holds the lock, else the `enqueue` below starts a hidden one:
 
    ```bash
    pane=$(herdr tab create --workspace <ws> --cwd <checkout> --label merge-train --no-focus | jq -r .result.root_pane.pane_id)
    herdr pane run "$pane" "<skill dir>/../merge-train/merge-train.sh --notify daddy-<repo>"
+   timeout 30 sh -c 'while flock -n <state dir>/lock true; do sleep 1; done'
    ```
 
 4. Queue it from the checkout: `merge-train.sh enqueue <N> --notify daddy-<repo>` (squash auto-merge, reports to you).

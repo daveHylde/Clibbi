@@ -28,8 +28,8 @@ already runs". `enqueue` starts it in the background, logging to `train.log` the
 hand instead, `merge-train.sh --notify <name>` sends reports for PRs queued without a target to `<name>`; train
 options given to `enqueue` (`--hours`, `--interval`) pass on to the train it starts.
 
-It keeps running while the queue is empty, for 12 hours (`--hours`). Check it with `kill -0 $(cat <state dir>/pid)`
-and `tail` on the log; the next `enqueue` restarts it if it has stopped.
+It keeps running while the queue is empty, for 12 hours (`--hours`). It runs while its lock is held
+(`! flock -n <state dir>/lock true`); `tail` the log; the next `enqueue` restarts it if it has stopped.
 
 ## 3. Act on its reports
 
