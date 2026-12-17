@@ -37,6 +37,13 @@ test_spec_n_ticket_stops_on_cancel_at_the_spec_step() {
   grep -q '/to-spec' "$f" || fail "spec-n-ticket does not run /to-spec"
   grep -q '/to-tickets' "$f" || fail "spec-n-ticket does not run /to-tickets"
   grep -qiE 'cancel.*stop|stop.*cancel' "$f" || fail "spec-n-ticket does not stop on cancel at the spec step"
+  grep -q 'auto-handoff' "$f" && fail "spec-n-ticket hands off to implementation"
+  true
+}
+
+test_to_tickets_writes_tickets_only() {
+  grep -q '\*\*Tickets only.\*\*' "$SKILLS/to-tickets/SKILL.md" || fail "to-tickets does not say it writes tickets only"
+  grep -q 'Tickets only' "$SKILLS/spec-owner/SKILL.md" || fail "spec-owner does not keep /to-tickets to tickets"
 }
 
 test_retro_reads_transcripts_and_turns_repeated_findings_into_checks() {

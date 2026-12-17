@@ -8,6 +8,8 @@ disable-model-invocation: true
 
 Break a plan, spec, or conversation into a set of **tickets**: tracer-bullet vertical slices, each declaring the tickets that **block** it.
 
+**Tickets only.** This skill writes tickets and nothing else: no code, no prefactoring, no branch, worktree or PR, and no implementation kickoff or handoff afterwards. It ends when the tickets are published; implementing them is a separate session the user starts (`/implement` or `/implement-spec`).
+
 The issue tracker and triage label vocabulary should have been provided to you. If not, tell the user to run `/setup-matt-pocock-skills`.
 
 ## Process
@@ -20,7 +22,7 @@ Work from whatever is already in the conversation context. If the user passes a 
 
 If you have not already explored the codebase, do so to understand the current state of the code. Ticket titles and descriptions should use the project's domain glossary vocabulary, and respect ADRs in the area you're touching.
 
-Look for opportunities to prefactor the code to make the implementation easier. "Make the change easy, then make the easy change."
+Look for opportunities to prefactor the code to make the implementation easier, and plan them as the first tickets (do not make them now). "Make the change easy, then make the easy change."
 
 ### 3. Draft vertical slices
 
@@ -65,6 +67,10 @@ Publish the approved tickets. **How** depends on the tracker `/setup-matt-pocock
 Work the **frontier**: any ticket whose blockers are all done. For a purely linear chain that means top to bottom.
 
 Do NOT close or modify any parent issue.
+
+### 6. Stop
+
+Close with one line per published ticket (link or path) and end the turn. Do not start, offer or hand off implementation.
 
 <local-ticket-template>
 

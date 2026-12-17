@@ -54,5 +54,6 @@ The owner does what `subagents` mode does, with a Claude agent in a tab instead 
 
 ## /to-tickets
 
+- **Tickets only:** it publishes tickets and stops. It writes no code, opens no branch or worktree, launches no implementer and offers no implementation kickoff.
 - **Self-lint before publishing:** every ticket is self-sufficient. `/implement-spec` hands it to one fresh subagent that sees only the ticket and its spec link, so the ticket states the spec decisions and constraints it depends on, and how to verify it; that subagent never has to ask. Fix a failing ticket without asking the user, then publish.
 - **A ticket blocked by another spec's ticket belongs to that spec:** file it there (its parent and blocker point at that spec), not in this one, where it would hold up this spec's PR.

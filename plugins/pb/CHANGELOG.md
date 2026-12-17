@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.19.1 - 2026-12-17
+
+- `to-tickets`, `spec-owner` and `spec-n-ticket`: `/to-tickets` writes tickets only and stops; no code, prefactoring,
+  branch or implementation kickoff.
+
 ## 0.19.0 - 2026-12-17
 
 - `shippediduda`: CI counts as green only for the PR head; right after a push it waits for a run on `headRefOid`
