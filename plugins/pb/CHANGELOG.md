@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.18.0 - 2026-12-17
+
+- `shippediduda`: CI counts as green only for the PR head; right after a push it waits for a run on `headRefOid`
+  before watching, and a "base branch policy prohibits the merge" refusal is first checked for a pending check.
+- `spin-up-local`: the service's own shell records its pid (the group id), where `$!` named `setsid`'s short-lived
+  parent and `stop-local` killed nothing. `stop-local` reports a service stopped only once its port is free.
+
 ## 0.17.0 - 2026-12-16
 
 - `merge-train`: new skill. A script lands a repo's auto-merge PRs one at a time where main requires up-to-date

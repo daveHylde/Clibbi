@@ -1,0 +1,1 @@
+{ "check": "ci/check-private.sh && claude plugin validate . && tests/run.sh" }

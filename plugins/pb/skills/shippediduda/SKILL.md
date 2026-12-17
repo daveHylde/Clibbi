@@ -166,8 +166,9 @@ report to the user).
 and no `CHANGES_REQUESTED`.** A PR with no feedback ships straight after its checks. Run the waits in the background
 or a subagent where you can; each is one bounded wait, never a polling loop of tool calls.
 
-1. **CI.** `timeout 1800 gh pr checks <n> --watch --fail-fast --interval 30`. Right after a push it can exit with "no
-   checks reported" before CI registers; wait a minute and rerun. On a timeout, check the run before waiting again.
+1. **CI.** Green counts only for the PR head (`headRefOid`): right after a push, `gh pr checks` still shows the
+   previous commit's runs. First wait until `gh run list --commit <headRefOid> --json databaseId` lists a run, then
+   `timeout 1800 gh pr checks <n> --watch --fail-fast --interval 30`. On a timeout, check the run before waiting again.
    On a failure, read the failed job log (`gh run view <run> --log-failed`), fix the cause locally, commit, push, and
    wait again.
 2. **Collect every comment.** Reviewers leave feedback in four places; a missed one is how threads stay unresolved:
@@ -238,6 +239,9 @@ When a line fails, act and check the gate again:
 | `UNKNOWN` (GitHub still computing)                   | re-query after a minute; still unknown after 5 is a blocker |
 | `BLOCKED` (required approval or rule you can't meet) | blocker                                                     |
 | A decision only the user can make                    | blocker: leave the thread unresolved                        |
+
+A merge refused with "base branch policy prohibits the merge" is first a required check still pending on the
+head: re-check CI (8.1) before reading it as a review rule.
 
 Each gate round counts under **Bound the loop**. Done when every gate line holds for one head SHA.
 

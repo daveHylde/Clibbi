@@ -489,11 +489,45 @@ FINDINGS: NONE"
 test_report_without_findings_line_ends_not_verified_and_spends_nothing() {
   forked '{"check": "true"}'; echo 'echo bye' >app.sh; : >"$CLAUDE_CONFIG_DIR/clibbi-stats.jsonl"
   start; review; blocked
-  reviewer_report combined-reviewer "Async agent launched in the background. Agent id: abc123. Problems so far: - app.sh:1 — bad"
+  reviewer_report combined-reviewer "Problems so far: - app.sh:1 — bad"
   stop "ok"; expect_contains "$(said)" "not verified"; expect_contains "$(said)" "no FINDINGS line"
   expect_empty "$(jq -c 'select(.kind == "findings")' "$CLAUDE_CONFIG_DIR/clibbi-stats.jsonl")"
   expect_eq "$(usage)" '["verdict","not verified"] ["task_done","not verified"]'
   review; blocked; expect_contains "$(reason)" "combined-reviewer" # not spent
+}
+
+# A background reviewer: its Agent result is a launch stub; the report lands in its own transcript later.
+background_reviewer() { # WHO ID
+  reviewer_report "$1" "Async agent launched successfully.
+agentId: $2 (internal ID)
+The agent is working in the background."
+  mkdir -p "$T/transcript/subagents"
+}
+test_background_reviewer_is_judged_from_its_hand_back_once_it_arrives() {
+  forked '{"check": "true"}'; echo 'echo bye' >app.sh; : >"$CLAUDE_CONFIG_DIR/clibbi-stats.jsonl"
+  start; review; blocked
+  background_reviewer combined-reviewer abc123
+  stop "Review started."; expect_empty "$OUT"; expect_empty "$(usage)" # still running: no verdict yet
+  jq -nc '{type: "assistant", message: {content: [{type: "tool_use", name: "SubagentHandback",
+    input: {message: "- app.sh:1 — bad\nFINDINGS: 1"}}]}}' >"$T/transcript/subagents/agent-abc123.jsonl"
+  stop "Both reports are in."; blocked; expect_contains "$(reason)" "problems found"
+  expect_contains "$(jq -c 'select(.kind == "findings")' "$CLAUDE_CONFIG_DIR/clibbi-stats.jsonl")" "app.sh:1"
+}
+
+test_finished_background_reviewer_without_hand_back_is_judged_by_its_last_text() {
+  forked '{"check": "true"}'; echo 'echo bye' >app.sh
+  start; review; blocked
+  background_reviewer combined-reviewer abc123
+  jq -nc '{type: "assistant", message: {content: [{type: "text", text: "Looks fine.\nFINDINGS: NONE"}]}}' \
+    >"$T/transcript/subagents/agent-abc123.jsonl"
+  echo '{"finished": true}' >"$T/transcript/subagents/agent-abc123.meta.json"
+  stop "ok"; expect_contains "$(said)" "code review passed"
+}
+
+test_line_with_both_keywords_is_rejected() {
+  forked '{"check": "true"}'; echo 'echo bye' >app.sh
+  start; stop "Done.
+TASK DONE CODE REVIEW $R"; blocked; expect_contains "$(reason)" "one keyword"
 }
 
 test_task_done_pass_does_not_skip_the_branch_wide_check_at_code_review() {

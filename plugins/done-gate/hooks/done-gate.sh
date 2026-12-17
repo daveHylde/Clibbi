@@ -39,7 +39,7 @@ REVIEW_TIMEOUT=${DONE_GATE_REVIEW_TIMEOUT:-600} SMALL_LINES=50 SMALL_FILES=2 MAX
 block() { jq -nc --arg r "$1" '{decision: "block", reason: $r}'; exit 0; }
 
 if [ "$mode" = session ]; then
-  jq -nc '{hookSpecificOutput: {hookEventName: "SessionStart", additionalContext: "Done gate: when a coding task that changed files is completely finished (every requested change made, nothing left to ask the user), end your final message with a line `TASK DONE`. That runs verification: the repo'"'"'s check on the changed files. A failing check blocks you until it is fixed; it cannot be dismissed. Do not write it for read-only answers, partial progress, or when stopping to ask a question. `/verify` runs the check at any time without ending the task. When asked to review the work (`/code-review`, or before shipping), end with a line `CODE REVIEW` instead: the gate runs the check, then names the reviewers to launch, once per branch. When the branch lives in another worktree than your working directory, name it after the keyword: `CODE REVIEW <worktree path or branch>` (same for `TASK DONE`)."}}'
+  jq -nc '{hookSpecificOutput: {hookEventName: "SessionStart", additionalContext: "Done gate: when a coding task that changed files is completely finished (every requested change made, nothing left to ask the user), end your final message with a line `TASK DONE`. That runs verification: the repo'"'"'s check on the changed files. A failing check blocks you until it is fixed; it cannot be dismissed. Do not write it for read-only answers, partial progress, or when stopping to ask a question. `/verify` runs the check at any time without ending the task. When asked to review the work (`/code-review`, or before shipping), end with a line `CODE REVIEW` instead: the gate runs the check, then names the reviewers to launch, once per branch. When the branch lives in another worktree than your working directory, name it after the keyword: `CODE REVIEW <worktree path or branch>` (same for `TASK DONE`). The line holds one keyword, never both."}}'
   exit 0
 fi
 
@@ -68,6 +68,8 @@ if [ "$mode" = stop ]; then
   trigger= named='([[:space:]]+[^[:space:]]+)?[^[:alnum:]]*$'
   grep -Eq "^[^[:alnum:]]*TASK DONE$named" <<<"$final" && trigger=done
   grep -Eq "^[^[:alnum:]]*CODE REVIEW$named" <<<"$final" && trigger=review
+  [ -z "$trigger" ] && grep -q 'TASK DONE' <<<"$final" && grep -q 'CODE REVIEW' <<<"$final" &&
+    block "done-gate: your last line holds both TASK DONE and CODE REVIEW, so neither ran. End with one keyword alone on the line (CODE REVIEW also runs the check), optionally followed by the worktree path."
   # A named worktree: a path, else a branch checked out in one of this repo's worktrees.
   arg=; [ -n "$trigger" ] && arg=$(sed -nE 's/^[^[:alnum:]]*(TASK DONE|CODE REVIEW)[[:space:]]+([^[:space:]`*]+).*$/\2/p' <<<"$final")
   if [ -n "$arg" ]; then
@@ -231,8 +233,28 @@ judge_round() {
         | .content | if type == "string" then . else [.[]? | select(.type == "text") | .text] | join("\n") end]
         | last) as $t | if $t == null then . else . + {($u.who): $t} end)' 2>/dev/null) || reports='{}'
   unknown_agent="agent type .{0,80}(not found|unknown|not available)|(unknown|invalid) (sub)?agent type"
-  problems='' missing='' restart='' failed='' timed_out='' lines=() findings='[]'
+  problems='' missing='' restart='' failed='' timed_out='' lines=() findings='[]' running=''
   (($(date +%s) - started > REVIEW_TIMEOUT)) && timed_out=1 missing="a reviewer took past the $((REVIEW_TIMEOUT / 60))-minute review cap"
+  # A background launch returns a stub naming the agent id; its report is the subagent's hand-back message (else,
+  # once finished, its last text) in its own transcript. Still running: judge at a later Stop.
+  local who text id sub report
+  for who in $(jq -r 'keys[]' <<<"$reports"); do
+    text=$(jq -r --arg w "$who" '.[$w]' <<<"$reports")
+    grep -q '^Async agent launched' <<<"$text" || continue
+    id=$(grep -oE 'agentId: [A-Za-z0-9_-]+' <<<"$text" | head -n1 | cut -d' ' -f2) sub=${transcript%.jsonl}/subagents/agent-$id
+    report=
+    if [ -n "$id" ] && [ -f "$sub.jsonl" ]; then
+      report=$(jq -rn '[inputs | select(.type == "assistant") | .message.content[]?
+        | select(.type == "tool_use" and .name == "SubagentHandback") | .input.message // empty] | last // empty' "$sub.jsonl" 2>/dev/null)
+      [ -z "$report" ] && [ "$(jq -r '.finished // false' "$sub.meta.json" 2>/dev/null)" = true ] &&
+        report=$(jq -rn '[inputs | select(.type == "assistant") | [.message.content[]? | select(.type == "text") | .text]
+          | join("\n") | select(length > 0)] | last // empty' "$sub.jsonl" 2>/dev/null)
+    fi
+    if [ -n "$report" ]; then reports=$(jq -c --arg w "$who" --arg t "$report" '.[$w] = $t' <<<"$reports")
+    elif [ -z "$timed_out" ]; then running=1
+    else reports=$(jq -c --arg w "$who" 'del(.[$w])' <<<"$reports"); fi
+  done
+  [ -n "$running" ] && exit 0
   for who in "${reviewers[@]}"; do
     text=$(jq -r --arg w "$who" '.[$w] // empty' <<<"$reports")
     word=$(grep -oiE "FINDINGS:[^[:alnum:]]*[[:alnum:]]+" <<<"$text" | tail -n1 | grep -oE '[[:alnum:]]+$' | tr a-z A-Z)
@@ -395,7 +417,7 @@ start_review() { # LEAD (the check's outcome)
   put --argjson l "${line:-0}" --argjson s "$(date +%s)" --arg n "${2-}" --arg p "$(prove_owed && echo "$prove_skill")" --arg t "$now" --args \
     '.pending = {line: $l, started: $s, tree: $t, reviewers: $ARGS.positional} + (if $n == "" then {} else {nocheck: true} end)
     + (if $p == "" then {} else {prove: $p} end)' "${reviewers[@]}"
-  block "done-gate code review: $1 Now run each agent below with the Agent tool, in parallel and in the foreground (not in the background), with the prompt given (fill in the spec). Do not edit files meanwhile. Post their reports side by side, unmerged, then end your turn; the gate judges their final lines.
+  block "done-gate code review: $1 Now run each agent below with the Agent tool, in parallel, with the prompt given (fill in the spec). Do not edit files meanwhile. Once every report is in, post them side by side, unmerged, then end your turn; the gate judges their final lines.
 $prompts"
 }
 if [ -z "$check" ]; then
