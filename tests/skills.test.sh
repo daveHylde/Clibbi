@@ -81,6 +81,14 @@ test_daddy_keeps_one_workspace_per_repo_per_device() {
   grep -q '\*\*misplaced\*\*' "$f" || fail "misplaced agents not reported"
 }
 
+test_daddy_holds_tab_one_and_kids_get_a_tab_each() {
+  local f="$SKILLS/daddy/SKILL.md"
+  grep -qF 'alone in the **first tab**, labelled `daddy-<repo>` whatever daddy' "$f" || fail "daddy does not hold tab one"
+  grep -qF "herdr tab rename <daddy's tab> daddy-<repo>" "$f" || fail "daddy does not label its tab"
+  grep -q 'every other pane has a tab of its own' "$f" || fail "kids may share a tab"
+  grep -q 'Layout broken' "$f" || fail "Drive does not restore the layout"
+}
+
 test_daddy_asks_the_merge_mode_every_session() {
   local f="$SKILLS/daddy/SKILL.md"
   grep -q 'every daddy session and before the roll call' "$f" || fail "merge mode not asked at start"

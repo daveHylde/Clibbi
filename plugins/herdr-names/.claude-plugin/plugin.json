@@ -1,1 +1,1 @@
-{ "name": "herdr-names", "version": "0.1.0", "description": "Inside herdr, names the tab and pane after what the session is doing (1-3 words, by Haiku), updated on each prompt", "author": { "name": "David Hyldgaard" }, "license": "MIT" }
+{ "name": "herdr-names", "version": "0.1.1", "description": "Inside herdr, names the tab and pane after what the session is doing (1-3 words, by Haiku), updated on each prompt", "author": { "name": "David Hyldgaard" }, "license": "MIT" }

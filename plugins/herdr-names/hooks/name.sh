@@ -20,11 +20,16 @@ find "$(dirname "$state")" -maxdepth 1 -type f -mtime +30 -delete 2>/dev/null
 job="$$.$(date +%s%N)"
 printf '%s' "$job" >"$state.job"
 
+# A named herdr agent's tab is labelled on purpose: by an orchestrator (spec-owner's `owner`, `#<t> <slug>`) or by
+# the agent itself (daddy's `daddy-<repo>`, which may name itself while Haiku is still answering).
+named() {
+  herdr agent list 2>/dev/null | jq -e --arg p "$HERDR_PANE_ID" \
+    '.result.agents[]? | select(.pane_id == $p and (.name // "") != "")' >/dev/null
+}
+
 name_job() {
   local current ask name
-  # A named herdr agent was started by an orchestrator that labels its tab on purpose (spec-owner's `owner`, `#<t> <slug>`).
-  herdr agent list 2>/dev/null | jq -e --arg p "$HERDR_PANE_ID" \
-    '.result.agents[]? | select(.pane_id == $p and (.name // "") != "")' >/dev/null && return 0
+  named && return 0
   current=$(cat "$state" 2>/dev/null)
   ask="Name what a coding agent is working on, in 1-3 words, Title Case, no punctuation.
 Current name: ${current:-none}. If the message below continues that work, reply with the current name.
@@ -42,6 +47,7 @@ $prompt"
   [ -n "$name" ] || return 0
   [ "$(cat "$state.job" 2>/dev/null)" = "$job" ] || return 0
   [ "$name" = "$current" ] && return 0
+  named && return 0
   printf '%s' "$name" >"$state"
   herdr tab rename "$HERDR_TAB_ID" "$name" >/dev/null
   herdr pane rename "$HERDR_PANE_ID" "$name" >/dev/null
@@ -50,7 +56,7 @@ $prompt"
 if [ "${HERDR_NAMES_SYNC:-}" = 1 ]; then
   name_job
 else
-  export -f name_job; export state prompt job
+  export -f named name_job; export state prompt job
   setsid -f bash -c name_job </dev/null >/dev/null 2>&1
 fi
 exit 0

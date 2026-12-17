@@ -113,6 +113,14 @@ test_named_agent_keeps_its_labels() {
   expect_empty "$(calls)"
 }
 
+test_agent_named_while_haiku_answers_keeps_its_labels() {
+  # daddy names itself `daddy-<repo>` after its first prompt's hook fired: the job checks again before renaming.
+  stub 'Repo Orchestrator'
+  sed -i '2i echo '"'"'{"result":{"agents":[{"pane_id":"w1:p2","name":"daddy-clibbi"}]}}'"'"' >"'"$T"'/agents"' "$T/bin/claude"
+  prompt '/daddy'
+  expect_empty "$(calls)"
+}
+
 test_non_ascii_letters_kept() {
   stub 'Rødgrød Fix!'
   prompt 'fix the dessert'

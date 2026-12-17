@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.1 - 2026-12-17
+
+- The job checks again for a named herdr agent just before renaming, so an agent that names itself while Haiku
+  answers (daddy's `daddy-<repo>`) keeps its tab label.
+
 ## 0.1.0 - 2026-12-14
 
 - Inside herdr, each prompt you type renames the session's tab and pane to a 1-3 word summary of the
