@@ -23,21 +23,23 @@ through the repo's merge train. **You write no code**: kids do the work, you mak
 2. **Workspace.** One herdr workspace per device per repo, labelled `<repo>`. Find it in `herdr workspace list`; if
    this machine has none, create it (`herdr workspace create --cwd <checkout> --label <repo> --no-focus`). Never create
    a second one for the repo on a device. Daddy runs in it on its machine; ticket tabs and the train's tab open in it.
-   Then set up its Layout: daddy alone in tab one, labelled `daddy-<repo>`.
+   Then set up its Layout: daddy in tab one, labelled `daddy-<repo>`, its overview pane beside it.
 3. **Merge mode.** Ask the user, every daddy session and before the roll call, which merge mode holds: `all`,
    `safe-only` or `none` (see Merge mode). Record it with the date in the ledger.
 4. **Ledger.** Read it, then mark every section whose address no `agent list` shows **gone**, and tell the user once.
+   Record the run's **end goal** at its top: the user's aim for this run, one line, from what they said starting you;
+   ask it with the merge mode when unclear. Then write the overview (The overview).
 
 ## Layout
 
-In the repo's workspace `<ws>`, daddy's pane sits alone in the **first tab**, labelled `daddy-<repo>` whatever daddy
-is doing; every other pane has a tab of its own. Set it up at start and restore it whenever a Drive scan finds it
+In the repo's workspace `<ws>`, daddy's pane sits in the **first tab**, labelled `daddy-<repo>` whatever daddy is
+doing, with only its **overview pane** beside it on the right; every other pane has a tab of its own. Set it up at start and restore it whenever a Drive scan finds it
 broken. Moving a pane keeps its process and its agent name; a move within `<ws>` keeps its pane ID too, so ledger
 addresses stay valid.
 
 1. **Into the workspace.** Daddy runs in another workspace → `herdr pane move "$HERDR_PANE_ID" --new-tab --workspace
    <ws> --label daddy-<repo> --no-focus`. The pane ID changes: daddy's pane is now `.result.move_result.pane.pane_id`.
-2. **Alone.** Daddy's tab holds other panes → move each into a tab of its own: `herdr pane move <pane> --new-tab
+2. **Alone.** Daddy's tab holds panes other than the overview pane → move each into a tab of its own: `herdr pane move <pane> --new-tab
    --no-focus`.
 3. **First.** herdr cannot reorder tabs and `--new-tab` appends at the end, so empty every tab ahead of daddy's
    (`herdr tab list --workspace <ws>` order). Close the tab your own `workspace create` made this session
@@ -48,6 +50,14 @@ addresses stay valid.
    plugins keep a hand-set label, adding only the `[N] ` prefix.
 5. **One pane per tab.** Any other tab in `<ws>` with more than one pane → move all but its first pane into tabs of
    their own. Ticket tabs and the train's tab are created that way.
+6. **Overview pane.** Daddy's tab lacks it → split it off daddy's pane and start the viewer (`<skill dir>` is this
+   skill's folder):
+
+   ```bash
+   ov=$(herdr pane split "$HERDR_PANE_ID" --direction right --ratio 0.6 --cwd <checkout> --no-focus | jq -r .result.pane.pane_id)
+   herdr pane rename "$ov" overview
+   herdr pane run "$ov" "<skill dir>/overview.sh ~/.claude/daddy/<owner_repo>.overview.md"
+   ```
 
 ## Kids
 
@@ -76,7 +86,8 @@ herdr, any harness, any machine.
 ## The ledger
 
 `~/.claude/daddy/<owner_repo>.md`, one file per repo, so it survives compaction and restarts. Read it before every
-answer, write it after every message. At the top: the merge mode and the date it was set. Then one section per kid:
+answer, write it after every message, then rewrite the overview. At the top: the merge mode and the date it was set,
+and the run's end goal. Then one section per kid:
 
 - **Address**: verbatim from `agent list`, with machine label.
 - **Issue**: `owner/repo#n`, or its accepted defense for having none.
@@ -84,6 +95,22 @@ answer, write it after every message. At the top: the merge mode and the date it
 - **State**: working, waiting on daddy, waiting on the user, blocked, ready, queued, done, gone.
 - **Last heard**: when, and the gist.
 - **Decisions**: every answer you gave, dated, linking its issue comment.
+
+## The overview
+
+`~/.claude/daddy/<owner_repo>.overview.md`: what the overview pane shows the user at a glance. Rewrite it whole after
+every ledger write and every train report, from the ledger, the kids' issues and the train; it holds nothing they lack.
+Short lines, no tables, in this order:
+
+1. **Title**: `daddy-<repo>: <end goal>`, then the merge mode.
+2. **Tabs**: one entry per kid in tab order: `[N] <kid> #<issue> <title>`, its state and PR (`PR #n draft`,
+   `ready`, `queued`), then an indented line: what the issue asks, and what the kid does next.
+3. **Plan ahead**: work not yet started, in the order it will run, and what can run in parallel.
+4. **Waiting on you**: every decision put to the user and not yet answered, naming its kid.
+5. **Merge train**: running or stopped; the PRs on it in landing order with their state (`#n level with main, CI
+   running`), the next to land, the last merged and pulled with time. Read its state from its tab
+   (`herdr pane read <train pane> --source recent --lines 30`, the latest `queue:` line) and its reports.
+6. **Needs triage**: issues in scope no kid holds yet.
 
 ## Issues
 
@@ -194,7 +221,8 @@ say so whenever you stop.
 - **New agent** in the repo's workspace → roll-call it. In the repo but another workspace → misplaced, tell the user
   once.
 - **Drifting** → steer back with its goal line.
-- **Layout broken** (daddy's tab not first or relabelled, or a tab with two panes) → restore it (Layout).
+- **Layout broken** (daddy's tab not first or relabelled, its overview pane missing, or another tab with two panes) →
+  restore it (Layout).
 
 ## Ticket tabs
 
