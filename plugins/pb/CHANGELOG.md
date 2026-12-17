@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.20.0 - 2026-12-17
+
+- `daddy`: new Layout. In the repo's workspace daddy sits alone in the first tab, labelled `daddy-<repo>` whatever it
+  is doing, and every other pane gets a tab of its own. Daddy moves itself in, empties the tabs ahead of it, splits
+  shared tabs, and restores the layout when a Drive scan finds it broken.
+
 ## 0.19.1 - 2026-12-17
 
 - `to-tickets`, `spec-owner` and `spec-n-ticket`: `/to-tickets` writes tickets only and stops; no code, prefactoring,
