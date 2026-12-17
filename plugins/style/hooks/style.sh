@@ -3,6 +3,7 @@
 # when any of its markers already appears in the user's own instructions: the user CLAUDE.md and
 # rules/*.md, every CLAUDE.md / CLAUDE.local.md / .claude/CLAUDE.md / .claude/rules/*.md / AGENTS.md
 # from cwd up to /, and the files those @import. Matching ignores case, backticks and runs of whitespace.
+# An opt-in rule ("optIn": ENV_VAR) ships only when that variable is 1, e.g. from settings.json "env".
 input=$(cat)
 event=$(jq -r '.hook_event_name // "SessionStart"' <<<"$input")
 cwd=$(jq -r '.cwd // empty' <<<"$input"); cwd=$(realpath -m "${cwd:-$PWD}")
@@ -39,7 +40,8 @@ done
 ctx=$(jq -r --rawfile own <(printf '%s' "$own") '
   def norm: ascii_downcase | gsub("`"; "") | gsub("\\s+"; " ") | ltrimstr(" ") | rtrimstr(" ");
   ($own | norm) as $o
-  | [.[] | select(any(.markers[]; norm as $m | $o | contains($m)) | not)
+  | [.[] | select(.optIn == null or $ENV[.optIn] == "1")
+    | select(any(.markers[]; norm as $m | $o | contains($m)) | not)
     | "## \(.title)\n\n\(.body | join("\n"))"]
   | if length == 0 then empty
     else "# Working rules (Clibbi style plugin)\n\n" + join("\n\n") end' "$CLAUDE_PLUGIN_ROOT/rules.json")

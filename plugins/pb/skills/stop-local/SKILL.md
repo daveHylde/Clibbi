@@ -19,7 +19,7 @@ timeout 30 bash -c "while kill -0 -- -$pgid 2>/dev/null; do sleep 1; done" || ki
 rm -f "$f"
 ```
 
-Only processes recorded in the state dir are yours. A port still held afterwards belongs to someone else: report it, leave it running.
+Then confirm the service's port is free (`ss -ltnp 'sport = :<port>'`); report a service stopped only then. A port still held is either a run recorded with the wrong group id (its process sits in this checkout, started by this recipe: stop that process's own group, `ps -o pgid= <pid>`) or someone else's: report that one and leave it running. Only processes from this branch's run are yours.
 
 ## 2. Stop the containers
 

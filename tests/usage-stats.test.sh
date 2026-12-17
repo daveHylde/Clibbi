@@ -44,6 +44,21 @@ test_tool_failure_logs_tool_error() {
   expect_eq "$(lines tool_error)" '["Bash"]'
 }
 
+test_tool_error_detail_is_the_command_cut_to_100_chars() {
+  hook PostToolUseFailure Bash "$(jq -nc --arg c "bun  run"$'\n\t'"  test $(printf 'x%.0s' {1..120})" '{tool_name: "Bash", tool_input: {command: $c, description: "d"}}')"
+  local d; d=$(jq -r 'select(.kind == "tool_error") | .detail' "$STATS")
+  expect_eq "${#d}" 100
+  expect_eq "${d:0:16}" "bun run test xxx"
+}
+
+test_tool_error_detail_falls_back_to_first_string_then_json() {
+  hook PostToolUseFailure Edit '{"tool_name": "Edit", "tool_input": {"replace_all": true, "file_path": "/a/b.ts", "old_string": "x"}}'
+  hook PostToolUseFailure Foo '{"tool_name": "Foo", "tool_input": {"n": 1}}'
+  hook PostToolUseFailure Bar '{"tool_name": "Bar", "tool_input": "abc"}'
+  hook PostToolUseFailure Baz '{"tool_name": "Baz"}'
+  expect_eq "$(jq -r 'select(.kind == "tool_error") | .detail' "$STATS" | paste -sd' ')" '/a/b.ts {"n":1} "abc" {}'
+}
+
 test_slash_prompt_logs_command() {
   hook UserPromptSubmit '' '{"prompt": "/sitrep:setup full"}'
   hook UserPromptSubmit '' '{"prompt": "fix the /tmp path"}'
@@ -198,4 +213,47 @@ test_report_without_inventory_says_so() {
   line 1 s1 tool Bash
   cd "$T" && report
   expect_contains "$OUT" "Unused in the last 60 days (installed, with last use): no skills, commands or agents found"
+}
+
+# mask_case INPUT EXPECTED: a failing Bash command INPUT is logged with detail EXPECTED.
+mask_case() {
+  : >"$STATS"
+  hook PostToolUseFailure Bash "$(jq -nc --arg c "$1" '{tool_name: "Bash", tool_input: {command: $c}}')"
+  expect_eq "$(jq -r 'select(.kind == "tool_error") | .detail' "$STATS")" "$2"
+}
+
+test_tool_error_detail_masks_bearer_tokens() {
+  mask_case 'curl -H "Authorization: Bearer abc.def" x' 'curl -H "Authorization: Bearer *** x'
+  mask_case 'curl -H "authorization: bearer abc" x' 'curl -H "authorization: Bearer *** x'
+}
+
+test_tool_error_detail_masks_url_credentials() {
+  mask_case 'git clone https://me:s3cret@gitserver/a/b' 'git clone https://me:***@gitserver/a/b'
+}
+
+test_tool_error_detail_masks_token_prefixes() {
+  local p
+  for p in ghp_ gho_ ghs_ github_pat_ sk- xox; do mask_case "use ${p}Ab12_-z9 now" "use ${p}*** now"; done
+}
+
+test_tool_error_detail_masks_secret_assignments() {
+  mask_case 'GH_TOKEN=abc gh pr list' 'GH_TOKEN=*** gh pr list'
+  mask_case 'DB_PASSWORD="a b" run' 'DB_PASSWORD=*** run'
+  mask_case "api_secret='x y' run" 'api_secret=*** run'
+  mask_case 'export aws-key=123 && x' 'export aws-key=*** && x'
+}
+
+test_tool_error_detail_masks_password_flags() {
+  mask_case 'mysql -psecret db' 'mysql -p*** db'
+  mask_case 'psql --password hunter2 db' 'psql --password *** db'
+  mask_case 'psql --PASSWORD=hunter2 db' 'psql --PASSWORD=*** db'
+  mask_case 'mkdir -p dir' 'mkdir -p dir'
+  mask_case 'psql --password "a b" db' 'psql --password *** db'
+  mask_case 'mysql -p"my pass" db' 'mysql -p*** db'
+  mask_case "-p'a b' x" '-p*** x'
+}
+
+test_tool_error_detail_masks_before_the_cut() {
+  local pad; pad=$(printf 'y%.0s' {1..95})
+  mask_case "$pad ghp_abcdefghij" "$pad ghp_"
 }

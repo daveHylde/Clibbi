@@ -115,5 +115,16 @@
       "No abstraction, option or \"for later\" code the task does not need.",
       "Finish every caller, test and fixture the change breaks; fix root causes once, in shared code; match the surrounding idiom."
     ]
+  },
+  {
+    "id": "retro-notes",
+    "title": "Sweep retro notes once with /retro note (opt-in)",
+    "optIn": "CLIBBI_RETRO_NOTES",
+    "markers": [
+      "sweep once with /retro note"
+    ],
+    "body": [
+      "When your goal is done, or before a handoff, sweep once with /retro note. Process improvements (rules, docs, checks, tooling) go to a retro note, never a side PR or another issue."
+    ]
   }
 ]

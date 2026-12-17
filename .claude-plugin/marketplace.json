@@ -33,7 +33,7 @@
     {
       "name": "style",
       "source": "./plugins/style",
-      "description": "Working rules at session start: worktrees, ask-user, sitrep, subagents, one slice, smallest change"
+      "description": "Working rules at session start: worktrees, ask-user, sitrep, subagents, one slice, smallest change; /style:retro notes"
     },
     {
       "name": "done-gate",

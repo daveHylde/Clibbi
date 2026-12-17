@@ -1,5 +1,31 @@
 # Changelog
 
+## 0.10.1 - 2026-12-15
+
+- Retro notes with no issues to write to (outside a repo, issues off, no write access) are local files in `~/.retro-notes/<repo folder or global>/`, shared with Pibbi, instead of issues in `daveHylde/Clibbi`. Flush reads them and deletes one once built or dropped.
+
+## 0.10.0 - 2026-12-15
+
+- Retro notes are `retro-note` GitHub issues in the session's repo (outside one, `daveHylde/Clibbi`), shared with Pibbi and written to be public: no session ids, local paths, secrets, raw commands or another repo's private data. `note` merges into an open issue with the same title (dated comment, `Seen` bumped); flush closes notes through its PRs' `Fixes` lines, drops and duplicates as not planned, and keeps its cutoff in `clibbi-retro-last-flush` in the Claude config dir. `CLIBBI_RETRO_NOTES_DIR` is unused. The `retro-notes` rule now says "never a side PR or another issue".
+
+## 0.9.0 - 2026-12-15
+
+- `/style:retro` with no argument now flushes, scoped to the current repo's open notes and findings; `/style:retro all` flushes every repo; `note` must be named. Each scope keeps its own `.last-flush` (`<dir>/<repo>/.last-flush`, `<dir>/.last-flush` for `all`); a repo's cutoff is the later of the two.
+
+## 0.8.2 - 2026-12-14
+
+- `/style:retro note` never copies raw command detail into a note beyond what the friction summary shows.
+
+## 0.8.1 - 2026-12-14
+
+- `retro-notes` rule is end-only: sweep once with `/retro note` when the goal is done or before a handoff, not any time mid-session. `/style:retro note` says the same.
+- `/style:retro note` first runs `retro-summary.sh`: the session's friction summary from the usage-stats file (gate verdicts in order, tool errors, commands failing 3+ times, compactions, handoffs), in the same format as Pibbi's.
+
+## 0.8.0 - 2026-12-14
+
+- Opt-in `retro-notes` rule, injected only with `CLIBBI_RETRO_NOTES=1`: note retro-worthy things with `/retro note`; process improvements go to a retro note, never an issue or a side PR. Rules may carry `optIn: <ENV_VAR>`.
+- `/style:retro`: `note` (bare `/retro`) writes one note per item to `<dir>/<repo>/` (`CLIBBI_RETRO_NOTES_DIR`, default `~/.local/share/retro-notes`, synced through git when it is a repo), or merges into an open note with the same title and bumps its `seen`; `flush` (user-invoked only) prunes merged and dropped notes, scans repeated done-gate findings in `clibbi-stats.jsonl`, grills you on the notes ranked by `seen`, and lands one PR per repo. Notes and format are shared with Pibbi.
+
 ## 0.7.0 - 2026-12-10
 
 - Ask cards keep question text to one short sentence; structured content (tickets, plans, lists) goes in option previews as multi-line markdown, one item per line; multi-select cards, which show no previews, carry it in the message above the call. Grilling cards drop the `<title>: <body>` question.

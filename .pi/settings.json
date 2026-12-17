@@ -1,0 +1,8 @@
+{
+  "pibbi": {
+    "verifyGate": {
+      "check": "tests/run.sh",
+      "checkTimeoutMinutes": 5
+    }
+  }
+}

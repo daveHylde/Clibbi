@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.3.2 - 2026-12-14
+
+- `tool_error` `detail` masks secrets with `***` before the 100-character cut: `Bearer <x>`; values of `*TOKEN=`, `*PASSWORD=`, `*SECRET=`, `*KEY=` (any case); `-p<x>` and `--password <x>`/`=<x>`; tokens prefixed `ghp_`, `gho_`, `ghs_`, `github_pat_`, `sk-`, `xox` (prefix kept); URL `user:pass@` (user kept). Same list as Pibbi.
+
+## 0.3.1 - 2026-12-14
+
+- `tool_error` lines carry `detail`: the failing input's command, else its first string field, else its JSON, whitespace collapsed, cut to 100 characters. The one exception to never logging content; it feeds `/style:retro note`'s friction summary.
+
 ## 0.3.0 - 2026-12-13
 
 - New kind `agent`: the Agent tool's `subagent_type` (`general-purpose` when unset).

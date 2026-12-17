@@ -37,8 +37,8 @@ Install plugins one by one and add the settings yourself (see the per-plugin sec
 | `statusline` | Statusline script (needs one settings line, below). |
 | `agents` | Subagents: explore, researcher, browser, diagnoser, prove-it-works, reviewers (combined, standards, spec). |
 | `context-nudge` | Handoff-shaped compaction at 150k tokens, `/marathon` to opt out, plus the `auto-handoff` skill (in-place `/clear` inside herdr, implementation kickoff after `/to-tickets`). |
-| `pb` | `/pb:shippediduda [green\|auto\|draft] [#PR] [guidance]`: ship the task as a PR — `green` (default) ends with checks green and feedback handled, `draft` pushes a draft PR, `auto` squash-merges and cleans up; a repo's own `.claude/skills/shippediduda` wins. Also `context7-mcp` (current library docs), `spec-branch` (one squash-merged PR per spec, one `CODE REVIEW` at ship, none per ticket), `spec-owner` (`/implement-spec` in subagents or a herdr window), `spin-up-local`/`stop-local` (run and tear down the current branch locally), `/pb:catch` (catch ideas, then grill and publish specs), `/pb:spec-n-ticket` (`/to-spec` then `/to-tickets`, stopping if you cancel the spec). Plus Matt Pocock's skills (grill-me, implement, tdd, …), forked as Clibbi skills. |
-| `style` | Working rules (worktrees, own-process waits, ask-user, sitrep output, subagent use, one slice, ready-for-human steps, smallest change), loaded at session start. |
+| `pb` | `/pb:shippediduda [green\|auto\|draft] [#PR] [guidance]`: ship the task as a PR — `green` (default) ends with checks green and feedback handled, `draft` pushes a draft PR, `auto` squash-merges and cleans up; a repo's own `.claude/skills/shippediduda` wins. Also `context7-mcp` (current library docs), `spec-branch` (one squash-merged PR per spec, one `CODE REVIEW` at ship, none per ticket), `spec-owner` (`/implement-spec` in subagents or a herdr window), `merge-train` (land several PRs one at a time in a repo without a merge queue; `enqueue` queues one and starts the train), `/pb:daddy` (orchestrate one repo's agent sessions and own its merge train), `spin-up-local`/`stop-local` (run and tear down the current branch locally), `/pb:catch` (catch ideas, then grill and publish specs), `/pb:spec-n-ticket` (`/to-spec` then `/to-tickets`, stopping if you cancel the spec). Plus Matt Pocock's skills (grill-me, implement, tdd, …), forked as Clibbi skills. |
+| `style` | Working rules (worktrees, own-process waits, ask-user, sitrep output, subagent use, one slice, ready-for-human steps, smallest change), loaded at session start. `/style:retro`: retro notes (`note`) and the retro you run (bare or `flush` for this repo, `all` for every repo). |
 | `done-gate` | Verification: a `TASK DONE` line, or `/verify` at any time, runs the repo's check on the changed code files. Code review: a `CODE REVIEW` line (or `/code-review`) adds LLM reviewers over the branch, once per branch in a repo. |
 | `usage-stats` | Local usage stats (tools, skills, commands, agents, errors, handoffs, subagent writes, gate verdicts); `/usage-stats:stats [days]` reports them, plus installed features gone unused. |
 | `herdr-names` | Inside herdr, each prompt you type renames the tab and pane to a 1-3 word summary of the work (Haiku, in the background). |
@@ -80,6 +80,15 @@ Injected as `SessionStart` context while the plugin is enabled; the rules live i
 whitespace ignored) already appears in your own instructions: `~/.claude/CLAUDE.md` and `rules/*.md`, any
 `CLAUDE.md`, `CLAUDE.local.md`, `.claude/CLAUDE.md`, `.claude/rules/*.md` or `AGENTS.md` from the working directory up,
 and the files they `@import`. Disable the plugin to turn it off.
+
+Retro notes: `/style:retro note` (bare `/retro note` when unambiguous; `/retro` alone is the `pb` retro skill)
+first prints the session's friction summary from the usage-stats file (gate verdicts, tool errors, commands
+failing 3+ times, compactions, handoffs), then opens one `retro-note` issue per retro-worthy item in the current repo (with no issues to write to, e.g. outside a repo, a local file under `~/.retro-notes/`), or
+comments and bumps `Seen` on an open note with the same title (an open issue on the same snag gets the evidence instead). Notes are shared with Pibbi on Pi and written to be
+public: no session ids, local paths, secrets, raw commands or another repo's private data. Only you run `/style:retro` (or `flush`): it grills you on
+the current repo's open notes and repeated done-gate findings and lands one PR; `/style:retro all` does it for every open note under you and your orgs; built notes close through the PR's `Fixes` lines. The opt-in `retro-notes` rule, which
+tells the model to sweep once with `/style:retro note` when its goal is done or before a handoff, and never to open a side PR or another issue for a process improvement, ships
+only with `CLIBBI_RETRO_NOTES=1` in the `env` of your user or project `settings.json`.
 
 ### done-gate
 
@@ -147,7 +156,9 @@ nothing.
 ### usage-stats
 
 Hooks append one line per event to `~/.claude/clibbi-stats.jsonl` (`$CLAUDE_CONFIG_DIR` honoured): kind, name,
-session id and time, never content, never network. Kinds: `tool`, `agent` (the Agent tool's `subagent_type`), `tool_error`, `skill` (Skill tool or a
+session id and time, never content (except a `tool_error`'s `detail`: the first 100 characters of the failing
+command or input, with `Bearer` tokens, `*TOKEN=`/`*PASSWORD=`/`*SECRET=`/`*KEY=` values, `-p`/`--password` values,
+`ghp_`/`gho_`/`ghs_`/`github_pat_`/`sk-`/`xox` tokens and URL `user:pass@` masked as `***`, the same list as Pibbi), never network. Kinds: `tool`, `agent` (the Agent tool's `subagent_type`), `tool_error`, `skill` (Skill tool or a
 `SKILL.md` read), `command` (a `/name` prompt), `compaction`, `handoff` (an `auto-handoff` doc written),
 `subagent_writes` (Edit/Write calls a finished subagent made), and `verdict` / `task_done` / `findings` from done-gate
 (`findings` carries review findings' text for `/retro`; the report counts it as an event only).

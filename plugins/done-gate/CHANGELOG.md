@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.9.0 - 2026-12-17
+
+- Background reviewers: a launch stub (`Async agent launched … agentId: <id>`) no longer reads as a report with no
+  FINDINGS line. The gate takes the reviewer's hand-back message (else, once finished, its last text) from its
+  subagent transcript; while one is still running, the Stop passes and a later Stop judges the round. Every
+  background review had ended "not verified", with no findings recorded. The block no longer asks for foreground runs.
+- A last line holding both `TASK DONE` and `CODE REVIEW` blocks with "one keyword per line" instead of running neither.
+
 ## 0.8.0 - 2026-12-09
 
 - A final `CODE REVIEW` or `TASK DONE` line may name another worktree after the keyword, by branch or path
