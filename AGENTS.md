@@ -13,3 +13,7 @@ Default five: needs-triage, needs-info, ready-for-agent, ready-for-human, wontfi
 ### Domain docs
 
 Single-context: root `GLOSSARY.md` + `docs/adr/`. See `docs/agents/domain.md`.
+
+## Adding a plugin
+
+Touches files outside its folder; see `docs/agents/adding-a-plugin.md`.
