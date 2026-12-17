@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.18.0 - 2026-12-17
+
+- `merge-train`: `merge-train.sh enqueue <N> --notify <target>` turns on squash auto-merge for a PR, records who
+  hears its reports and starts the train in the background if none runs. Each PR's reports (pulled, merged) go to
+  its recorded target; the train's own `--notify` is the fallback. The train writes its pid to its state dir.
+- `daddy`: new user-invoked skill. A session runs as `daddy-<repo>`, orchestrator of one repo's agent sessions in
+  the repo's herdr workspace on every machine; asks the merge mode (`all`, `safe-only`, `none`) each session, takes
+  kids' `ready #N` hand-overs and lands their PRs through the merge train, which runs in its own tab.
+
 ## 0.17.0 - 2026-12-16
 
 - `merge-train`: new skill. A script lands a repo's auto-merge PRs one at a time where main requires up-to-date
