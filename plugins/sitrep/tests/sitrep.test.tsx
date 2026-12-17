@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
-import { backgroundTask, endedTaskIds, boldHead, halfBlocks, thumbSize, duration, formatDuration, gutterText, hash, head, imageLabels, layout, pngSize, readImage, segment, summarize, renderTable, tableCards, splitTables, columnWidths, wrapCell, cellWidth, plainInline } from '../hooks/register'
+import { backgroundTask, endedTaskIds, boldHead, halfBlocks, thumbSize, duration, formatDuration, gutterText, freshPaste, hash, head, imageLabels, layout, pngSize, readImage, segment, summarize, renderTable, tableCards, splitTables, columnWidths, wrapCell, cellWidth, plainInline } from '../hooks/register'
 
 const REPLY = 'Intro line.\n\n✔ PR #2201 merged: CI green.\n\nℹ Two decisions:\n- one\n- two\n\n```\n✘ not a mark\n```\n\n➜ I remove the worktree.'
 
@@ -146,6 +146,14 @@ test('half-block raster: upper pixel foreground, lower background', () => {
   expect(thumbSize(40, 20)).toEqual({ columns: 34, rows: 8 })
   expect(thumbSize(4000, 10)).toEqual({ columns: 75, rows: 1 })
   expect(thumbSize(2000, 146)).toEqual({ columns: 75, rows: 3 })
+})
+
+test('freshPaste picks the newest unshown herdr paste from the last seconds', () => {
+  const lines = ['100 /p/a.png', '108 /p/b.png', '109 /p/c.png']
+  expect(freshPaste(lines, 110, new Set())).toBe('/p/c.png')
+  expect(freshPaste(lines, 110, new Set(['/p/c.png']))).toBe('/p/b.png')
+  expect(freshPaste(lines, 125, new Set())).toBeNull()
+  expect(freshPaste([], 110, new Set())).toBeNull()
 })
 
 test('imageLabels lists each draft chip once, in order', () => {
