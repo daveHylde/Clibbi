@@ -41,6 +41,7 @@ Install plugins one by one and add the settings yourself (see the per-plugin sec
 | `style` | Working rules (worktrees, own-process waits, ask-user, sitrep output, subagent use, one slice, ready-for-human steps, smallest change), loaded at session start. `/style:retro`: retro notes (`note`) and the retro you run (bare or `flush` for this repo, `all` for every repo). |
 | `done-gate` | Verification: a `TASK DONE` line, or `/verify` at any time, runs the repo's check on the changed code files. Code review: a `CODE REVIEW` line (or `/code-review`) adds LLM reviewers over the branch, once per branch in a repo. |
 | `usage-stats` | Local usage stats (tools, skills, commands, agents, errors, handoffs, subagent writes, gate verdicts); `/usage-stats:stats [days]` reports them, plus installed features gone unused. |
+| `herdr-names` | Inside herdr, each prompt you type renames the tab and pane to a 1-3 word summary of the work (Haiku, in the background). |
 
 Plugins land as they are built; see `.claude-plugin/marketplace.json` for what ships today.
 
@@ -165,6 +166,12 @@ command or input, with `Bearer` tokens, `*TOKEN=`/`*PASSWORD=`/`*SECRET=`/`*KEY=
 where general-purpose subagents made more than 3 writes, then the installed skills, commands and agents (enabled
 plugins, `~/.claude`, the project's `.claude`) unused in that window, each with its last use or `never`; `/retro`
 uses that list to propose deletions. Plain `/stats` is Claude Code's own command.
+
+### herdr-names
+
+Inside herdr (`HERDR_PANE_ID` set), each prompt you type starts a background `claude -p --model haiku` that names
+the work in 1-3 words; the session's tab and pane get that label. A prompt that continues the same work keeps the
+name, so short replies cause no rename. Outside herdr it does nothing. Costs one small Haiku call per prompt.
 
 ### skills
 
