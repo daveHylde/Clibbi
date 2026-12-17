@@ -1,5 +1,6 @@
 # herdr-names: inside herdr, each typed prompt renames the tab and pane to Haiku's 1-3 word summary.
-# claude and herdr are stubs: claude prints $T/reply and logs its prompt, herdr logs its calls.
+# claude and herdr are stubs: claude prints $T/reply and logs its prompt, herdr logs its calls
+# (`agent list` prints $T/agents instead, no named agents by default).
 
 stub() { # stub REPLY: put stub claude and herdr first on PATH, set the herdr ids
   mkdir -p "$T/bin"
@@ -8,8 +9,10 @@ stub() { # stub REPLY: put stub claude and herdr first on PATH, set the herdr id
 #!/bin/bash
 printf '%s\n' "\${@: -1}" >>"$T/asked"; env | grep -q '^HERDR_PANE_ID=' && echo leaked >>"$T/asked"; cat "$T/reply"
 STUB
+  echo '{"result":{"agents":[{"pane_id":"w1:p2"}]}}' >"$T/agents"
   cat >"$T/bin/herdr" <<STUB
 #!/bin/bash
+[ "\$*" = "agent list" ] && exec cat "$T/agents"
 echo "\$*" >>"$T/herdr"
 STUB
   chmod +x "$T/bin/claude" "$T/bin/herdr"
@@ -100,4 +103,27 @@ test_detached_job_renames() {
   prompt 'fix the login test'
   for _ in $(seq 50); do [ "$(calls)" = 'tab rename w1:t0 Login Test|pane rename w1:p2 Login Test' ] && return 0; sleep 0.1; done
   fail "detached job never renamed: $(calls)"
+}
+
+test_named_agent_keeps_its_labels() {
+  # An orchestrated agent (`herdr agent start <name>`) sits in a tab its launcher labelled on purpose.
+  stub 'Login Test'
+  echo '{"result":{"agents":[{"pane_id":"w1:p2","name":"spec7-t3"}]}}' >"$T/agents"
+  prompt 'fix the login test'
+  expect_empty "$(calls)"
+}
+
+test_non_ascii_letters_kept() {
+  stub 'Rødgrød Fix!'
+  prompt 'fix the dessert'
+  expect_eq "$(calls)" 'tab rename w1:t0 Rødgrød Fix|pane rename w1:p2 Rødgrød Fix'
+}
+
+test_stale_session_state_pruned() {
+  stub 'Login Test'
+  mkdir -p "$T/data/herdr-names"
+  touch -d '40 days ago' "$T/data/herdr-names/old" "$T/data/herdr-names/old.job"
+  prompt 'fix the login test'
+  [ -e "$T/data/herdr-names/old" ] || [ -e "$T/data/herdr-names/old.job" ] && fail "stale state kept"
+  [ -f "$T/data/herdr-names/s1" ] || fail "current state pruned"
 }

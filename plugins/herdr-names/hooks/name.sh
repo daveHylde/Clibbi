@@ -9,17 +9,22 @@ command -v herdr >/dev/null && command -v claude >/dev/null || exit 0
 input=$(cat)
 source=$(jq -r '.source // "user"' <<<"$input")
 session=$(jq -r '.session_id // empty' <<<"$input")
-prompt=$(jq -r '.prompt // empty' <<<"$input" | head -c 2000)
+prompt=$(jq -r '.prompt // empty' <<<"$input")
+prompt=${prompt:0:2000}
 [ "$source" = user ] && [ -n "$session" ] && [ -n "${prompt//[[:space:]]/}" ] || exit 0
 
 state="${CLAUDE_PLUGIN_DATA:-${TMPDIR:-/tmp}/herdr-names}/${session//[^A-Za-z0-9_-]/_}"
 mkdir -p "$(dirname "$state")"
+find "$(dirname "$state")" -maxdepth 1 -type f -mtime +30 -delete 2>/dev/null
 # Only the newest prompt's job may rename: each hook writes its own token, a job whose token was replaced stops.
 job="$$.$(date +%s%N)"
 printf '%s' "$job" >"$state.job"
 
 name_job() {
   local current ask name
+  # A named herdr agent was started by an orchestrator that labels its tab on purpose (spec-owner's `owner`, `#<t> <slug>`).
+  herdr agent list 2>/dev/null | jq -e --arg p "$HERDR_PANE_ID" \
+    '.result.agents[]? | select(.pane_id == $p and (.name // "") != "")' >/dev/null && return 0
   current=$(cat "$state" 2>/dev/null)
   ask="Name what a coding agent is working on, in 1-3 words, Title Case, no punctuation.
 Current name: ${current:-none}. If the message below continues that work, reply with the current name.
@@ -31,9 +36,9 @@ $prompt"
   # A leading dash would read as a herdr flag, so each word loses its leading dashes.
   name=$(env -u HERDR_PANE_ID -u HERDR_TAB_ID timeout 60 claude -p --model haiku --tools "" \
     --no-session-persistence --setting-sources= --strict-mcp-config --disable-slash-commands "$ask" \
-    </dev/null 2>/dev/null | head -n1 | tr -cd '[:alnum:] -' \
-    | awk '{ n = 0; for (i = 1; i <= NF && n < 3; i++) { sub(/^-+/, "", $i); if ($i != "") printf "%s%s", (n++ ? " " : ""), $i } }' \
-    | cut -c1-30)
+    </dev/null 2>/dev/null | head -n1 | sed 's/[^[:alnum:] -]//g' \
+    | awk '{ n = 0; for (i = 1; i <= NF && n < 3; i++) { sub(/^-+/, "", $i); if ($i != "") printf "%s%s", (n++ ? " " : ""), $i } }')
+  name=${name:0:30}
   [ -n "$name" ] || return 0
   [ "$(cat "$state.job" 2>/dev/null)" = "$job" ] || return 0
   [ "$name" = "$current" ] && return 0

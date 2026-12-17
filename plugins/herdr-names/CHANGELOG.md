@@ -6,3 +6,4 @@
   work, written by Haiku in the background. A prompt that continues the same work keeps the name.
 - The naming session loads no settings, plugins, hooks, MCP servers or skills, and only the newest
   prompt's job renames.
+- A named herdr agent (one an orchestrator started, such as spec-owner's tabs) keeps its labels.
