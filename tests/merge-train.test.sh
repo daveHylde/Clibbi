@@ -115,3 +115,58 @@ test_a_behind_pr_with_old_failures_is_levelled_not_pulled() {
   grep -qE 'disable-auto|rerun' "$T/gh.log" && fail "judged a stale run"
   true
 }
+
+# enqueue: queue one PR, record who hears about it, start the train if none runs.
+run_enqueue() {
+  OUT=$(T="$T" PATH="$T/bin:$PATH" XDG_STATE_HOME="$T/state" bash "$TRAIN" enqueue "$@" 2>&1)
+}
+
+hold_train_lock() { # a stand-in for a running train: holds the lock until killed
+  mkdir -p "$T/state/merge-train/o_r"
+  (exec 8>"$T/state/merge-train/o_r/lock"; flock 8; exec sleep 30) &
+  HOLDER=$!
+  sleep 0.2
+}
+
+test_enqueue_turns_on_auto_merge_and_records_the_target() {
+  setup_train
+  hold_train_lock
+  run_enqueue 9 --notify kid9
+  kill "$HOLDER"
+  grep -qx 'pr merge 9 --squash --auto' "$T/gh.log" || fail "did not queue #9: $(cat "$T/gh.log")"
+  expect_eq "$(cat "$T/state/merge-train/o_r/targets")" "9 kid9"
+}
+
+test_enqueue_starts_the_train_when_none_runs() {
+  setup_train
+  echo "[$(pr 9 CLEAN)]" >"$T/gh/prs.json"
+  checks 9 pass
+  run_enqueue 9 --notify kid9 --once
+  grep -q 'started the train' <<<"$OUT" || fail "no train started: $OUT"
+  for _ in $(seq 50); do grep -q 'queue: #9' "$T/state/merge-train/o_r/train.log" 2>/dev/null && break; sleep 0.1; done
+  grep -q 'queue: #9 CLEAN' "$T/state/merge-train/o_r/train.log" || fail "train did not run a round"
+  pid=$(cat "$T/state/merge-train/o_r/pid")
+  for _ in $(seq 50); do kill -0 "$pid" 2>/dev/null || break; sleep 0.1; done
+}
+
+test_enqueue_starts_no_second_train() {
+  setup_train
+  hold_train_lock
+  run_enqueue 9 --notify kid9 --once
+  kill "$HOLDER"
+  grep -q 'already runs' <<<"$OUT" || fail "did not see the running train: $OUT"
+  [ ! -e "$T/state/merge-train/o_r/train.log" ] || fail "started a second train"
+}
+
+test_reports_go_to_the_target_recorded_for_each_pr() {
+  setup_train
+  hold_train_lock
+  run_enqueue 9 --notify kid9
+  kill "$HOLDER"; wait "$HOLDER" 2>/dev/null
+  echo "[$(pr 9 DIRTY), $(pr 12 DIRTY)]" >"$T/gh/prs.json"
+  run_train
+  grep -q '^agent prompt kid9 .*pulled #9' "$T/herdr.log" || fail "#9 report not sent to kid9: $(cat "$T/herdr.log")"
+  grep -q '^agent prompt overseer .*pulled #12' "$T/herdr.log" || fail "#12 report did not fall back to --notify"
+  grep -q 'overseer .*#9' "$T/herdr.log" && fail "#9 report also went to the overseer"
+  true
+}

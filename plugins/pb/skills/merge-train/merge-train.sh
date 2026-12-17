@@ -3,22 +3,32 @@
 # Lands the open PRs that have auto-merge on, one at a time: brings the oldest BEHIND one level with
 # main only while no other queued PR has CI running, so each merges on its own green run.
 #   merge-train.sh [--notify <herdr agent>] [--interval <s>] [--hours <h>] [--once]
-# Run from the repo's checkout. Writes one log line per round to stdout.
+#   merge-train.sh enqueue <N> [--notify <herdr agent>] [train options]
+# Run from the repo's checkout. The train writes one log line per round to stdout.
+# enqueue turns on squash auto-merge for PR N, records its --notify as the PR's report target, and
+# starts the train in the background (train options passed on, log in the state dir) if none runs.
 # A PR is pulled from the train (auto-merge off) and reported when it:
 #   - fails a check twice on one head commit level with main (the first failure reruns the failed jobs once);
 #   - conflicts with main (DIRTY);
 #   - stays BLOCKED with no check failing or running for 3 rounds (review or threads open).
-# Reports (pulled, merged) go to --notify through `herdr agent prompt`; one that fails (agent busy
-# with its user) is retried next round. Without --notify they are only logged.
+# Reports (pulled, merged) go through `herdr agent prompt` to the target enqueue recorded for the PR,
+# else to the train's --notify; one that fails (agent busy with its user) is retried next round.
+# Without a target they are only logged.
 set -uo pipefail
 
-notify="" interval=60 hours=12 once=0
+cmd=train pr=""
+if [ "${1:-}" = enqueue ]; then
+  cmd=enqueue pr=${2:-}
+  [[ "$pr" =~ ^[0-9]+$ ]] || { echo "usage: merge-train.sh enqueue <N> [--notify <herdr agent>] [train options]" >&2; exit 2; }
+  shift 2
+fi
+notify="" interval=60 hours=12 once=0 train_args=()
 while [ $# -gt 0 ]; do
   case $1 in
     --notify) notify=$2; shift 2 ;;
-    --interval) interval=$2; shift 2 ;;
-    --hours) hours=$2; shift 2 ;;
-    --once) once=1; shift ;;
+    --interval) interval=$2; train_args+=("$1" "$2"); shift 2 ;;
+    --hours) hours=$2; train_args+=("$1" "$2"); shift 2 ;;
+    --once) once=1; train_args+=("$1"); shift ;;
     *) echo "unknown argument: $1" >&2; exit 2 ;;
   esac
 done
@@ -26,21 +36,40 @@ done
 repo=$(gh repo view --json nameWithOwner -q .nameWithOwner) || { echo "not a GitHub repo checkout" >&2; exit 2; }
 state="${XDG_STATE_HOME:-$HOME/.local/state}/merge-train/${repo//\//_}"
 mkdir -p "$state"
+touch "$state/targets"
+
+if [ "$cmd" = enqueue ]; then
+  gh pr merge "$pr" --squash --auto || exit 1
+  sed -i "/^$pr /d" "$state/targets"
+  [ -n "$notify" ] && echo "$pr $notify" >>"$state/targets"
+  if flock -n "$state/lock" true; then
+    nohup "$0" "${train_args[@]}" >>"$state/train.log" 2>&1 </dev/null &
+    echo "queued #$pr; started the train (pid $!, log $state/train.log)"
+  else
+    echo "queued #$pr; the train already runs (pid $(cat "$state/pid" 2>/dev/null))"
+  fi
+  exit 0
+fi
+
 exec 9>"$state/lock"
 flock -n 9 || { echo "a train already runs for $repo" >&2; exit 3; }
+echo $$ >"$state/pid"
 
 log() { echo "$(date +%T) $*"; }
 
-report() {
-  log "$*"
-  [ -n "$notify" ] && printf '%s\n' "from merge-train ($repo): $*" >>"$state/outbox"
+report() { # report N MESSAGE: to the target recorded for PR N, else to --notify
+  local to
+  log "$2"
+  to=$(awk -v n="$1" '$1 == n {print $2}' "$state/targets" | tail -1)
+  to=${to:-$notify}
+  [ -n "$to" ] && printf '%s\t%s\n' "$to" "from merge-train ($repo): $2" >>"$state/outbox"
 }
 
 flush_outbox() {
-  [ -n "$notify" ] && [ -s "$state/outbox" ] || return 0
-  local msg rest=()
-  while IFS= read -r msg; do
-    herdr agent prompt "$notify" "$msg" >/dev/null 2>&1 || rest+=("$msg")
+  [ -s "$state/outbox" ] || return 0
+  local to msg rest=()
+  while IFS=$'\t' read -r to msg; do
+    herdr agent prompt "$to" "$msg" >/dev/null 2>&1 || rest+=("$to"$'\t'"$msg")
   done <"$state/outbox"
   if [ ${#rest[@]} -gt 0 ]; then printf '%s\n' "${rest[@]}" >"$state/outbox"; else : >"$state/outbox"; fi
 }
@@ -48,7 +77,7 @@ flush_outbox() {
 pull() { # pull N REASON
   gh pr merge "$1" --disable-auto >/dev/null 2>&1
   rm -f "$state/green-blocked-$1"
-  report "pulled #$1 from the train: $2. Auto-merge is off; queue it again once fixed."
+  report "$1" "pulled #$1 from the train: $2. Auto-merge is off; queue it again once fixed."
 }
 
 end=$((SECONDS + hours * 3600))
@@ -62,7 +91,7 @@ while :; do
     [ -z "$n" ] && continue
     grep -q "^$n " <<<"$queued" && continue
     st=$(gh pr view "$n" --json state -q .state 2>/dev/null)
-    [ "$st" = MERGED ] && report "merged #$n."
+    [ "$st" = MERGED ] && report "$n" "merged #$n." && sed -i "/^$n /d" "$state/targets"
     sed -i "/^$n\$/d" "$state/tracked"
   done <"$state/tracked"
 
