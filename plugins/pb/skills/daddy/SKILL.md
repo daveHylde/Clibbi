@@ -32,19 +32,20 @@ through the repo's merge train. **You write no code**: kids do the work, you mak
 
 In the repo's workspace `<ws>`, daddy's pane sits alone in the **first tab**, labelled `daddy-<repo>` whatever daddy
 is doing; every other pane has a tab of its own. Set it up at start and restore it whenever a Drive scan finds it
-broken. Moving a pane keeps its process and its agent name.
+broken. Moving a pane keeps its process and its agent name; a move within `<ws>` keeps its pane ID too, so ledger
+addresses stay valid.
 
 1. **Into the workspace.** Daddy runs in another workspace → `herdr pane move "$HERDR_PANE_ID" --new-tab --workspace
    <ws> --label daddy-<repo> --no-focus`. The pane ID changes: daddy's pane is now `.result.move_result.pane.pane_id`.
 2. **Alone.** Daddy's tab holds other panes → move each into a tab of its own: `herdr pane move <pane> --new-tab
    --no-focus`.
 3. **First.** herdr cannot reorder tabs and `--new-tab` appends at the end, so empty every tab ahead of daddy's
-   (`herdr tab list --workspace <ws>` order). Close one whose only pane is an idle shell without an agent (the tab
-   `workspace create` makes); from any other, move each pane into a new tab of its own, keeping the label without
-   its `[N] ` prefix (`--label <label>`). A tab closes when its last pane leaves.
+   (`herdr tab list --workspace <ws>` order). Close the tab your own `workspace create` made this session
+   (`herdr tab close <tab>`); from any other, move each pane into a new tab of its own, keeping the label without its
+   `[N] ` prefix (`--label <label>`). A tab closes when its last pane leaves.
 4. **Label.** `herdr tab rename <daddy's tab> daddy-<repo>` and `herdr pane rename <daddy's pane> daddy-<repo>`, after
-   the agent rename. Never relabel it for the work at hand: as a named agent, daddy is skipped by the herdr-names
-   hook, and herdr's tab plugins keep a hand-set label, adding only the `[N] ` prefix.
+   the agent rename. Never relabel it for the work at hand: the herdr-names hook skips named agents, and herdr's tab
+   plugins keep a hand-set label, adding only the `[N] ` prefix.
 5. **One pane per tab.** Any other tab in `<ws>` with more than one pane → move all but its first pane into tabs of
    their own. Ticket tabs and the train's tab are created that way.
 
@@ -207,7 +208,7 @@ herdr agent wait t<t> --until done --until blocked --timeout <ms>
 ```
 
 The prompt names a report file outside the repo (`/tmp/t<t>-report.md`); read that, never the TUI scrollback. Track
-tabs by pane id and agent name: the session title overwrites the label.
+tabs by pane id and agent name.
 
 ## Finish
 

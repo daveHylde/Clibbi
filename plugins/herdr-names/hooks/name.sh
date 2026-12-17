@@ -22,13 +22,23 @@ printf '%s' "$job" >"$state.job"
 
 # A named herdr agent's tab is labelled on purpose: by an orchestrator (spec-owner's `owner`, `#<t> <slug>`) or by
 # the agent itself (daddy's `daddy-<repo>`, which may name itself while Haiku is still answering).
+# Where this pane sits now: a moved pane keeps its old HERDR_PANE_ID and HERDR_TAB_ID, which herdr still resolves for
+# it, so `pane current` gives the live ids (falling back to the env when herdr does not answer).
+where() {
+  local ids
+  ids=$(herdr pane current 2>/dev/null | jq -r '.result.pane | "\(.pane_id) \(.tab_id)"' 2>/dev/null)
+  read -r pane tab <<<"$ids"
+  [ -n "$pane" ] && [ "$pane" != null ] && [ -n "$tab" ] && [ "$tab" != null ] || { pane=$HERDR_PANE_ID tab=$HERDR_TAB_ID; }
+}
+
 named() {
-  herdr agent list 2>/dev/null | jq -e --arg p "$HERDR_PANE_ID" \
+  where
+  herdr agent list 2>/dev/null | jq -e --arg p "$pane" \
     '.result.agents[]? | select(.pane_id == $p and (.name // "") != "")' >/dev/null
 }
 
 name_job() {
-  local current ask name
+  local current ask name pane tab
   named && return 0
   current=$(cat "$state" 2>/dev/null)
   ask="Name what a coding agent is working on, in 1-3 words, Title Case, no punctuation.
@@ -49,14 +59,14 @@ $prompt"
   [ "$name" = "$current" ] && return 0
   named && return 0
   printf '%s' "$name" >"$state"
-  herdr tab rename "$HERDR_TAB_ID" "$name" >/dev/null
-  herdr pane rename "$HERDR_PANE_ID" "$name" >/dev/null
+  herdr tab rename "$tab" "$name" >/dev/null
+  herdr pane rename "$pane" "$name" >/dev/null
 }
 
 if [ "${HERDR_NAMES_SYNC:-}" = 1 ]; then
   name_job
 else
-  export -f named name_job; export state prompt job
+  export -f where named name_job; export state prompt job
   setsid -f bash -c name_job </dev/null >/dev/null 2>&1
 fi
 exit 0

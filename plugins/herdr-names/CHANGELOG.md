@@ -3,7 +3,9 @@
 ## 0.1.1 - 2026-12-17
 
 - The job checks again for a named herdr agent just before renaming, so an agent that names itself while Haiku
-  answers (daddy's `daddy-<repo>`) keeps its tab label.
+  answers (daddy's `daddy-<repo>`) is left alone; only a name set in the instant before the rename slips through.
+- A pane moved to another tab or workspace keeps its old ids in its env: the job asks herdr (`pane current`) where
+  the pane is now, so it renames its own tab, not the one it left.
 
 ## 0.1.0 - 2026-12-14
 

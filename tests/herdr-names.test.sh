@@ -1,6 +1,6 @@
 # herdr-names: inside herdr, each typed prompt renames the tab and pane to Haiku's 1-3 word summary.
 # claude and herdr are stubs: claude prints $T/reply and logs its prompt, herdr logs its calls
-# (`agent list` prints $T/agents instead, no named agents by default).
+# (`agent list` prints $T/agents instead, no named agents by default; `pane current` prints $T/current, the env's ids).
 
 stub() { # stub REPLY: put stub claude and herdr first on PATH, set the herdr ids
   mkdir -p "$T/bin"
@@ -10,9 +10,11 @@ stub() { # stub REPLY: put stub claude and herdr first on PATH, set the herdr id
 printf '%s\n' "\${@: -1}" >>"$T/asked"; env | grep -q '^HERDR_PANE_ID=' && echo leaked >>"$T/asked"; cat "$T/reply"
 STUB
   echo '{"result":{"agents":[{"pane_id":"w1:p2"}]}}' >"$T/agents"
+  echo '{"result":{"pane":{"pane_id":"w1:p2","tab_id":"w1:t0"}}}' >"$T/current"
   cat >"$T/bin/herdr" <<STUB
 #!/bin/bash
 [ "\$*" = "agent list" ] && exec cat "$T/agents"
+[ "\$*" = "pane current" ] && exec cat "$T/current"
 echo "\$*" >>"$T/herdr"
 STUB
   chmod +x "$T/bin/claude" "$T/bin/herdr"
@@ -118,6 +120,23 @@ test_agent_named_while_haiku_answers_keeps_its_labels() {
   stub 'Repo Orchestrator'
   sed -i '2i echo '"'"'{"result":{"agents":[{"pane_id":"w1:p2","name":"daddy-clibbi"}]}}'"'"' >"'"$T"'/agents"' "$T/bin/claude"
   prompt '/daddy'
+  expect_empty "$(calls)"
+}
+
+test_moved_pane_renames_its_current_tab() {
+  # daddy's Layout moves panes: the env keeps the old ids, so the hook asks herdr where the pane is now.
+  stub 'Login Test'
+  echo '{"result":{"pane":{"pane_id":"w2:p5","tab_id":"w2:t3"}}}' >"$T/current"
+  echo '{"result":{"agents":[{"pane_id":"w2:p5"}]}}' >"$T/agents"
+  prompt 'fix the login test'
+  expect_eq "$(calls)" 'tab rename w2:t3 Login Test|pane rename w2:p5 Login Test'
+}
+
+test_moved_named_agent_keeps_its_labels() {
+  stub 'Repo Orchestrator'
+  echo '{"result":{"pane":{"pane_id":"w2:p5","tab_id":"w2:t1"}}}' >"$T/current"
+  echo '{"result":{"agents":[{"pane_id":"w2:p5","name":"daddy-clibbi"}]}}' >"$T/agents"
+  prompt 'watch the train'
   expect_empty "$(calls)"
 }
 
