@@ -687,7 +687,9 @@ function thumbStrip(ui: Pick<UI, 'Box' | 'Text' | 'Image' | 'Raster'>, L: Layout
 
 // --- Draft thumbnails: the images pasted into the prompt box, shown above it before the prompt is sent.
 // No API hands a plugin a draft's images, so a new `[Image #N]` chip is read off the clipboard it was pasted
-// from (wl-paste, else xclip). A dragged-in file is not on the clipboard and gets none.
+// from (wl-paste, else xclip). Inside herdr the paste comes from the herdr client's clipboard, which herdr saves
+// as a file per paste; the oldest recent file not yet shown is used instead, since the local clipboard may hold
+// another image. A dragged-in file is not on the clipboard and gets none.
 
 const draft = atom({ plugin: 'sitrep', key: 'draft' } as const, [])
 
@@ -700,6 +702,21 @@ const CLIPBOARD_IMAGE = [
   'if command -v wl-paste >/dev/null && t=$(wl-paste --list-types 2>/dev/null | grep -m1 "^image/"); then wl-paste -t "$t"',
   'else t=$(xclip -selection clipboard -t TARGETS -o 2>/dev/null | grep -m1 "^image/") && xclip -selection clipboard -t "$t" -o; fi',
 ].join('; ')
+
+/** herdr's saved pastes from the last minute, oldest first, one path per line. */
+const HERDR_PASTES = `d=/tmp/herdr-clipboard-images-$(id -u); [ -d "$d" ] && find "$d" -maxdepth 1 -type f -mmin -1 -printf '%T@ %p\\n' | sort -n | cut -d' ' -f2-`
+
+/** herdr paste files already shown for a chip. */
+const usedPastes = new Set<string>()
+
+/** The image just pasted through herdr, base64; '' outside herdr or when no unshown paste is recent. */
+async function herdrPaste($: Api): Promise<string> {
+  const files = (await sh($, HERDR_PASTES, '')).split('\n').filter(Boolean)
+  const file = files.find(f => !usedPastes.has(f))
+  if (!file) return ''
+  usedPastes.add(file)
+  return sh($, 'base64 -w0 "$(cat)"', file)
+}
 
 /** Draft chips whose clipboard is being read now. */
 const grabbing = new Set<string>()
@@ -715,7 +732,7 @@ async function noticeDraft($: Api, text: string): Promise<void> {
     if (known[key] !== undefined || pending.has(key) || grabbing.has(key)) continue
     grabbing.add(key)
     try {
-      const base64 = await sh($, `{ ${CLIPBOARD_IMAGE}; } | base64 -w0`, '')
+      const base64 = (await herdrPaste($)) || (await sh($, `{ ${CLIPBOARD_IMAGE}; } | base64 -w0`, ''))
       if (base64) await makeThumbs($, key, [{ base64, label }])
       else await update($, thumbs, all => ({ ...all, [key]: null }))
     } finally {
