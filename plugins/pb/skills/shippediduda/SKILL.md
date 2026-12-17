@@ -167,7 +167,8 @@ and no `CHANGES_REQUESTED`.** A PR with no feedback ships straight after its che
 or a subagent where you can; each is one bounded wait, never a polling loop of tool calls.
 
 1. **CI.** Green counts only for the PR head (`headRefOid`): right after a push, `gh pr checks` still shows the
-   previous commit's runs. First wait until `gh run list --commit <headRefOid> --json databaseId` lists a run, then
+   previous commit's runs. First wait up to 5 minutes until `gh run list --commit <headRefOid> --json databaseId`
+   lists a run (none by then: the repo has no Actions run for this commit, go on), then
    `timeout 1800 gh pr checks <n> --watch --fail-fast --interval 30`. On a timeout, check the run before waiting again.
    On a failure, read the failed job log (`gh run view <run> --log-failed`), fix the cause locally, commit, push, and
    wait again.

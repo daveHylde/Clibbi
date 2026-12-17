@@ -524,6 +524,27 @@ test_finished_background_reviewer_without_hand_back_is_judged_by_its_last_text()
   stop "ok"; expect_contains "$(said)" "code review passed"
 }
 
+test_background_stub_without_agent_id_is_judged_at_once() {
+  forked '{"check": "true"}'; echo 'echo bye' >app.sh
+  start; review; blocked
+  reviewer_report combined-reviewer "Async agent launched successfully."
+  stop "ok"; expect_contains "$(said)" "no FINDINGS line"
+}
+
+test_other_background_agent_does_not_hold_the_round() {
+  forked '{"check": "true"}'; echo 'echo bye' >app.sh
+  start; review; blocked
+  background_reviewer Explore xyz789
+  reviewer_report combined-reviewer "FINDINGS: NONE"
+  stop "ok"; expect_contains "$(said)" "code review passed"
+}
+
+test_prose_naming_both_keywords_is_not_rejected() {
+  forked '{"check": "true"}'; echo 'echo bye' >app.sh
+  start; stop "Should I end with TASK DONE or CODE REVIEW?"
+  [[ "$(reason)" != *"one keyword"* ]] || fail "blocked prose: $OUT"
+}
+
 test_line_with_both_keywords_is_rejected() {
   forked '{"check": "true"}'; echo 'echo bye' >app.sh
   start; stop "Done.

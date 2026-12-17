@@ -68,7 +68,7 @@ if [ "$mode" = stop ]; then
   trigger= named='([[:space:]]+[^[:space:]]+)?[^[:alnum:]]*$'
   grep -Eq "^[^[:alnum:]]*TASK DONE$named" <<<"$final" && trigger=done
   grep -Eq "^[^[:alnum:]]*CODE REVIEW$named" <<<"$final" && trigger=review
-  [ -z "$trigger" ] && grep -q 'TASK DONE' <<<"$final" && grep -q 'CODE REVIEW' <<<"$final" &&
+  [ -z "$trigger" ] && grep -Eq '^[^[:alnum:]]*(TASK DONE|CODE REVIEW)[[:space:]]+(TASK DONE|CODE REVIEW)' <<<"$final" &&
     block "done-gate: your last line holds both TASK DONE and CODE REVIEW, so neither ran. End with one keyword alone on the line (CODE REVIEW also runs the check), optionally followed by the worktree path."
   # A named worktree: a path, else a branch checked out in one of this repo's worktrees.
   arg=; [ -n "$trigger" ] && arg=$(sed -nE 's/^[^[:alnum:]]*(TASK DONE|CODE REVIEW)[[:space:]]+([^[:space:]`*]+).*$/\2/p' <<<"$final")
@@ -238,12 +238,13 @@ judge_round() {
   # A background launch returns a stub naming the agent id; its report is the subagent's hand-back message (else,
   # once finished, its last text) in its own transcript. Still running: judge at a later Stop.
   local who text id sub report
-  for who in $(jq -r 'keys[]' <<<"$reports"); do
-    text=$(jq -r --arg w "$who" '.[$w]' <<<"$reports")
+  for who in "${reviewers[@]}" $([ -n "$(get .pending.prove)" ] && echo prove-it-works); do
+    text=$(jq -r --arg w "$who" '.[$w] // empty' <<<"$reports")
     grep -q '^Async agent launched' <<<"$text" || continue
-    id=$(grep -oE 'agentId: [A-Za-z0-9_-]+' <<<"$text" | head -n1 | cut -d' ' -f2) sub=${transcript%.jsonl}/subagents/agent-$id
-    report=
-    if [ -n "$id" ] && [ -f "$sub.jsonl" ]; then
+    id=$(grep -oE 'agentId: [A-Za-z0-9_-]+' <<<"$text" | head -n1 | cut -d' ' -f2)
+    [ -n "$id" ] || continue # no id to follow: judged as the stub it is
+    sub=${transcript%.jsonl}/subagents/agent-$id report=
+    if [ -f "$sub.jsonl" ]; then
       report=$(jq -rn '[inputs | select(.type == "assistant") | .message.content[]?
         | select(.type == "tool_use" and .name == "SubagentHandback") | .input.message // empty] | last // empty' "$sub.jsonl" 2>/dev/null)
       [ -z "$report" ] && [ "$(jq -r '.finished // false' "$sub.meta.json" 2>/dev/null)" = true ] &&
