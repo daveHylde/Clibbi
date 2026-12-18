@@ -77,6 +77,36 @@ func TestLoadTrainLock(t *testing.T) {
 	}
 }
 
+// On btrfs /proc/locks carries the superblock's device, not stat's: the
+// inode decides, and the holder's open files confirm the path.
+func TestFlockOnMatchesInodeAcrossDevices(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "lock")
+	lock, err := os.Create(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer lock.Close()
+	var st syscall.Stat_t
+	if err := syscall.Stat(path, &st); err != nil {
+		t.Fatal(err)
+	}
+	line := func(pid int) string {
+		return fmt.Sprintf("1: FLOCK  ADVISORY  WRITE %d 00:1f:%d 0 EOF\n", pid, st.Ino)
+	}
+	if !flockOn(line(os.Getpid()), path, st.Ino) {
+		t.Fatal("holder with the file open, other device: not held")
+	}
+	if flockOn(line(os.Getpid()), path+".other", st.Ino) {
+		t.Fatal("holder without the file open: held")
+	}
+	if !flockOn(line(0x7ffffff0), path, st.Ino) {
+		t.Fatal("holder gone (flock(1) on an inherited fd): not held")
+	}
+	if flockOn(fmt.Sprintf("1: POSIX  ADVISORY  WRITE %d 00:1f:%d 0 EOF\n", os.Getpid(), st.Ino), path, st.Ino) {
+		t.Fatal("POSIX lock counted as the train's flock")
+	}
+}
+
 func fake(resp map[string]string, calls *[]string) Herdr {
 	return Herdr{Run: func(_ context.Context, args ...string) ([]byte, error) {
 		j := strings.Join(args, " ")

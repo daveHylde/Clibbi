@@ -160,18 +160,46 @@ func lockHeld(path string) (held, known bool) {
 	if err != nil {
 		return false, false
 	}
-	dev := uint64(st.Dev)
-	major := (dev>>8)&0xfff | (dev>>32)&^0xfff
-	minor := dev&0xff | (dev>>12)&^0xff
-	id := fmt.Sprintf("%02x:%02x:%d", major, minor, st.Ino)
-	for _, line := range strings.Split(string(locks), "\n") {
+	if real, err := filepath.EvalSymlinks(path); err == nil {
+		path = real
+	}
+	if abs, err := filepath.Abs(path); err == nil {
+		path = abs
+	}
+	return flockOn(string(locks), path, st.Ino), true
+}
+
+// flockOn reports whether locks (/proc/locks) has an flock on inode ino of
+// path. It matches the inode alone: on btrfs, stat's device is the
+// subvolume's anonymous one while /proc/locks shows the superblock's, so the
+// maj:min never agree. The holder's open files then confirm the path; when
+// they cannot be read (another user's process, or one gone since, like
+// flock(1) taking the lock on an inherited fd) the inode match stands.
+func flockOn(locks, path string, ino uint64) bool {
+	suffix := fmt.Sprintf(":%d", ino)
+	for _, line := range strings.Split(locks, "\n") {
 		f := strings.Fields(line)
 		// "1: FLOCK ADVISORY WRITE <pid> <maj:min:ino> 0 EOF"; blocked waiters carry "->".
-		if len(f) >= 6 && f[1] == "FLOCK" && f[5] == id {
-			return true, true
+		if len(f) >= 6 && f[1] == "FLOCK" && strings.HasSuffix(f[5], suffix) && opens(f[4], path) {
+			return true
 		}
 	}
-	return false, true
+	return false
+}
+
+// opens reports whether process pid has path open; true when its fds cannot be read.
+func opens(pid, path string) bool {
+	dir := filepath.Join("/proc", pid, "fd")
+	fds, err := os.ReadDir(dir)
+	if err != nil {
+		return true
+	}
+	for _, fd := range fds {
+		if target, err := os.Readlink(filepath.Join(dir, fd.Name())); err == nil && target == path {
+			return true
+		}
+	}
+	return false
 }
 
 // alive reports whether process pid exists (EPERM: exists, not ours).
