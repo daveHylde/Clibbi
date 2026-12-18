@@ -33,7 +33,7 @@ In agent, tab and pane names `<repo>` is lowercased (`hr-nilson-clibbi`): herdr 
      writing the dashboard JSON.
 3. **Workspace.** One herdr workspace per device per repo, labelled `<repo>`. Find it in `herdr workspace list`; if
    this machine has none, create it (`herdr workspace create --cwd <checkout> --label <repo> --no-focus`). Never create
-   a second one for the repo on a device. HR-Nilson runs in it on its machine; ticket tabs and the train's tab open in it.
+   a second one for the repo on a device. HR-Nilson runs in it on its machine; ticket tabs open in it.
    Then set up its Layout: hr-nilson in tab one, labelled `hr-nilson-<repo>`, its dashboard pane beside it.
 4. **Merge mode.** Ask the user, every hr-nilson session and before the roll call, which merge mode holds: `all`,
    `safe-only` or `none` (see Merge mode). Record it with the date in the ledger.
@@ -60,14 +60,14 @@ addresses stay valid.
    the agent rename. Never relabel it for the work at hand: the herdr-names hook skips named agents, and herdr's tab
    plugins keep a hand-set label, adding only the `[N] ` prefix.
 5. **One pane per tab.** Any other tab in `<ws>` with more than one pane → move all but its first pane into tabs of
-   their own. Ticket tabs and the train's tab are created that way.
+   their own. Ticket tabs are created that way.
 6. **Dashboard pane.** HR-Nilson's tab lacks it → split it off hr-nilson's pane and start nilson-dash on the
-   dashboard JSON (`<dash>` from Start step 2):
+   dashboard JSON (`<dash>` from Start step 2) with the merge train as its child (Merge train):
 
    ```bash
    ov=$(herdr pane split "$HERDR_PANE_ID" --direction right --ratio 0.6 --cwd <checkout> --no-focus | jq -r .result.pane.pane_id)
    herdr pane rename "$ov" dashboard
-   herdr pane run "$ov" "<dash> --nilson ~/.claude/hr-nilson/<owner_repo>.nilson.json"
+   herdr pane run "$ov" "<dash> --nilson ~/.claude/hr-nilson/<owner_repo>.nilson.json --train <skill dir>/../merge-train/merge-train.sh"
    ```
 
 ## Kids
@@ -239,20 +239,18 @@ On `ready #N`:
 
 1. Check the PR: CI green (`gh pr checks <N>`), no open review threads. Not so → back to the kid with what is open.
 2. Apply the merge mode. Not cleared → ask the user, mark the kid `ready`, and wait for the answer.
-3. Make sure the train runs: it holds its lock while it does (`! flock -n <state dir>/lock true`). If it does not,
-   start or restart it in its own tab in the repo's workspace, never as a hidden background job, and wait until it
-   holds the lock, else the `enqueue` below starts a hidden one:
-
-   ```bash
-   pane=$(herdr tab create --workspace <ws> --cwd <checkout> --label merge-train --no-focus | jq -r .result.root_pane.pane_id)
-   herdr pane run "$pane" "<skill dir>/../merge-train/merge-train.sh --notify hr-nilson-<repo>"
-   timeout 30 sh -c 'while flock -n <state dir>/lock true; do sleep 1; done'
-   ```
+3. Make sure the train runs: it holds its lock while it does (`! flock -n <state dir>/lock true`). It runs because the
+   dashboard pane runs. Not running → dashboard pane missing: restore it (Layout step 6); pane up but the train
+   stopped after its 12 h: quit the dashboard (`herdr pane send-keys <pane> q`) and start it again with the Layout
+   step 6 `pane run` line. Then wait until the train holds the lock, else the `enqueue` below starts one of its own:
+   `timeout 30 sh -c 'while flock -n <state dir>/lock true; do sleep 1; done'`. No dashboard (Start step 2) → the
+   `enqueue` starts the train.
 
 4. Queue it from the checkout: `merge-train.sh enqueue <N> --notify hr-nilson-<repo>` (squash auto-merge, reports to you).
    Mark the kid `queued`.
 
-The train is left running when you finish; it stops on its own after 12 h.
+The dashboard runs the train as its child: it starts the train, restarts it if it dies early, and stops it on quit,
+asking first while PRs are queued. The train stops on its own after 12 h.
 
 Train reports arrive as `from merge-train (<owner/repo>): …`:
 
@@ -294,4 +292,5 @@ tabs by pane id and agent name.
 ## Finish
 
 Done when every goal not gone is confirmed done or waits on the user at a place listed under Waiting on you. Report each goal and its
-outcome, decisions you made for the user, PRs still on the train, and what is open. Leave the train running.
+outcome, decisions you made for the user, PRs still on the train, and what is open. Leave the dashboard pane, and with it
+the train, running.

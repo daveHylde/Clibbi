@@ -15,6 +15,10 @@ terminal screen beside hr-nilson. hr-nilson starts it; you can also run it by ha
   plugin, so that path survives plugin updates.
 - `--repo owner/name` picks the repo; default is the current directory's. `--nilson` is optional: without it the
   dashboard shows only the live parts.
+- `--train <path>/merge-train.sh` runs the repo's merge train as the dashboard's child, reporting to hr-nilson. Run
+  it from the repo's checkout. The train starts with the dashboard, unless another train holds the repo's lock (then
+  the dashboard takes over when that one stops). It restarts 30 s after an early exit, but not after its own 12 h
+  stop, and logs to `train.log` in its state dir. Quitting the dashboard stops it.
 
 ## What it shows
 
@@ -45,7 +49,7 @@ The file is re-read on change; herdr and GitHub refresh on a timer, `r` now.
 | `a` | Answer the waiting item: sends `user answers ▶ <tab>: <what>` and your answer |
 | `m` / `M` | Message the selected kid / hr-nilson |
 | `t` | Set the merge mode: sends `user: merge mode <mode>` |
-| `r`, `?`, `q` | Refresh, help, quit |
+| `r`, `?`, `q` | Refresh, help, quit; with `--train`, quitting stops the train, asking first while PRs are queued |
 
 Messages go through `herdr agent prompt` to `hr-nilson-<repo>` (lowercased) on this machine.
 

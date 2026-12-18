@@ -26,7 +26,8 @@ to, and starts the train (step 2) if none runs. The branch is now the train's; n
 One train per repo, holding a lock in `~/.local/state/merge-train/<owner_repo>/`; a second start exits with "a train
 already runs". `enqueue` starts it in the background, logging to `train.log` there, with its pid in `pid`. Started by
 hand instead, `merge-train.sh --notify <name>` sends reports for PRs queued without a target to `<name>`; train
-options given to `enqueue` (`--hours`, `--interval`) pass on to the train it starts.
+options given to `enqueue` (`--hours`, `--interval`) pass on to the train it starts. hr-nilson's dashboard (nilson-dash `--train`)
+runs it as its child: it restarts the train if it dies early and stops it on quit.
 
 It keeps running while the queue is empty, for 12 hours (`--hours`). It runs while its lock is held
 (`! flock -n <state dir>/lock true`); `tail` the log; the next `enqueue` restarts it if it has stopped.

@@ -64,7 +64,6 @@ test_hr_nilson_owns_one_repo_and_its_merge_train() {
   grep -q 'If one is listed on any machine, refuse' "$f" || fail "hr-nilson does not refuse a second hr-nilson"
   grep -qF '~/.claude/hr-nilson/<owner_repo>.md' "$f" || fail "hr-nilson ledger path wrong"
   grep -qF 'merge-train.sh enqueue <N> --notify hr-nilson-<repo>' "$f" || fail "hr-nilson does not queue into the train"
-  grep -qF 'merge-train.sh --notify hr-nilson-<repo>' "$f" || fail "hr-nilson does not start the train with --notify"
   grep -qF '! flock -n <state dir>/lock true' "$f" || fail "hr-nilson does not check the train's lock"
   grep -qF "while flock -n <state dir>/lock true" "$f" || fail "hr-nilson does not wait for the tab's train before enqueue"
   grep -q 'report `ready #N`' "$f" || fail "roll call lacks the ready hand-over"
@@ -95,9 +94,16 @@ test_hr_nilson_keeps_one_workspace_per_repo_per_device() {
   local f="$SKILLS/hr-nilson/SKILL.md"
   grep -q 'One herdr workspace per device per repo, labelled `<repo>`' "$f" || fail "no workspace rule"
   grep -q "a second one for the repo on a device" "$f" || fail "hr-nilson may create a second workspace"
-  grep -q 'herdr tab create --workspace <ws> --cwd <checkout> --label merge-train' "$f" || fail "train not in its own tab"
-  grep -q 'never as a hidden background job' "$f" || fail "train may run hidden"
   grep -q '\*\*misplaced\*\*' "$f" || fail "misplaced agents not reported"
+}
+
+test_hr_nilson_runs_the_train_as_the_dashboards_child() {
+  local f="$SKILLS/hr-nilson/SKILL.md"
+  grep -qF -- '--train <skill dir>/../merge-train/merge-train.sh' "$f" || fail "dashboard pane does not run the train"
+  grep -qF 'It runs because the' "$f" || fail "train check does not look at the dashboard pane"
+  grep -q 'label merge-train' "$f" && fail "train still gets a tab of its own"
+  grep -q 'hidden background job' "$f" && fail "old train rule still there"
+  grep -qF -- '--train' "$REPO/plugins/nilson-dash/README.md" || fail "nilson-dash README lacks --train"
 }
 
 test_hr_nilson_holds_tab_one_and_kids_get_a_tab_each() {

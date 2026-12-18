@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.24.0 - 2026-12-18
+
+- `hr-nilson`: the merge train runs as the dashboard's child (nilson-dash 0.3.0 `--train`), no longer in a tab of its
+  own; "make sure the train runs" checks the dashboard pane. Without a dashboard, `enqueue` starts the train as before.
+
 ## 0.23.1 - 2026-12-18
 
 - `hr-nilson`: the dashboard JSON drops `end_goal` (nilson-dash 0.2.0 no longer shows it); the ledger keeps the end goal.
