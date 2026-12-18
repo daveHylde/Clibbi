@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.22.0 - 2026-12-18
+
+- `daddy`: Waiting on you comes first in the overview, and every item on it has a place to act: a decision is asked
+  in daddy's tab (again each turn until answered), a kid blocked on its user is pointed to by its tab, and a manual
+  task gets a wizard (`wizard` skill) in a `you: <task>` tab that reports back to daddy when it ends. Each new item
+  raises a herdr notification; every reply ends with what still waits and where.
+
 ## 0.21.0 - 2026-12-17
 
 - `daddy`: an overview pane on the right of daddy's tab shows the run at a glance: end goal, merge mode, each tab's

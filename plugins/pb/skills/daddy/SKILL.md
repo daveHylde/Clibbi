@@ -80,8 +80,8 @@ herdr, any harness, any machine.
 - **Replies**: a local kid answers with `herdr agent prompt daddy-<repo> '…'`, arriving as your next prompt. Never
   poll. A remote kid can't reach you: send with `--wait --timeout <ms>`, then
   `herdr --machine <label> agent read <kid> --source recent-unwrapped --lines 120`.
-- **`agent_blocked`**: the kid waits on its own user. Never answer its dialog; mark it waiting on the user and tell the
-  user once.
+- **`agent_blocked`**: the kid waits on its own user. Never answer its dialog; mark it waiting on the user and put it
+  on Waiting on you, its tab as the place.
 
 ## The ledger
 
@@ -103,14 +103,48 @@ every ledger write and every train report, from the ledger, the kids' issues and
 Short lines, no tables, in this order:
 
 1. **Title**: `daddy-<repo>: <end goal>`, then the merge mode.
-2. **Tabs**: one entry per kid in tab order: `[N] <kid> #<issue> <title>`, its state and PR (`PR #n draft`,
+2. **Waiting on you**: always first after the title, `nothing waits on you` when empty. One entry per item, oldest
+   first: `▶ [N] <tab label>: <what to do there>`, then an indented line: the kid and goal it unblocks, and how long
+   it has waited. Every entry names its place to act (Waiting on you).
+3. **Tabs**: one entry per kid in tab order: `[N] <kid> #<issue> <title>`, its state and PR (`PR #n draft`,
    `ready`, `queued`), then an indented line: what the issue asks, and what the kid does next.
-3. **Plan ahead**: work not yet started, in the order it will run, and what can run in parallel.
-4. **Waiting on you**: every decision put to the user and not yet answered, naming its kid.
+4. **Plan ahead**: work not yet started, in the order it will run, and what can run in parallel.
 5. **Merge train**: running or stopped; the PRs on it in landing order with their state (`#n level with main, CI
    running`), the next to land, the last merged and pulled with time. Read its state from its tab
    (`herdr pane read <train pane> --source recent --lines 30`, the latest `queue:` line) and its reports.
 6. **Needs triage**: issues in scope no kid holds yet.
+
+## Waiting on you
+
+The user is the unblocker; daddy makes sure the unblocking gets done. Nothing waits on the user without a **place to
+act**: one tab where the task already sits in front of them, ready to do. The user never has to find a wait by reading
+the ledger, an issue or a kid's scrollback, and "told them once" never counts as handled.
+
+Give each item its place the moment it arises:
+
+- **Decision** (a question beyond your remit, a PR the merge mode holds, the merge mode itself): ask it in daddy's own
+  tab with `AskUserQuestion`, one card per item naming the kid and its goal, batched at the end of the turn. Daddy's
+  tab is the place. Unanswered or dismissed → ask it again at the end of your next turn.
+- **Kid waiting on its own user** (`agent_blocked`, or a kid that says only the user can do it): the kid's tab is the
+  place; its dialog is already open there. Read what it asks (`herdr pane read <pane> --source recent --lines 40`)
+  and name it in the entry.
+- **Manual task** only the user can do (sign in, create a credential or secret, click through a dashboard, approve in
+  an external service, run something on their machine): write a wizard for it with the `wizard` skill at
+  `~/.claude/daddy/<owner_repo>.wizards/<slug>.sh` and open it in a tab of its own that reports back when it ends:
+
+  ```bash
+  pane=$(herdr tab create --workspace <ws> --cwd <checkout> --label "you: <task>" --no-focus | jq -r .result.root_pane.pane_id)
+  herdr pane run "$pane" "<wizard> && herdr agent prompt daddy-<repo> 'from wizard: done <slug>' || herdr agent prompt daddy-<repo> 'from wizard: stopped <slug>'"
+  ```
+
+  `from wizard: done <slug>` → check what it produced, tell the kid it is unblocked, close the tab. `stopped` → the
+  item stays, the tab stays for another go.
+
+Each time an item is added, rewrite the overview, then nudge:
+`herdr notification show "daddy-<repo>: <n> waiting on you" --body "▶ [N] <tab label>: <what>" --sound request`.
+
+An item leaves the list only when its kid moves again or you have checked the result. While any item waits, end every
+reply with one line: `⚑ <n> waiting on you, first ▶ [N] <tab label>: <what>`.
 
 ## Issues
 
@@ -153,8 +187,10 @@ Each message is a turn; its `from …:` prefix names the kid or the train.
   words, answer and reason in one line, comment it on the issue (dated, signed daddy), log it. A shared question gets
   one answer, sent to both.
 - **Decision for the user**: anything granting authority (push, ship, publish, production, deleting data, access) or
-  changing scope, behaviour or risk beyond the goal. Batch them to the user, each card naming the kid and its goal;
-  relay each answer verbatim and comment it on the issue.
+  changing scope, behaviour or risk beyond the goal. It goes on Waiting on you; relay each answer verbatim and comment
+  it on the issue.
+- **Task for the user**: a step only the user can do → a wizard tab (Waiting on you); the kid works on what it does
+  not block.
 - **Blocker**: another kid's work → put the two in touch with addresses and the exact need. A missing fact → delegate
   to an Explore subagent, send it back.
 - **Report**: update State. **"Done" stays unconfirmed** until you check its evidence: PR merged, issue closed.
@@ -221,6 +257,8 @@ say so whenever you stop.
 - **New agent** in the repo's workspace → roll-call it. In the repo but another workspace → misplaced, tell the user
   once.
 - **Drifting** → steer back with its goal line.
+- **Waiting on you** → every item has its place (a wizard tab still open, a blocked kid still blocked, a decision
+  still asked); give any that lacks one its place, and drop any its kid has moved past.
 - **Layout broken** (daddy's tab not first or relabelled, its overview pane missing, or another tab with two panes) →
   restore it (Layout).
 
@@ -240,5 +278,5 @@ tabs by pane id and agent name.
 
 ## Finish
 
-Done when every goal not gone is confirmed done or waits on a decision you already asked. Report each goal and its
+Done when every goal not gone is confirmed done or waits on the user at a place listed under Waiting on you. Report each goal and its
 outcome, decisions you made for the user, PRs still on the train, and what is open. Leave the train running.

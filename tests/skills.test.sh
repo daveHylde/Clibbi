@@ -72,6 +72,16 @@ test_daddy_owns_one_repo_and_its_merge_train() {
   grep -q 'wt remove -D' "$f" || fail "merged report does not remove the worktree"
 }
 
+test_daddy_gives_every_wait_on_the_user_a_place_to_act() {
+  local f="$SKILLS/daddy/SKILL.md"
+  grep -q '^## Waiting on you' "$f" || fail "daddy has no Waiting on you section"
+  grep -q '2\. \*\*Waiting on you\*\*: always first after the title' "$f" || fail "Waiting on you is not first in the overview"
+  grep -q 'with the `wizard` skill' "$f" || fail "manual tasks get no wizard"
+  grep -qF -- "--label \"you: <task>\"" "$f" || fail "wizard does not get a tab of its own"
+  grep -qF "from wizard: done <slug>" "$f" || fail "wizard tab does not report back"
+  grep -qF 'herdr notification show' "$f" || fail "daddy does not notify the user"
+}
+
 test_daddy_keeps_one_workspace_per_repo_per_device() {
   local f="$SKILLS/daddy/SKILL.md"
   grep -q 'One herdr workspace per device per repo, labelled `<repo>`' "$f" || fail "no workspace rule"
