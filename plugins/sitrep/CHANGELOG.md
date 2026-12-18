@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.11.3 - 2026-12-18
+
+- `/sitrep:setup` full workflow also installs `nilson-dash`.
+
 ## 0.11.2 - 2026-12-17
 
 - Inside herdr, a draft's image thumbnail shows the image pasted through herdr (its saved paste file), not

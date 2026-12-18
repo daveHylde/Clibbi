@@ -14,6 +14,7 @@ echo "$*" >>"$T/gh.log"
 q=. f=""
 args=("$@")
 for i in "${!args[@]}"; do [ "${args[$i]}" = -q ] && q=${args[$((i + 1))]}; done
+[ "$1 $2" = "pr list" ] && [ -f "$T/gh/fail-list" ] && exit 1
 case "$1 $2" in
   "repo view") f=repo.json ;;
   "pr list") f=prs.json ;;
@@ -181,4 +182,39 @@ test_a_pr_that_merges_on_enqueue_is_still_reported() {
   echo '[]' >"$T/gh/prs.json"
   run_train
   grep -q '^agent prompt kid9 .*merged #9' "$T/herdr.log" || fail "merge not reported: $(cat "$T/herdr.log" 2>/dev/null)"
+}
+
+# status.json: the train's state for hr-nilson's dashboard (nilson-dash).
+status() { jq -c "$1" "$T/state/merge-train/o_r/status.json"; }
+
+test_writes_status_json_in_landing_order() {
+  setup_train
+  echo "[$(pr 12 BEHIND), $(pr 11 CLEAN), $(pr 9 BLOCKED)]" >"$T/gh/prs.json"
+  checks 9 pass pending; checks 11 pass
+  run_train
+  expect_eq "$(status '[.queue[] | [.pr, .merge_state, .ci, .notify]]')" \
+    '[[9,"BLOCKED","running","overseer"],[11,"CLEAN","passing","overseer"],[12,"BEHIND","","overseer"]]'
+  expect_eq "$(status '[.version, .repo, .next, .running]')" '[1,"o/r",9,false]'
+}
+
+test_status_json_records_pulls_and_merges() {
+  setup_train
+  echo "[$(pr 9 DIRTY), $(pr 12 CLEAN)]" >"$T/gh/prs.json"
+  checks 12 pass
+  run_train
+  expect_eq "$(status '[.queue[].pr, .last_pulled.pr, .last_pulled.reason]')" '[12,9,"it conflicts with main"]'
+  echo '[]' >"$T/gh/prs.json"
+  echo '{"state":"MERGED"}' >"$T/gh/view-12.json"
+  run_train
+  expect_eq "$(status '[.queue, .next, .last_merged.pr, .last_pulled.pr]')" '[[],0,12,9]'
+}
+
+test_status_json_keeps_the_last_queue_when_the_list_fails() {
+  setup_train
+  echo "[$(pr 11 CLEAN)]" >"$T/gh/prs.json"
+  checks 11 pass
+  run_train
+  touch "$T/gh/fail-list"
+  run_train
+  expect_eq "$(status '[.queue[].pr, .next, .running]')" '[11,11,false]'
 }

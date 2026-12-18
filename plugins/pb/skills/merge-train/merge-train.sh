@@ -14,6 +14,8 @@
 # Reports (pulled, merged) go through `herdr agent prompt` to the target enqueue recorded for the PR,
 # else to the train's --notify; one that fails (agent busy with its user) is retried next round.
 # Without a target they are only logged.
+# The train writes its state to status.json in the state dir at start, after each round and on exit
+# (schema in SKILL.md); hr-nilson's dashboard (nilson-dash) reads it.
 set -uo pipefail
 
 cmd=train pr=""
@@ -57,9 +59,41 @@ fi
 exec 9>"$state/lock"
 flock -n 9 || { echo "a train already runs for $repo" >&2; exit 3; }
 echo $$ >"$state/pid"
-trap 'rm -f "$state/pid"' EXIT
 
 log() { echo "$(date +%T) $*"; }
+
+now() { date -u +%FT%TZ; }
+started=$(now) stops=$(date -u -d "+$hours hours" +%FT%TZ)
+last_merged=null last_pulled=null
+if [ -s "$state/status.json" ]; then
+  last_merged=$(jq -c '.last_merged // null' "$state/status.json" 2>/dev/null) || last_merged=null
+  last_pulled=$(jq -c '.last_pulled // null' "$state/status.json" 2>/dev/null) || last_pulled=null
+fi
+# shown: the PRs status.json lists. Until the first round lists PRs it is the last known queue (CI unknown);
+# a failed list keeps it.
+shown=$(jq -c '[.queue[]? | {number: .pr, title, autoMergeRequest: {}, mergeStateStatus: .merge_state}]' \
+  "$state/status.json" 2>/dev/null) || shown='[]'
+[ -n "$shown" ] || shown='[]'
+declare -A ci=() pulled=()
+
+write_status() { # write_status true|false: the queue in landing order, atomically
+  local n cis=""
+  for n in "${!ci[@]}"; do cis+="$n ${ci[$n]}"$'\n'; done
+  jq -n --argjson running "$1" --argjson pid $$ --arg repo "$repo" --arg started "$started" --arg stops "$stops" \
+    --argjson prs "$shown" --arg cis "$cis" --arg pulls "${!pulled[*]}" --rawfile targets "$state/targets" \
+    --arg notify "$notify" --argjson lm "$last_merged" --argjson lp "$last_pulled" '
+    def pairs: split("\n") | map(select(. != "") | split(" ") | {(.[0]): .[1]}) | add // {};
+    ($cis | pairs) as $ci | ($targets | pairs) as $tg | ($pulls | split(" ")) as $gone
+    | [ $prs[] | select(.autoMergeRequest != null) | (.number | tostring) as $n | select($gone | index($n) | not)
+        | {pr: .number, title, merge_state: .mergeStateStatus, ci: ($ci[$n] // ""), notify: ($tg[$n] // $notify)}
+        | if .notify == "" then del(.notify) else . end ]
+    | sort_by([.merge_state == "BEHIND", .pr]) as $q
+    | {version: 1, repo: $repo, updated_at: (now | todate), running: $running, pid: $pid,
+       started_at: $started, stops_at: $stops, queue: $q, next: ($q[0].pr // 0),
+       last_merged: $lm, last_pulled: $lp}' >"$state/status.json.tmp" && mv "$state/status.json.tmp" "$state/status.json"
+}
+trap 'write_status false; rm -f "$state/pid"' EXIT
+write_status true
 
 report() { # report N MESSAGE: to the target recorded for PR N, else to --notify
   local to
@@ -82,21 +116,29 @@ flush_outbox() {
 pull() { # pull N REASON
   gh pr merge "$1" --disable-auto >/dev/null 2>&1
   rm -f "$state/green-blocked-$1"
+  pulled[$1]=1
+  last_pulled=$(jq -nc --argjson pr "$1" --arg at "$(now)" --arg reason "$2" '{pr: $pr, at: $at, reason: $reason}')
   report "$1" "pulled #$1 from the train: $2. Auto-merge is off; queue it again once fixed."
 }
 
 end=$((SECONDS + hours * 3600))
 touch "$state/tracked"
 while :; do
-  queued=$(gh pr list --state open --limit 100 --json number,autoMergeRequest,mergeStateStatus,headRefOid \
-    -q '.[] | select(.autoMergeRequest != null) | "\(.number) \(.mergeStateStatus) \(.headRefOid)"')
+  prs=$(gh pr list --state open --limit 100 --json number,title,autoMergeRequest,mergeStateStatus,headRefOid) \
+    && shown=$prs || prs='[]'
+  queued=$(jq -r '.[] | select(.autoMergeRequest != null) | "\(.number) \(.mergeStateStatus) \(.headRefOid)"' <<<"$prs")
+  ci=() pulled=()
 
   # Tracked PRs that left the queue: merged, closed, or auto-merge turned off by someone.
   while read -r n; do
     [ -z "$n" ] && continue
     grep -q "^$n " <<<"$queued" && continue
     st=$(gh pr view "$n" --json state -q .state 2>/dev/null)
-    [ "$st" = MERGED ] && report "$n" "merged #$n." && sed -i "/^$n /d" "$state/targets"
+    if [ "$st" = MERGED ]; then
+      report "$n" "merged #$n."
+      sed -i "/^$n /d" "$state/targets"
+      last_merged=$(jq -nc --argjson pr "$n" --arg at "$(now)" '{pr: $pr, at: $at}')
+    fi
     sed -i "/^$n\$/d" "$state/tracked"
   done <"$state/tracked"
 
@@ -111,6 +153,7 @@ while :; do
     failing=$(awk '$2=="fail"||$2=="cancel"{s+=$1} END{print s+0}' <<<"$buckets")
     pending=$(awk '$2=="pending"{s+=$1} END{print s+0}' <<<"$buckets")
     if [ "$failing" -gt 0 ]; then
+      ci[$n]=failing
       if [ -e "$state/rerun-$sha" ]; then
         pull "$n" "$failing check(s) failed again after one rerun on ${sha:0:7}"
       else
@@ -119,10 +162,12 @@ while :; do
           -q '.[] | select(.conclusion == "failure" or .conclusion == "cancelled") | .databaseId' |
           while read -r id; do gh run rerun "$id" --failed >/dev/null 2>&1; done
         log "#$n: $failing check(s) failed on ${sha:0:7}, rerunning the failed jobs once"
+        ci[$n]=running
         in_flight=1
       fi
       continue
     fi
+    if [ "$pending" -gt 0 ]; then ci[$n]=running; else ci[$n]=passing; fi
     case $mss in
       BLOCKED | UNSTABLE)
         if [ "$pending" -gt 0 ]; then in_flight=1; rm -f "$state/green-blocked-$n"
@@ -142,6 +187,7 @@ while :; do
   fi
   log "queue: $(echo $queued | awk '{for(i=1;i<=NF;i+=3) printf "#%s %s ", $i, $(i+1)}')"
   flush_outbox
+  write_status true
 
   [ "$once" -eq 1 ] && exit 0
   [ $SECONDS -ge $end ] && { log "stopping after ${hours}h"; exit 0; }
