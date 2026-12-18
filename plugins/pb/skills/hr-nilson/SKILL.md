@@ -107,15 +107,17 @@ Short lines, no tables, in this order:
 
 1. **Title**: `hr-nilson-<repo>: <end goal>`, then the merge mode.
 2. **Waiting on you**: always first after the title, `nothing waits on you` when empty. One entry per item, oldest
-   first: `▶ [N] <tab label>: <what to do there>`, then an indented line: the kid and goal it unblocks, and how long
+   first: `▶ [N] <tab label>: <what to do there>` (`▶ <machine> [N] …` for a tab on another machine), then an indented line: the kid and goal it unblocks, and how long
    it has waited. Every entry names its place to act (Waiting on you).
 3. **Tabs**: one entry per kid in tab order: `[N] <kid> #<issue> <title>`, its state and PR (`PR #n draft`,
    `ready`, `queued`), then an indented line: what the issue asks, and what the kid does next.
-4. **Open PRs**: every open PR in the repo, kid or not, from `gh pr list --state open --json
-   number,title,author,headRefName,isDraft,reviewDecision,mergeStateStatus,statusCheckRollup`: `#n <title> (<kid, else
-   author>)`, its state (`draft`, `CI failing`, `CI running`, `changes requested`, `<n> open threads`, `behind main`,
-   `ready`, `queued`), then an indented line: the next step and who takes it (the kid, you, the user, the train, or
-   nobody: no kid holds it). One waiting on the user is also on Waiting on you.
+4. **Open PRs**: every open PR in the repo, kid or not, from `gh pr list --state open --limit 200 --json
+   number,title,author,headRefName,isDraft,reviewDecision,mergeStateStatus,statusCheckRollup,autoMergeRequest`
+   (`autoMergeRequest` set: queued) plus, for a PR with review comments, its unresolved threads (`gh api graphql`,
+   `reviewThreads { nodes { isResolved } }`): `#n <title> (<kid, else author>)`, its state (`draft`, `CI failing`,
+   `CI running`, `changes requested`, `<n> open threads`, `behind main`, `ready`, `queued`), then an indented line: the
+   next step and who takes it (the kid, you, the user, the train, or nobody: no kid holds it). One waiting on the user
+   is also on Waiting on you.
 5. **Plan ahead**: work not yet started, in the order it will run, and what can run in parallel.
 6. **Merge train**: running or stopped; the PRs on it in landing order with their state (`#n level with main, CI
    running`), the next to land, the last merged and pulled with time. Read its state from its tab
@@ -134,8 +136,8 @@ Give each item its place the moment it arises:
   tab with `AskUserQuestion`, one card per item naming the kid and its goal, batched at the end of the turn. HR-Nilson's
   tab is the place. Unanswered or dismissed → ask it again at the end of your next turn.
 - **Kid waiting on its own user** (`agent_blocked`, or a kid that says only the user can do it): the kid's tab is the
-  place; its dialog is already open there. Read what it asks (`herdr pane read <pane> --source recent --lines 40`)
-  and name it in the entry.
+  place; its dialog is already open there. Read what it asks (`herdr [--machine <label>] pane read <pane> --source recent
+  --lines 40`) and name it in the entry, with its machine when it is not this one.
 - **Manual task** only the user can do (sign in, create a credential or secret, click through a dashboard, approve in
   an external service, run something on their machine): write a wizard for it with the `wizard` skill at
   `~/.claude/hr-nilson/<owner_repo>.wizards/<slug>.sh` and open it in a tab of its own that reports back when it ends.
