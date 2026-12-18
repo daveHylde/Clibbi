@@ -26,23 +26,23 @@ through the repo's merge train. **You write no code**: kids do the work, you mak
 2. **Workspace.** One herdr workspace per device per repo, labelled `<repo>`. Find it in `herdr workspace list`; if
    this machine has none, create it (`herdr workspace create --cwd <checkout> --label <repo> --no-focus`). Never create
    a second one for the repo on a device. HR-Nilson runs in it on its machine; ticket tabs and the train's tab open in it.
-   Then set up its Layout: hr-nilson in tab one, labelled `hr-nilson-<repo>`, its overview pane beside it.
+   Then set up its Layout: hr-nilson in tab one, labelled `hr-nilson-<repo>`, its dashboard pane beside it.
 3. **Merge mode.** Ask the user, every hr-nilson session and before the roll call, which merge mode holds: `all`,
    `safe-only` or `none` (see Merge mode). Record it with the date in the ledger.
 4. **Ledger.** Read it, then mark every section whose address no `agent list` shows **gone**, and tell the user once.
    Record the run's **end goal** at its top: the user's aim for this run, one line, from what they said starting you;
-   ask it with the merge mode when unclear. Then write the overview (The overview).
+   ask it with the merge mode when unclear. Then write the dashboard (The dashboard).
 
 ## Layout
 
 In the repo's workspace `<ws>`, hr-nilson's pane sits in the **first tab**, labelled `hr-nilson-<repo>` whatever hr-nilson is
-doing, with only its **overview pane** beside it on the right; every other pane has a tab of its own. Set it up at start and restore it whenever a Drive scan finds it
+doing, with only its **dashboard pane** beside it on the right; every other pane has a tab of its own. Set it up at start and restore it whenever a Drive scan finds it
 broken. Moving a pane keeps its process and its agent name; a move within `<ws>` keeps its pane ID too, so ledger
 addresses stay valid.
 
 1. **Into the workspace.** HR-Nilson runs in another workspace → `herdr pane move "$HERDR_PANE_ID" --new-tab --workspace
    <ws> --label hr-nilson-<repo> --no-focus`. The pane ID changes: hr-nilson's pane is now `.result.move_result.pane.pane_id`.
-2. **Alone.** HR-Nilson's tab holds panes other than the overview pane → move each into a tab of its own: `herdr pane move <pane> --new-tab
+2. **Alone.** HR-Nilson's tab holds panes other than the dashboard pane → move each into a tab of its own: `herdr pane move <pane> --new-tab
    --no-focus`.
 3. **First.** herdr cannot reorder tabs and `--new-tab` appends at the end, so empty every tab ahead of hr-nilson's
    (`herdr tab list --workspace <ws>` order). Close the tab your own `workspace create` made this session
@@ -53,13 +53,13 @@ addresses stay valid.
    plugins keep a hand-set label, adding only the `[N] ` prefix.
 5. **One pane per tab.** Any other tab in `<ws>` with more than one pane → move all but its first pane into tabs of
    their own. Ticket tabs and the train's tab are created that way.
-6. **Overview pane.** HR-Nilson's tab lacks it → split it off hr-nilson's pane and start the viewer (`<skill dir>` is this
-   skill's folder):
+6. **Dashboard pane.** HR-Nilson's tab lacks it → split it off hr-nilson's pane and start githubby's Overview tab on
+   the dashboard JSON (`githubby` must be installed: `go install github.com/daveHylde/githubby@latest`):
 
    ```bash
    ov=$(herdr pane split "$HERDR_PANE_ID" --direction right --ratio 0.6 --cwd <checkout> --no-focus | jq -r .result.pane.pane_id)
-   herdr pane rename "$ov" overview
-   herdr pane run "$ov" "<skill dir>/overview.sh ~/.claude/hr-nilson/<owner_repo>.overview.md"
+   herdr pane rename "$ov" dashboard
+   herdr pane run "$ov" "githubby --tab overview --nilson ~/.claude/hr-nilson/<owner_repo>.nilson.json"
    ```
 
 ## Kids
@@ -89,7 +89,7 @@ herdr, any harness, any machine.
 ## The ledger
 
 `~/.claude/hr-nilson/<owner_repo>.md`, one file per repo, so it survives compaction and restarts. Read it before every
-answer, write it after every message, then rewrite the overview. At the top: the merge mode and the date it was set,
+answer, write it after every message, then rewrite the dashboard JSON. At the top: the merge mode and the date it was set,
 and the run's end goal. Then one section per kid:
 
 - **Address**: verbatim from `agent list`, with machine label.
@@ -99,30 +99,47 @@ and the run's end goal. Then one section per kid:
 - **Last heard**: when, and the gist.
 - **Decisions**: every answer you gave, dated, linking its issue comment.
 
-## The overview
+## The dashboard
 
-`~/.claude/hr-nilson/<owner_repo>.overview.md`: what the overview pane shows the user at a glance. Rewrite it whole after
-every ledger write and every train report, from the ledger, the kids' issues and the train; it holds nothing they lack.
-Short lines, no tables, in this order:
+The dashboard pane is githubby's Overview tab. githubby reads the live parts itself: the repo's herdr tabs on every
+machine, every open PR with its state, the merge train's `status.json` and the `needs-triage` issues. You write only
+your judgement, to `~/.claude/hr-nilson/<owner_repo>.nilson.json`, rewritten whole (write a temp file, then `mv`)
+after every ledger write and every train report. githubby redraws when it changes.
 
-1. **Title**: `hr-nilson-<repo>: <end goal>`, then the merge mode.
-2. **Waiting on you**: always first after the title, `nothing waits on you` when empty. One entry per item, oldest
-   first: `▶ [N] <tab label>: <what to do there>` (`▶ <machine> [N] …` for a tab on another machine), then an indented line: the kid and goal it unblocks, and how long
-   it has waited. Every entry names its place to act (Waiting on you).
-3. **Tabs**: one entry per kid in tab order: `[N] <kid> #<issue> <title>`, its state and PR (`PR #n draft`,
-   `ready`, `queued`), then an indented line: what the issue asks, and what the kid does next.
-4. **Open PRs**: every open PR in the repo, kid or not, from `gh pr list --state open --limit 200 --json
-   number,title,author,headRefName,isDraft,reviewDecision,mergeStateStatus,statusCheckRollup,autoMergeRequest`
-   (`autoMergeRequest` set: queued) plus, for a PR with review comments, its unresolved threads (`gh api graphql`,
-   `reviewThreads { nodes { isResolved } }`): `#n <title> (<kid, else author>)`, its state (`draft`, `CI failing`,
-   `CI running`, `changes requested`, `<n> open threads`, `behind main`, `ready`, `queued`), then an indented line: the
-   next step and who takes it (the kid, you, the user, the train, or nobody: no kid holds it). One waiting on the user
-   is also on Waiting on you.
-5. **Plan ahead**: work not yet started, in the order it will run, and what can run in parallel.
-6. **Merge train**: running or stopped; the PRs on it in landing order with their state (`#n level with main, CI
-   running`), the next to land, the last merged and pulled with time. Read its state from its tab
-   (`herdr pane read <train pane> --source recent --lines 30`, the latest `queue:` line) and its reports.
-7. **Needs triage**: issues in scope no kid holds yet.
+```json
+{
+  "version": 1,
+  "repo": "owner/name",
+  "updated_at": "2026-12-18T10:00:00Z",
+  "end_goal": "the run's end goal, one line",
+  "merge_mode": { "mode": "safe-only", "set_at": "2026-12-18" },
+  "waiting": [
+    { "machine": "", "tab": "kid-a", "what": "approve the schema", "unblocks": "kid-a on #5", "since": "2026-12-18T09:00:00Z" }
+  ],
+  "kids": [
+    { "name": "kid-a", "machine": "", "issue": 5, "title": "Overview tab", "state": "working", "pr": 43,
+      "asks": "what the issue asks", "next": "what the kid does next" }
+  ],
+  "plan": [ { "item": "work not yet started", "parallel_with": ["what can run beside it"] } ]
+}
+```
+
+- `version` is 1; githubby refuses any other. Times are RFC 3339 (`date -u +%FT%TZ`).
+- `machine`: the herdr machine label, `""` on this machine.
+- `waiting`: Waiting on you, oldest first. `tab` is the place to act: its label without herdr's `[N] ` prefix
+  (`hr-nilson-<repo>` for a decision asked in your tab, the kid's tab, the `you: <task>` wizard tab).
+- `kids`: one per live kid; `name` is its herdr agent name, `state` its ledger State. Omit `issue`, `pr`, `asks`,
+  `next` when unknown.
+- `plan`: in the order it will run.
+
+From the dashboard the user can act; each action reaches you as a prompt:
+
+- `user: enqueue #N`: the user clears PR N for the train; their word is the merge-mode yes. Do Merge train steps 1, 3
+  and 4.
+- `user: dequeued #N`: the user turned auto-merge off on PR N. Tell its kid the PR is back with it, mark the kid
+  working.
+- `user answers ▶ <tab>: <what>` then their answer: the answer to that Waiting on you item. Act on it as on an
+  `AskUserQuestion` answer: relay it to the kid, comment it on the issue, drop the item.
 
 ## Waiting on you
 
@@ -152,7 +169,7 @@ Give each item its place the moment it arises:
   `from wizard: done <slug>` → check what it produced, tell the kid it is unblocked, close the tab. `stopped` → the
   item stays, the tab stays for another go.
 
-Each time an item is added, rewrite the overview, then nudge:
+Each time an item is added, rewrite the dashboard JSON, then nudge:
 `herdr notification show "hr-nilson-<repo>: <n> waiting on you" --body "▶ [N] <tab label>: <what>" --sound request`.
 
 An item leaves the list only when its kid moves again or you have checked the result. While any item waits, end every
@@ -271,7 +288,7 @@ say so whenever you stop.
 - **Drifting** → steer back with its goal line.
 - **Waiting on you** → every item has its place (a wizard tab still open, a blocked kid still blocked, a decision
   still asked); give any that lacks one its place, and drop any its kid has moved past.
-- **Layout broken** (hr-nilson's tab not first or relabelled, its overview pane missing, or another tab with two panes) →
+- **Layout broken** (hr-nilson's tab not first or relabelled, its dashboard pane missing, or another tab with two panes) →
   restore it (Layout).
 
 ## Ticket tabs
