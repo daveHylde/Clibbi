@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.1 - 2026-12-18
+
+- A lock wait after a refused start reports "another merge train runs" again.
+
 ## 0.3.0 - 2026-12-18
 
 - `--train <merge-train.sh>` runs the repo's merge train as the dashboard's child: started with it (or once another
