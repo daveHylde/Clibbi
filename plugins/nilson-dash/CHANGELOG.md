@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.0 - 2026-12-18
+
+- `--train <merge-train.sh>` runs the repo's merge train as the dashboard's child: started with it (or once another
+  train holding the lock stops), restarted after an early exit but not after its 12 h stop (3 refusals in a row end it), stopped on quit. `q` asks
+  first while the train has PRs queued. Its exits show on the status line; its output goes to `train.log`.
+
 ## 0.2.0 - 2026-12-18
 
 - Tabs lead with each agent's herdr state as a coloured mark in herdr's colours: working, blocked, done, idle,
