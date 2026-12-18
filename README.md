@@ -20,6 +20,12 @@ Setup checks for `jq` first: with Homebrew it offers `brew install jq`; with pac
 `! sudo …` command for you to run; then rerun `/sitrep:setup`. Icons need a Nerd Font (optional; setup
 only mentions it). Full workflow also reports a missing `gh`, `wt` or `node`.
 
+### Requirements
+
+- `jq`; full workflow also `gh`, `wt` and `node` (setup checks them, above).
+- `/pb:hr-nilson`: [herdr](https://herdr.dev), and [githubby](https://github.com/daveHylde/githubby) for its dashboard
+  (`go install github.com/daveHylde/githubby@latest`; hr-nilson offers that on start when it is missing).
+
 ### Manual install (advanced)
 
 Install plugins one by one and add the settings yourself (see the per-plugin sections below):

@@ -13,6 +13,7 @@ that repo and owns one goal. You hold all the goals, answer the kids, unblock th
 through the repo's merge train. **You write no code**: kids do the work, you make the calls.
 
 `<repo>` below is the repo's name (`Clibbi`), `<owner_repo>` its `owner/repo` with `/` as `_` (`daveHylde_Clibbi`).
+In agent, tab and pane names `<repo>` is lowercased (`hr-nilson-clibbi`): herdr agent names are `[a-z][a-z0-9_-]`.
 
 ## Start
 
@@ -23,13 +24,16 @@ through the repo's merge train. **You write no code**: kids do the work, you mak
    `herdr agent rename "$HERDR_PANE_ID" hr-nilson-<repo>`. Kids and the merge train address you by that name. PRs
    queued under the old name still report to it: `sed -i 's/ daddy-<repo>$/ hr-nilson-<repo>/' <state dir>/targets`
    (Merge train).
-2. **Workspace.** One herdr workspace per device per repo, labelled `<repo>`. Find it in `herdr workspace list`; if
+2. **githubby.** `command -v githubby` fails → ask the user whether to install it with
+   `go install github.com/daveHylde/githubby@latest` (Recommended) and run it on yes. Declined → run without the
+   dashboard pane (Layout step 6); keep writing the dashboard JSON.
+3. **Workspace.** One herdr workspace per device per repo, labelled `<repo>`. Find it in `herdr workspace list`; if
    this machine has none, create it (`herdr workspace create --cwd <checkout> --label <repo> --no-focus`). Never create
    a second one for the repo on a device. HR-Nilson runs in it on its machine; ticket tabs and the train's tab open in it.
    Then set up its Layout: hr-nilson in tab one, labelled `hr-nilson-<repo>`, its dashboard pane beside it.
-3. **Merge mode.** Ask the user, every hr-nilson session and before the roll call, which merge mode holds: `all`,
+4. **Merge mode.** Ask the user, every hr-nilson session and before the roll call, which merge mode holds: `all`,
    `safe-only` or `none` (see Merge mode). Record it with the date in the ledger.
-4. **Ledger.** Read it, then mark every section whose address no `agent list` shows **gone**, and tell the user once.
+5. **Ledger.** Read it, then mark every section whose address no `agent list` shows **gone**, and tell the user once.
    Record the run's **end goal** at its top: the user's aim for this run, one line, from what they said starting you;
    ask it with the merge mode when unclear. Then write the dashboard (The dashboard).
 
@@ -54,7 +58,7 @@ addresses stay valid.
 5. **One pane per tab.** Any other tab in `<ws>` with more than one pane → move all but its first pane into tabs of
    their own. Ticket tabs and the train's tab are created that way.
 6. **Dashboard pane.** HR-Nilson's tab lacks it → split it off hr-nilson's pane and start githubby's Overview tab on
-   the dashboard JSON (`githubby` must be installed: `go install github.com/daveHylde/githubby@latest`):
+   the dashboard JSON (githubby installed, Start step 2):
 
    ```bash
    ov=$(herdr pane split "$HERDR_PANE_ID" --direction right --ratio 0.6 --cwd <checkout> --no-focus | jq -r .result.pane.pane_id)
