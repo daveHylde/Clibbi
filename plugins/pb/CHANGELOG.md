@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.25.0 - 2026-12-18
+
+- `hr-nilson`: cleans up after finished work. The roll call asks kids to `wt remove -D`, report `cleaned #N` and
+  exit once merged; a new Cleanup step re-prompts a lingering session, removes a leftover local worktree when its PR
+  is merged or closed and it is clean (else puts it on Waiting on you), closes the kid's, ticket's or wizard's tab and
+  deletes their files. Drive flags leftovers; Finish waits for Cleanup.
+
 ## 0.24.1 - 2026-12-18
 
 - `hr-nilson`: restarts the dashboard whenever its train is not running, not only after the 12 h stop.

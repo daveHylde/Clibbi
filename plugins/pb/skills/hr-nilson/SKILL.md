@@ -184,7 +184,7 @@ Prompt every kid (not your own pane) once:
 > asking the user, and keep working on whatever they don't block. Report when you finish, get blocked or change
 > course. Once your PR is green, review findings fixed and threads resolved, report `ready #N` to hr-nilson-<repo> and
 > stop watching the PR: no /ship or /steward watch, never `gh pr update-branch`; the merge train owns the branch from
-> then. Reply now with your issue as `owner/repo#n` (or create one, or defend in one reason why none), branch or
+> then. Once hr-nilson tells you it merged, `wt remove -D` your worktree, report `cleaned #N` and exit. Reply now with your issue as `owner/repo#n` (or create one, or defend in one reason why none), branch or
 > worktree, state and blockers: `herdr agent prompt hr-nilson-<repo> 'from <your name or pane ID>: …'`.
 
 Remote kids: drop the reply line, send with `--wait`, read with `agent read`. Blocked kids and sends that fail twice go
@@ -254,8 +254,8 @@ asking first while PRs are queued. The train stops on its own after 12 h.
 
 Train reports arrive as `from merge-train (<owner/repo>): …`:
 
-- **`merged #N`**: tell the kid its PR merged and to `wt remove -D` its worktree and exit (on any machine; you remove
-  nothing yourself). Mark it done.
+- **`merged #N`**: tell the kid its PR merged and to `wt remove -D` its worktree and exit (on any machine), replying
+  `cleaned #N` to hr-nilson-<repo> first. Mark it done, then Cleanup.
 - **`pulled #N`**: hand the PR back to the kid with the train's reason; the kid owns the branch again until it reports
   ready. Mark it working.
 
@@ -272,6 +272,8 @@ say so whenever you stop.
 - **Drifting** → steer back with its goal line.
 - **Waiting on you** → every item has its place (a wizard tab still open, a blocked kid still blocked, a decision
   still asked); give any that lacks one its place, and drop any its kid has moved past.
+- **Leftovers** → a done or gone kid, a read ticket tab or a finished wizard whose agent, worktree or tab is still
+  there → Cleanup.
 - **Layout broken** (hr-nilson's tab not first or relabelled, its dashboard pane missing, or another tab with two panes) →
   restore it (Layout).
 
@@ -287,10 +289,31 @@ herdr agent wait t<t> --until done --until blocked --timeout <ms>
 ```
 
 The prompt names a report file outside the repo (`/tmp/t<t>-report.md`); read that, never the TUI scrollback. Track
-tabs by pane id and agent name.
+tabs by pane id and agent name. Once the report is read, Cleanup closes the tab.
+
+## Cleanup
+
+Finished work leaves nothing behind: no agent session, no worktree, no tab. The kid's own `wt remove -D` and exit is
+the first try; you check it went and finish what it left. Run it for every kid marked done or gone, every ticket tab
+whose report you have read, every wizard that reported `done`, and at Finish.
+
+1. **Session.** The kid's agent is still in `agent list` → prompt it once more to remove its worktree and exit. Still
+   there at the next scan and not working or blocked → its tab goes in step 3, which ends the session.
+2. **Worktree.** On this machine, `git -C <checkout> worktree list` still shows the kid's branch → remove it yourself
+   from the checkout (`wt remove -D <branch>`) only when its PR is merged or closed and
+   `git -C <worktree> status --porcelain` prints nothing; otherwise it goes on Waiting on you with the path and what is
+   uncommitted. On another machine, the kid's `cleaned #N` is the evidence; without it, put the worktree on Waiting on
+   you with its machine.
+3. **Tab.** `herdr [--machine <label>] tab close <tab>` for the kid's, ticket's or wizard's tab once nothing in it is
+   working or blocked. Never hr-nilson's own tab, nor a tab holding another kid.
+4. **Files.** Delete the ticket's `/tmp/t<t>-report.md` and the finished wizard's script under
+   `~/.claude/hr-nilson/<owner_repo>.wizards/`.
+
+Log in the kid's ledger section what was removed and anything left, with why.
 
 ## Finish
 
-Done when every goal not gone is confirmed done or waits on the user at a place listed under Waiting on you. Report each goal and its
-outcome, decisions you made for the user, PRs still on the train, and what is open. Leave the dashboard pane, and with it
+Done when every goal not gone is confirmed done or waits on the user at a place listed under Waiting on you, and
+Cleanup has run on every done and gone kid, ticket tab and wizard. Report each goal and its outcome, decisions you made
+for the user, PRs still on the train, anything Cleanup left and why, and what is open. Leave the dashboard pane, and with it
 the train, running.
