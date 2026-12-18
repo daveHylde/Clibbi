@@ -116,15 +116,15 @@ test_named_agent_keeps_its_labels() {
 }
 
 test_agent_named_while_haiku_answers_keeps_its_labels() {
-  # daddy names itself `daddy-<repo>` after its first prompt's hook fired: the job checks again before renaming.
+  # hr-nilson names itself `hr-nilson-<repo>` after its first prompt's hook fired: the job checks again before renaming.
   stub 'Repo Orchestrator'
-  sed -i '2i echo '"'"'{"result":{"agents":[{"pane_id":"w1:p2","name":"daddy-clibbi"}]}}'"'"' >"'"$T"'/agents"' "$T/bin/claude"
-  prompt '/daddy'
+  sed -i '2i echo '"'"'{"result":{"agents":[{"pane_id":"w1:p2","name":"hr-nilson-clibbi"}]}}'"'"' >"'"$T"'/agents"' "$T/bin/claude"
+  prompt '/hr-nilson'
   expect_empty "$(calls)"
 }
 
 test_moved_pane_renames_its_current_tab() {
-  # daddy's Layout moves panes: the env keeps the old ids, so the hook asks herdr where the pane is now.
+  # hr-nilson's Layout moves panes: the env keeps the old ids, so the hook asks herdr where the pane is now.
   stub 'Login Test'
   echo '{"result":{"pane":{"pane_id":"w2:p5","tab_id":"w2:t3"}}}' >"$T/current"
   echo '{"result":{"agents":[{"pane_id":"w2:p5"}]}}' >"$T/agents"
@@ -135,7 +135,7 @@ test_moved_pane_renames_its_current_tab() {
 test_moved_named_agent_keeps_its_labels() {
   stub 'Repo Orchestrator'
   echo '{"result":{"pane":{"pane_id":"w2:p5","tab_id":"w2:t1"}}}' >"$T/current"
-  echo '{"result":{"agents":[{"pane_id":"w2:p5","name":"daddy-clibbi"}]}}' >"$T/agents"
+  echo '{"result":{"agents":[{"pane_id":"w2:p5","name":"hr-nilson-clibbi"}]}}' >"$T/agents"
   prompt 'watch the train'
   expect_empty "$(calls)"
 }

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Live view of daddy's overview file, for the overview pane beside daddy.
+# Live view of hr-nilson's overview file, for the overview pane beside hr-nilson.
 #   overview.sh <overview.md>
 # Redraws whenever the file or the pane width changes; waits for the file if it does not exist yet.
 set -u
