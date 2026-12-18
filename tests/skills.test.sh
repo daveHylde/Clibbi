@@ -3,14 +3,14 @@
 SKILLS="$REPO/plugins/pb/skills"
 
 test_ships_its_skills_with_matching_names() {
-  for s in spin-up-local stop-local spec-branch spec-owner shippediduda catch spec-n-ticket context7-mcp retro merge-train daddy; do
+  for s in spin-up-local stop-local spec-branch spec-owner shippediduda catch spec-n-ticket context7-mcp retro merge-train hr-nilson; do
     [ -f "$SKILLS/$s/SKILL.md" ] || fail "missing $s/SKILL.md"
     expect_eq "$(sed -n 's/^name: //p' "$SKILLS/$s/SKILL.md" | head -1)" "$s"
   done
 }
 
 test_user_only_skills_stay_out_of_model_invocation() {
-  for s in shippediduda catch spec-n-ticket retro daddy; do
+  for s in shippediduda catch spec-n-ticket retro hr-nilson; do
     grep -qx 'disable-model-invocation: true' "$SKILLS/$s/SKILL.md" || fail "$s is model-invocable"
   done
 }
@@ -56,53 +56,71 @@ test_retro_reads_transcripts_and_turns_repeated_findings_into_checks() {
   grep -q 'order of severity' "$f" || fail "retro does not order candidates by severity"
 }
 
-test_daddy_owns_one_repo_and_its_merge_train() {
-  local f="$SKILLS/daddy/SKILL.md"
-  grep -q '\*\*one repo\*\*' "$f" || fail "daddy is not scoped to one repo"
-  grep -q 'Sessions in other repos are not kids' "$f" || fail "daddy adopts sessions in other repos"
-  grep -qF 'herdr agent rename "$HERDR_PANE_ID" daddy-<repo>' "$f" || fail "daddy does not rename itself daddy-<repo>"
-  grep -q 'If one is listed on any machine, refuse' "$f" || fail "daddy does not refuse a second daddy"
-  grep -qF '~/.claude/daddy/<owner_repo>.md' "$f" || fail "daddy ledger path wrong"
-  grep -qF 'merge-train.sh enqueue <N> --notify daddy-<repo>' "$f" || fail "daddy does not queue into the train"
-  grep -qF 'merge-train.sh --notify daddy-<repo>' "$f" || fail "daddy does not start the train with --notify"
-  grep -qF '! flock -n <state dir>/lock true' "$f" || fail "daddy does not check the train's lock"
-  grep -qF "while flock -n <state dir>/lock true" "$f" || fail "daddy does not wait for the tab's train before enqueue"
+test_hr_nilson_owns_one_repo_and_its_merge_train() {
+  local f="$SKILLS/hr-nilson/SKILL.md"
+  grep -q '\*\*one repo\*\*' "$f" || fail "hr-nilson is not scoped to one repo"
+  grep -q 'Sessions in other repos are not kids' "$f" || fail "hr-nilson adopts sessions in other repos"
+  grep -qF 'herdr agent rename "$HERDR_PANE_ID" hr-nilson-<repo>' "$f" || fail "hr-nilson does not rename itself hr-nilson-<repo>"
+  grep -q 'If one is listed on any machine, refuse' "$f" || fail "hr-nilson does not refuse a second hr-nilson"
+  grep -qF '~/.claude/hr-nilson/<owner_repo>.md' "$f" || fail "hr-nilson ledger path wrong"
+  grep -qF 'merge-train.sh enqueue <N> --notify hr-nilson-<repo>' "$f" || fail "hr-nilson does not queue into the train"
+  grep -qF 'merge-train.sh --notify hr-nilson-<repo>' "$f" || fail "hr-nilson does not start the train with --notify"
+  grep -qF '! flock -n <state dir>/lock true' "$f" || fail "hr-nilson does not check the train's lock"
+  grep -qF "while flock -n <state dir>/lock true" "$f" || fail "hr-nilson does not wait for the tab's train before enqueue"
   grep -q 'report `ready #N`' "$f" || fail "roll call lacks the ready hand-over"
-  grep -q 'never spawn a kid' "$f" || fail "daddy spawns kids"
+  grep -q 'never spawn a kid' "$f" || fail "hr-nilson spawns kids"
   grep -q 'wt remove -D' "$f" || fail "merged report does not remove the worktree"
 }
 
-test_daddy_keeps_one_workspace_per_repo_per_device() {
-  local f="$SKILLS/daddy/SKILL.md"
+test_hr_nilson_gives_every_wait_on_the_user_a_place_to_act() {
+  local f="$SKILLS/hr-nilson/SKILL.md"
+  grep -q '^## Waiting on you' "$f" || fail "hr-nilson has no Waiting on you section"
+  grep -q '2\. \*\*Waiting on you\*\*: always first after the title' "$f" || fail "Waiting on you is not first in the overview"
+  grep -q 'with the `wizard` skill' "$f" || fail "manual tasks get no wizard"
+  grep -qF -- "--label \"you: <task>\"" "$f" || fail "wizard does not get a tab of its own"
+  grep -qF 'if <wizard>; then r=done; else r=stopped; fi' "$f" || fail "wizard tab does not report done or stopped once"
+  grep -qF -- '--cwd <kid'"'"'s worktree> --label "you: <task>"' "$f" || fail "wizard tab does not run in the kid's worktree"
+  grep -qF 'herdr notification show' "$f" || fail "hr-nilson does not notify the user"
+  grep -q '^4\. \*\*Open PRs\*\*: every open PR in the repo' "$f" || fail "overview lacks the open PRs and their next step"
+}
+
+test_hr_nilson_refuses_a_live_daddy_and_retargets_its_prs() {
+  local f="$SKILLS/hr-nilson/SKILL.md"
+  grep -qF 'or `daddy-<repo>` (this skill'"'"'s old name)' "$f" || fail "hr-nilson does not refuse a live daddy"
+  grep -qF "sed -i 's/ daddy-<repo>\$/ hr-nilson-<repo>/' <state dir>/targets" "$f" || fail "old daddy PR targets not moved"
+}
+
+test_hr_nilson_keeps_one_workspace_per_repo_per_device() {
+  local f="$SKILLS/hr-nilson/SKILL.md"
   grep -q 'One herdr workspace per device per repo, labelled `<repo>`' "$f" || fail "no workspace rule"
-  grep -q "a second one for the repo on a device" "$f" || fail "daddy may create a second workspace"
+  grep -q "a second one for the repo on a device" "$f" || fail "hr-nilson may create a second workspace"
   grep -q 'herdr tab create --workspace <ws> --cwd <checkout> --label merge-train' "$f" || fail "train not in its own tab"
   grep -q 'never as a hidden background job' "$f" || fail "train may run hidden"
   grep -q '\*\*misplaced\*\*' "$f" || fail "misplaced agents not reported"
 }
 
-test_daddy_holds_tab_one_and_kids_get_a_tab_each() {
-  local f="$SKILLS/daddy/SKILL.md"
-  grep -qF 'sits in the **first tab**, labelled `daddy-<repo>` whatever daddy' "$f" || fail "daddy does not hold tab one"
-  grep -qF "herdr tab rename <daddy's tab> daddy-<repo>" "$f" || fail "daddy does not label its tab"
+test_hr_nilson_holds_tab_one_and_kids_get_a_tab_each() {
+  local f="$SKILLS/hr-nilson/SKILL.md"
+  grep -qF 'sits in the **first tab**, labelled `hr-nilson-<repo>` whatever hr-nilson' "$f" || fail "hr-nilson does not hold tab one"
+  grep -qF "herdr tab rename <hr-nilson's tab> hr-nilson-<repo>" "$f" || fail "hr-nilson does not label its tab"
   grep -q 'every other pane has a tab of its own' "$f" || fail "kids may share a tab"
   grep -q 'Layout broken' "$f" || fail "Drive does not restore the layout"
 }
 
-test_daddy_keeps_an_overview_pane_beside_it() {
-  local f="$SKILLS/daddy/SKILL.md"
-  grep -qF 'with only its **overview pane** beside it on the right' "$f" || fail "daddy's tab has no overview pane"
-  grep -qF '<skill dir>/overview.sh ~/.claude/daddy/<owner_repo>.overview.md' "$f" || fail "overview pane does not run the viewer"
-  grep -q 'Rewrite it whole after' "$f" || fail "daddy does not keep the overview current"
+test_hr_nilson_keeps_an_overview_pane_beside_it() {
+  local f="$SKILLS/hr-nilson/SKILL.md"
+  grep -qF 'with only its **overview pane** beside it on the right' "$f" || fail "hr-nilson's tab has no overview pane"
+  grep -qF '<skill dir>/overview.sh ~/.claude/hr-nilson/<owner_repo>.overview.md' "$f" || fail "overview pane does not run the viewer"
+  grep -q 'Rewrite it whole after' "$f" || fail "hr-nilson does not keep the overview current"
   for s in 'Tabs' 'Plan ahead' 'Waiting on you' 'Merge train' 'Needs triage'; do
     grep -qF "**$s**:" "$f" || fail "overview lacks $s"
   done
-  [ -x "$SKILLS/daddy/overview.sh" ] || fail "overview.sh missing or not executable"
+  [ -x "$SKILLS/hr-nilson/overview.sh" ] || fail "overview.sh missing or not executable"
 }
 
-test_daddy_asks_the_merge_mode_every_session() {
-  local f="$SKILLS/daddy/SKILL.md"
-  grep -q 'every daddy session and before the roll call' "$f" || fail "merge mode not asked at start"
+test_hr_nilson_asks_the_merge_mode_every_session() {
+  local f="$SKILLS/hr-nilson/SKILL.md"
+  grep -q 'every hr-nilson session and before the roll call' "$f" || fail "merge mode not asked at start"
   for m in '**`all`**' '**`safe-only`**' '**`none`**'; do grep -qF -- "$m" "$f" || fail "mode $m missing"; done
   grep -q 'no migrations, no infra/CI/deploy' "$f" || fail "safe-only criteria missing"
   grep -q 'dependency manifests or lockfiles, no auth or secrets code, and deletes no public API' "$f" ||
