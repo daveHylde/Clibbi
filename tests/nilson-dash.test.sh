@@ -40,6 +40,11 @@ test_build_only_when_missing_or_stale() {
   touch -d '+1 hour' "$CLAUDE_PLUGIN_ROOT/main.go"
   bash "$b" >/dev/null
   expect_eq "$(builds)" 2
+  cp -r "$CLAUDE_PLUGIN_ROOT" "$T/other"
+  touch -d '-1 hour' "$T/other/main.go"
+  bash "$T/other/build.sh" >/dev/null
+  expect_eq "$(builds)" 3
+  [ -z "$(ls -A "$XDG_CACHE_HOME/nilson-dash" | grep '^\.build')" ] || fail "temp build file left behind"
 }
 
 test_build_without_go_says_so() {

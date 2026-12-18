@@ -147,19 +147,30 @@ func LoadTrain(path string) (t Train, ok bool, err error) {
 	return t, true, nil
 }
 
-// lockHeld reports whether another process holds an flock on path; known is
-// false when the lock cannot be probed (no lock file).
+// lockHeld reports whether a process holds an flock on path, read from
+// /proc/locks so the probe never takes the lock itself (a probe that took it
+// could make the train's own flock -n fail). known is false when it cannot
+// tell: no lock file, or no /proc/locks (not Linux).
 func lockHeld(path string) (held, known bool) {
-	f, err := os.Open(path)
+	var st syscall.Stat_t
+	if err := syscall.Stat(path, &st); err != nil {
+		return false, false
+	}
+	locks, err := os.ReadFile("/proc/locks")
 	if err != nil {
 		return false, false
 	}
-	defer f.Close()
-	fd := int(f.Fd())
-	if err := syscall.Flock(fd, syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
-		return errors.Is(err, syscall.EWOULDBLOCK), errors.Is(err, syscall.EWOULDBLOCK)
+	dev := uint64(st.Dev)
+	major := (dev>>8)&0xfff | (dev>>32)&^0xfff
+	minor := dev&0xff | (dev>>12)&^0xff
+	id := fmt.Sprintf("%02x:%02x:%d", major, minor, st.Ino)
+	for _, line := range strings.Split(string(locks), "\n") {
+		f := strings.Fields(line)
+		// "1: FLOCK ADVISORY WRITE <pid> <maj:min:ino> 0 EOF"; blocked waiters carry "->".
+		if len(f) >= 6 && f[1] == "FLOCK" && f[5] == id {
+			return true, true
+		}
 	}
-	_ = syscall.Flock(fd, syscall.LOCK_UN)
 	return false, true
 }
 

@@ -31,7 +31,9 @@ func main() {
 		os.Exit(1)
 	}
 	m := dash.New(gh.New(gh.ExecRunner{}, name), name, *path)
-	if _, err := tea.NewProgram(m, tea.WithAltScreen()).Run(); err != nil {
+	_, err = tea.NewProgram(m, tea.WithAltScreen()).Run()
+	fmt.Print("\x1b[?7h") // the view turns line wrap off; give the terminal it back
+	if err != nil {
 		fmt.Fprintln(os.Stderr, "nilson-dash:", err)
 		os.Exit(1)
 	}

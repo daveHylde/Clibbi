@@ -216,9 +216,6 @@ func (m *Model) onTrain(n int) bool {
 	return false
 }
 
-// ovRebuild re-renders the rows for the current width, keeping the cursor on
-// rows
-
 type ovBuilder struct {
 	rows []ovRow
 	w    int

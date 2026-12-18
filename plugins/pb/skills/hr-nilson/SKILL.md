@@ -119,7 +119,7 @@ the session. nilson-dash redraws when the file changes.
 From the dashboard the user can act; each action reaches you as a prompt:
 
 - `user: enqueue #N`: the user clears PR N for the train; their word is the merge-mode yes. Do Merge train steps 1, 3
-  and 4.
+  and 4. Step 1 not met → tell the user what is open instead of the kid. No kid holds the PR → skip the kid steps.
 - `user: dequeued #N`: the user turned auto-merge off on PR N. Tell its kid the PR is back with it, mark the kid
   working.
 - `user: merge mode <mode>`: the user sets the merge mode (`all`, `safe-only` or `none`). Record it with the date in

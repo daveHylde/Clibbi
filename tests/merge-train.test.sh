@@ -14,6 +14,7 @@ echo "$*" >>"$T/gh.log"
 q=. f=""
 args=("$@")
 for i in "${!args[@]}"; do [ "${args[$i]}" = -q ] && q=${args[$((i + 1))]}; done
+[ "$1 $2" = "pr list" ] && [ -f "$T/gh/fail-list" ] && exit 1
 case "$1 $2" in
   "repo view") f=repo.json ;;
   "pr list") f=prs.json ;;
@@ -206,4 +207,14 @@ test_status_json_records_pulls_and_merges() {
   echo '{"state":"MERGED"}' >"$T/gh/view-12.json"
   run_train
   expect_eq "$(status '[.queue, .next, .last_merged.pr, .last_pulled.pr]')" '[[],0,12,9]'
+}
+
+test_status_json_keeps_the_last_queue_when_the_list_fails() {
+  setup_train
+  echo "[$(pr 11 CLEAN)]" >"$T/gh/prs.json"
+  checks 11 pass
+  run_train
+  touch "$T/gh/fail-list"
+  run_train
+  expect_eq "$(status '[.queue[].pr, .next, .running]')" '[11,11,false]'
 }
