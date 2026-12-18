@@ -142,6 +142,8 @@ From the dashboard the user can act; each action reaches you as a prompt:
   and 4.
 - `user: dequeued #N`: the user turned auto-merge off on PR N. Tell its kid the PR is back with it, mark the kid
   working.
+- `user: merge mode <mode>`: the user sets the merge mode (`all`, `safe-only` or `none`). Record it with the date in
+  the ledger, rewrite the dashboard JSON and confirm in one line.
 - `user answers ▶ <tab>: <what>` then their answer: the answer to that Waiting on you item. Act on it as on an
   `AskUserQuestion` answer: relay it to the kid, comment it on the issue, drop the item.
 
