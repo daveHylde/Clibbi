@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.2.0 - 2026-12-18
+
+- Tabs lead with each agent's herdr state as a coloured mark in herdr's colours: working, blocked, done, idle,
+  unknown.
+- Open PRs are one line each, cut to fit, `#n title (author) · states`, led by a coloured mark for the most pressing state; the
+  `next:` line below each PR is gone.
+- Fix: the keys that message hr-nilson resolve its name before the message goes out, no longer reading the
+  dashboard's state from another goroutine.
+- The end-goal line under the header is gone, and `end_goal` leaves the nilson JSON; the merge mode line stays.
+
 ## 0.1.1 - 2026-12-18
 
 - Fix: the merge train no longer shows "stopped" while it runs on btrfs. The lock is found by its inode in

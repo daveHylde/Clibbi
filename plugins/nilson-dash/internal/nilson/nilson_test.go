@@ -24,7 +24,7 @@ func write(t *testing.T, name, body string) string {
 
 func TestLoadDocVersion(t *testing.T) {
 	d, err := LoadDoc(write(t, "ok.json", `{"version":1,"end_goal":"g","kids":[{"name":"k","issue":3}]}`))
-	if err != nil || d.EndGoal != "g" || len(d.Kids) != 1 || d.Kids[0].Issue != 3 {
+	if err != nil || len(d.Kids) != 1 || d.Kids[0].Issue != 3 {
 		t.Fatalf("LoadDoc = %+v, %v", d, err)
 	}
 	_, err = LoadDoc(write(t, "v2.json", `{"version":2}`))

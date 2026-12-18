@@ -117,7 +117,8 @@ test_hr_nilson_keeps_a_dashboard_pane_beside_it() {
   grep -q 'rewritten whole' "$f" || fail "hr-nilson does not keep the dashboard JSON current"
   local readme="$REPO/plugins/nilson-dash/README.md"
   grep -qF '## The nilson JSON' "$readme" || fail "nilson-dash README lacks the schema"
-  for k in '"end_goal"' '"merge_mode"' '"waiting"' '"kids"' '"plan"'; do
+  grep -qF '"end_goal"' "$readme" && fail "dashboard JSON still carries end_goal"
+  for k in '"merge_mode"' '"waiting"' '"kids"' '"plan"'; do
     grep -qF "$k" "$readme" || fail "dashboard JSON schema lacks $k"
   done
   for m in 'user: enqueue #N' 'user: dequeued #N' 'user: merge mode <mode>' 'user answers'; do

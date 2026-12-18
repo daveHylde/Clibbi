@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.23.1 - 2026-12-18
+
+- `hr-nilson`: the dashboard JSON drops `end_goal` (nilson-dash 0.2.0 no longer shows it); the ledger keeps the end goal.
+
 ## 0.23.0 - 2026-12-18
 
 - `hr-nilson`: the overview pane is now a dashboard, the new `nilson-dash` plugin, which reads tabs, open PRs, the
