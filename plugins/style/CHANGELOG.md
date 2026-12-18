@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.11.0 - 2026-12-18
+
+- Retro notes are `needs-triage` issues, the Matt Pocock triage flow's label, told from other untriaged issues by a body starting `**Kind:**`; the `retro-note` label is gone. Issues carry only the triage flow's labels.
+
 ## 0.10.1 - 2026-12-15
 
 - Retro notes with no issues to write to (outside a repo, issues off, no write access) are local files in `~/.retro-notes/<repo folder or global>/`, shared with Pibbi, instead of issues in `daveHylde/Clibbi`. Flush reads them and deletes one once built or dropped.

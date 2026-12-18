@@ -1,20 +1,21 @@
 ---
-description: "Retro notes as `retro-note` issues. `/style:retro note`: once, when the goal is done or before a handoff, note this session's retro-worthy things, cheaply. `/style:retro` (or `flush`): the real retro, user-invoked only, on this repo's open notes — grill them and land one PR; `/style:retro all`: the same for every open note under you and your orgs."
+description: "Retro notes as `needs-triage` issues. `/style:retro note`: once, when the goal is done or before a handoff, note this session's retro-worthy things, cheaply. `/style:retro` (or `flush`): the real retro, user-invoked only, on this repo's open notes — grill them and land one PR; `/style:retro all`: the same for every open note under you and your orgs."
 argument-hint: "[flush|all|note] [context]"
 ---
 
 Mode and context: "$ARGUMENTS". The first word picks the mode: `note`; `all` (flush every repo); or `flush`
 for this `<repo>` only (also when it is empty or any other word; then the whole text is context).
 
-Notes are shared with Pi's Pibbi `/retro`; keep their label and body format exactly as below.
+Notes are shared with Pi's Pibbi `/retro`; keep their label, body format and list filter exactly as below.
 
 ## Note format
 
-- A note is a GitHub issue in `<repo>` labelled `retro-note`. `<repo>`: the origin remote's `owner/name`
+- A note is a GitHub issue in `<repo>` labelled `needs-triage`, the Matt Pocock triage flow's role for an issue a
+  maintainer still has to evaluate, its body starting `**Kind:**`, which tells a note from other untriaged issues. `<repo>`: the origin remote's `owner/name`
   (`gh repo view "$(git remote get-url origin)" --json nameWithOwner,hasIssuesEnabled,viewerPermission`, never gh's
   default repo, which in a fork is upstream). Stats lines' `repo` is the `name` part alone. Create the label once if missing:
-  `gh label create retro-note -R <repo> --color C5DEF5 --description "Retro note: a process improvement for /retro to grill" 2>/dev/null || true`.
-  A note never gets a triage label (`ready-for-agent`, `needs-triage`, …): only this command works it.
+  `gh label create needs-triage -R <repo> --color FBCA04 --description "Maintainer needs to evaluate this issue" 2>/dev/null || true`.
+  A note gets no other label: issues carry only the triage flow's labels, never a `retro-note` label.
 - No issues to write to (outside a repo, issues off, or `viewerPermission` not `WRITE`, `MAINTAIN` or `ADMIN`, as
   on a machine with no repo of its own): the note is a local file instead, `~/.retro-notes/<folder>/<slug>.md`,
   `<folder>` `<repo>`'s `name` part, else the main checkout's folder name
@@ -45,14 +46,14 @@ means a timeout or similar. Never copy raw command detail into a note beyond wha
 the transcript and use no subagent. Write no code, open no PR and no other issue, show no card.
 
 First list the open notes, one line each:
-`gh issue list -R <repo> --label retro-note --state open --limit 200 --json number,title`, and per snag the other
+`gh issue list -R <repo> --label needs-triage --state open --limit 200 --json number,title,body --jq '.[] | select(.body | startswith("**Kind:**")) | "\(.number) \(.title)"'`, and per snag the other
 open issues: `gh issue list -R <repo> --state open --search "<two or three key words> in:title" --json number,title`.
 That is all you read, apart from the one issue you merge into:
 
 - A note's title already covers the snag: comment `## <YYYY-MM-DD>` with the new public-safe evidence, then
   re-read the body and raise its `**Seen:**` by one (`gh issue edit <n> -R <repo> --body-file …`).
 - Another open issue covers it: comment the evidence there; open no note.
-- Otherwise: `gh issue create -R <repo> --label retro-note --title "<title>" --body-file …`.
+- Otherwise: `gh issue create -R <repo> --label needs-triage --title "<title>" --body-file …`.
 
 Reply with one line per note opened or merged into (its URL), or that there was nothing to note.
 
@@ -62,7 +63,8 @@ Flush is user-invoked only. If you invoked this command yourself rather than the
 (a rule, a hook, an orchestrator or another agent asked), stop and say so: nothing flushes automatically.
 
 Scope: `flush` covers only `<repo>`'s open notes and findings; `all` covers every open note
-`gh search issues --label retro-note --state open --limit 200` finds with `--owner` for you and each org in
+`gh search issues --label needs-triage --state open --limit 200 --json repository,number,title,body` finds, its body
+starting `**Kind:**`, with `--owner` for you and each org in
 `gh org list`, plus every local note under `~/.retro-notes/`, and every repo's findings; `flush` also takes its own
 `<folder>`'s local notes.
 Every step stays inside the scope. The cutoff file is `${CLAUDE_CONFIG_DIR:-~/.claude}/clibbi-retro-last-flush`

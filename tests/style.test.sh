@@ -121,8 +121,10 @@ test_retro_command_has_note_and_flush() {
   grep -qx '## note' "$RETRO_CMD" || fail "retro has no note mode"
   grep -qx '## flush' "$RETRO_CMD" || fail "retro has no flush mode"
   local c; c=$(cat "$RETRO_CMD")
-  # the parts shared with Pibbi's /retro: a retro-note issue, public-safe, Kind/Seen/Big then evidence
-  expect_contains "$c" "A note is a GitHub issue in \`<repo>\` labelled \`retro-note\`"
+  # the parts shared with Pibbi's /retro: a needs-triage issue whose body starts **Kind:**, public-safe, Kind/Seen/Big then evidence
+  expect_contains "$c" "A note is a GitHub issue in \`<repo>\` labelled \`needs-triage\`"
+  expect_contains "$c" "its body starting \`**Kind:**\`, which tells a note from other untriaged issues"
+  ! grep -q -- '--label retro-note\|label create retro-note' "$RETRO_CMD" || fail "retro still uses the retro-note label"
   # no repo or no write access (a machine without a dotfiles repo): a local file, shared with Pibbi
   expect_contains "$c" "the note is a local file instead, \`~/.retro-notes/<folder>/<slug>.md\`"
   expect_contains "$c" "close or drop = delete the file"
@@ -130,14 +132,14 @@ test_retro_command_has_note_and_flush() {
   expect_contains "$c" "the same from every worktree"
   expect_contains "$c" "plus every local note under \`~/.retro-notes/\`"
   ! grep -q 'daveHylde/Clibbi' "$RETRO_CMD" || fail "retro still falls back to Clibbi's repo"
-  expect_contains "$c" "gh label create retro-note -R <repo>"
-  expect_contains "$c" "A note never gets a triage label"
+  expect_contains "$c" "gh label create needs-triage -R <repo>"
+  expect_contains "$c" "A note gets no other label: issues carry only the triage flow's labels"
   expect_contains "$c" "Notes are public. Write every note as a proper issue anyone may read, whatever the repo's visibility: never a
   session id, transcript, log or home path, hostname, username, token, secret, raw command line"
   expect_contains "$c" "nor another repo's private code or data"
   expect_eq "$(sed -n 's/^  - `\*\*\([A-Za-z]*\):\*\*.*/\1/p' "$RETRO_CMD" | paste -sd' ')" "Kind Seen Big"
-  for w in "gh issue list -R <repo> --label retro-note --state open --limit 200 --json number,title" \
-    "gh issue create -R <repo> --label retro-note" "open no PR and no other issue" "## Evidence" \
+  for w in "gh issue list -R <repo> --label needs-triage --state open --limit 200 --json number,title,body --jq '.[] | select(.body | startswith(\"**Kind:**\"))" \
+    "gh issue create -R <repo> --label needs-triage" "open no PR and no other issue" "## Evidence" \
     "comment \`## <YYYY-MM-DD>\` with the new public-safe evidence, then
   re-read the body and raise its \`**Seen:**\` by one"; do
     expect_contains "$c" "$w"
@@ -147,7 +149,8 @@ test_retro_command_has_note_and_flush() {
   expect_contains "$c" 'argument-hint: "[flush|all|note] [context]"'
   expect_contains "$c" "or \`flush\`
 for this \`<repo>\` only (also when it is empty or any other word"
-  expect_contains "$c" "gh search issues --label retro-note --state open --limit 200\` finds with \`--owner\` for you and each org in"
+  expect_contains "$c" "gh search issues --label needs-triage --state open --limit 200 --json repository,number,title,body\` finds, its body
+starting \`**Kind:**\`, with \`--owner\` for you and each org in"
   # an unlabelled issue on the same snag gets the evidence instead of a duplicate note
   expect_contains "$c" "--search \"<two or three key words> in:title\""
   expect_contains "$c" "Another open issue covers it: comment the evidence there; open no note."
