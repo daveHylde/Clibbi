@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.1 - 2026-12-18
+
+- Fix: the merge train no longer shows "stopped" while it runs on btrfs. The lock is found by its inode in
+  `/proc/locks` (btrfs reports another device there than `stat` does), confirmed by the holder's open files.
+
 ## 0.1.0 - 2026-12-18
 
 - First release: `/pb:hr-nilson`'s dashboard as its own terminal UI (Go, built on first use by `build.sh`).
