@@ -2,11 +2,11 @@
 
 ## 0.23.0 - 2026-12-18
 
-- `hr-nilson`: the overview pane is now a dashboard, githubby's Overview tab (`githubby --tab overview --nilson …`).
-  githubby reads tabs, open PRs, the merge train and needs-triage live; hr-nilson writes only its judgement (end goal,
-  merge mode, waiting on you, each kid's next step, the plan) to `~/.claude/hr-nilson/<owner_repo>.nilson.json`. From
-  the dashboard the user enqueues and dequeues PRs, answers waiting items and messages kids; hr-nilson handles the
-  resulting `user: …` prompts. `overview.md` and `overview.sh` are gone; githubby is required.
+- `hr-nilson`: the overview pane is now a dashboard, the new `nilson-dash` plugin, which reads tabs, open PRs, the
+  merge train and needs-triage live; hr-nilson writes only its judgement (end goal, merge mode, waiting on you, each
+  kid's next step, the plan) to `~/.claude/hr-nilson/<owner_repo>.nilson.json`. From the dashboard the user enqueues
+  and dequeues PRs, answers waiting items, messages kids and sets the merge mode; hr-nilson handles the resulting
+  `user: …` prompts. `overview.md` and `overview.sh` are gone; the dashboard needs the `nilson-dash` plugin and Go.
 - `merge-train`: the train writes `status.json` in its state dir at start, after each round and on exit: running,
   the queue in landing order with each PR's merge state, CI and report target, the next to land, the last merged and
   pulled.

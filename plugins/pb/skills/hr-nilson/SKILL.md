@@ -24,9 +24,13 @@ In agent, tab and pane names `<repo>` is lowercased (`hr-nilson-clibbi`): herdr 
    `herdr agent rename "$HERDR_PANE_ID" hr-nilson-<repo>`. Kids and the merge train address you by that name. PRs
    queued under the old name still report to it: `sed -i 's/ daddy-<repo>$/ hr-nilson-<repo>/' <state dir>/targets`
    (Merge train).
-2. **githubby.** `command -v githubby` fails → ask the user whether to install it with
-   `go install github.com/daveHylde/githubby@latest` (Recommended) and run it on yes. Declined → run without the
-   dashboard pane (Layout step 6); keep writing the dashboard JSON.
+2. **Dashboard build.** Run `"${XDG_CACHE_HOME:-$HOME/.cache}/nilson-dash/plugin/build.sh"`: it builds the
+   dashboard when needed and prints the binary's path, `<dash>` below.
+   - Script missing → tell the user the `nilson-dash` plugin is not installed or enabled
+     (`/plugin install nilson-dash@clibbi`, then a new session), and run without the dashboard: no dashboard pane
+     (Layout step 6), no dashboard JSON (The dashboard).
+   - Script failing (it needs Go) → tell the user its error in one line and run without the dashboard pane; keep
+     writing the dashboard JSON.
 3. **Workspace.** One herdr workspace per device per repo, labelled `<repo>`. Find it in `herdr workspace list`; if
    this machine has none, create it (`herdr workspace create --cwd <checkout> --label <repo> --no-focus`). Never create
    a second one for the repo on a device. HR-Nilson runs in it on its machine; ticket tabs and the train's tab open in it.
@@ -57,13 +61,13 @@ addresses stay valid.
    plugins keep a hand-set label, adding only the `[N] ` prefix.
 5. **One pane per tab.** Any other tab in `<ws>` with more than one pane → move all but its first pane into tabs of
    their own. Ticket tabs and the train's tab are created that way.
-6. **Dashboard pane.** HR-Nilson's tab lacks it → split it off hr-nilson's pane and start githubby's Overview tab on
-   the dashboard JSON (githubby installed, Start step 2):
+6. **Dashboard pane.** HR-Nilson's tab lacks it → split it off hr-nilson's pane and start nilson-dash on the
+   dashboard JSON (`<dash>` from Start step 2):
 
    ```bash
    ov=$(herdr pane split "$HERDR_PANE_ID" --direction right --ratio 0.6 --cwd <checkout> --no-focus | jq -r .result.pane.pane_id)
    herdr pane rename "$ov" dashboard
-   herdr pane run "$ov" "githubby --tab overview --nilson ~/.claude/hr-nilson/<owner_repo>.nilson.json"
+   herdr pane run "$ov" "<dash> --nilson ~/.claude/hr-nilson/<owner_repo>.nilson.json"
    ```
 
 ## Kids
@@ -105,36 +109,12 @@ and the run's end goal. Then one section per kid:
 
 ## The dashboard
 
-The dashboard pane is githubby's Overview tab. githubby reads the live parts itself: the repo's herdr tabs on every
-machine, every open PR with its state, the merge train's `status.json` and the `needs-triage` issues. You write only
-your judgement, to `~/.claude/hr-nilson/<owner_repo>.nilson.json`, rewritten whole (write a temp file, then `mv`)
-after every ledger write and every train report. githubby redraws when it changes.
-
-```json
-{
-  "version": 1,
-  "repo": "owner/name",
-  "updated_at": "2026-12-18T10:00:00Z",
-  "end_goal": "the run's end goal, one line",
-  "merge_mode": { "mode": "safe-only", "set_at": "2026-12-18" },
-  "waiting": [
-    { "machine": "", "tab": "kid-a", "what": "approve the schema", "unblocks": "kid-a on #5", "since": "2026-12-18T09:00:00Z" }
-  ],
-  "kids": [
-    { "name": "kid-a", "machine": "", "issue": 5, "title": "Overview tab", "state": "working", "pr": 43,
-      "asks": "what the issue asks", "next": "what the kid does next" }
-  ],
-  "plan": [ { "item": "work not yet started", "parallel_with": ["what can run beside it"] } ]
-}
-```
-
-- `version` is 1; githubby refuses any other. Times are RFC 3339 (`date -u +%FT%TZ`).
-- `machine`: the herdr machine label, `""` on this machine.
-- `waiting`: Waiting on you, oldest first. `tab` is the place to act: its label without herdr's `[N] ` prefix
-  (`hr-nilson-<repo>` for a decision asked in your tab, the kid's tab, the `you: <task>` wizard tab).
-- `kids`: one per live kid; `name` is its herdr agent name, `state` its ledger State. Omit `issue`, `pr`, `asks`,
-  `next` when unknown.
-- `plan`: in the order it will run.
+The dashboard pane is nilson-dash. It reads the live parts itself: the repo's herdr tabs on every machine,
+every open PR with its state, the merge train's `status.json` and the `needs-triage` issues. You write only your judgement,
+to `~/.claude/hr-nilson/<owner_repo>.nilson.json`, rewritten whole (write a temp file, then `mv`) after every ledger
+write and every train report: `end_goal`, `merge_mode`, `waiting` (Waiting on you), `kids` and `plan`. Read its
+schema in `${XDG_CACHE_HOME:-~/.cache}/nilson-dash/plugin/README.md` (§ The nilson JSON) before the first write of
+the session. nilson-dash redraws when the file changes.
 
 From the dashboard the user can act; each action reaches you as a prompt:
 

@@ -34,7 +34,7 @@ It keeps running while the queue is empty, for 12 hours (`--hours`). It runs whi
 ### status.json
 
 The train writes `status.json` in the state dir (atomically, via a temp file) at start, after each round and on exit.
-githubby's Overview tab shows it; `jq . <state dir>/status.json` reads it too. A file saying `running` whose `pid` is
+hr-nilson's dashboard (nilson-dash) shows it; `jq . <state dir>/status.json` reads it too. A file saying `running` whose `pid` is
 gone means the train died.
 
 ```json

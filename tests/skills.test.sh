@@ -75,7 +75,8 @@ test_hr_nilson_owns_one_repo_and_its_merge_train() {
 test_hr_nilson_gives_every_wait_on_the_user_a_place_to_act() {
   local f="$SKILLS/hr-nilson/SKILL.md"
   grep -q '^## Waiting on you' "$f" || fail "hr-nilson has no Waiting on you section"
-  grep -qF '`waiting`: Waiting on you, oldest first. `tab` is the place to act' "$f" || fail "dashboard waits name no place to act"
+  grep -qF '`waiting`: oldest first. `tab` is the place to act' "$REPO/plugins/nilson-dash/README.md" ||
+    fail "dashboard waits name no place to act"
   grep -q 'with the `wizard` skill' "$f" || fail "manual tasks get no wizard"
   grep -qF -- "--label \"you: <task>\"" "$f" || fail "wizard does not get a tab of its own"
   grep -qF 'if <wizard>; then r=done; else r=stopped; fi' "$f" || fail "wizard tab does not report done or stopped once"
@@ -110,12 +111,16 @@ test_hr_nilson_holds_tab_one_and_kids_get_a_tab_each() {
 test_hr_nilson_keeps_a_dashboard_pane_beside_it() {
   local f="$SKILLS/hr-nilson/SKILL.md"
   grep -qF 'with only its **dashboard pane** beside it on the right' "$f" || fail "hr-nilson's tab has no dashboard pane"
-  grep -qF 'githubby --tab overview --nilson ~/.claude/hr-nilson/<owner_repo>.nilson.json' "$f" || fail "dashboard pane does not run githubby"
+  grep -qF '<dash> --nilson ~/.claude/hr-nilson/<owner_repo>.nilson.json' "$f" || fail "dashboard pane does not run nilson-dash"
+  grep -qF '/nilson-dash/plugin/build.sh' "$f" || fail "hr-nilson does not build nilson-dash through its cache link"
+  grep -qF '/plugin install nilson-dash@clibbi' "$f" || fail "no hint when nilson-dash is not installed"
   grep -q 'rewritten whole' "$f" || fail "hr-nilson does not keep the dashboard JSON current"
+  local readme="$REPO/plugins/nilson-dash/README.md"
+  grep -qF '## The nilson JSON' "$readme" || fail "nilson-dash README lacks the schema"
   for k in '"end_goal"' '"merge_mode"' '"waiting"' '"kids"' '"plan"'; do
-    grep -qF "$k" "$f" || fail "dashboard JSON lacks $k"
+    grep -qF "$k" "$readme" || fail "dashboard JSON schema lacks $k"
   done
-  for m in 'user: enqueue #N' 'user: dequeued #N' 'user answers'; do
+  for m in 'user: enqueue #N' 'user: dequeued #N' 'user: merge mode <mode>' 'user answers'; do
     grep -qF "$m" "$f" || fail "no handling of dashboard message $m"
   done
   [ ! -e "$SKILLS/hr-nilson/overview.sh" ] || fail "overview.sh is retired"
