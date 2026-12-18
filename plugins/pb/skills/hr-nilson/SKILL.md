@@ -112,7 +112,7 @@ and the run's end goal. Then one section per kid:
 The dashboard pane is nilson-dash. It reads the live parts itself: the repo's herdr tabs on every machine,
 every open PR with its state, the merge train's `status.json` and the `needs-triage` issues. You write only your judgement,
 to `~/.claude/hr-nilson/<owner_repo>.nilson.json`, rewritten whole (write a temp file, then `mv`) after every ledger
-write and every train report: `end_goal`, `merge_mode`, `waiting` (Waiting on you), `kids` and `plan`. Read its
+write and every train report: `merge_mode`, `waiting` (Waiting on you), `kids` and `plan`. Read its
 schema in `${XDG_CACHE_HOME:-~/.cache}/nilson-dash/plugin/README.md` (§ The nilson JSON) before the first write of
 the session. nilson-dash redraws when the file changes.
 
