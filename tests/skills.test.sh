@@ -78,8 +78,16 @@ test_hr_nilson_gives_every_wait_on_the_user_a_place_to_act() {
   grep -q '2\. \*\*Waiting on you\*\*: always first after the title' "$f" || fail "Waiting on you is not first in the overview"
   grep -q 'with the `wizard` skill' "$f" || fail "manual tasks get no wizard"
   grep -qF -- "--label \"you: <task>\"" "$f" || fail "wizard does not get a tab of its own"
-  grep -qF "from wizard: done <slug>" "$f" || fail "wizard tab does not report back"
+  grep -qF 'if <wizard>; then r=done; else r=stopped; fi' "$f" || fail "wizard tab does not report done or stopped once"
+  grep -qF -- '--cwd <kid'"'"'s worktree> --label "you: <task>"' "$f" || fail "wizard tab does not run in the kid's worktree"
   grep -qF 'herdr notification show' "$f" || fail "hr-nilson does not notify the user"
+  grep -q '^4\. \*\*Open PRs\*\*: every open PR in the repo' "$f" || fail "overview lacks the open PRs and their next step"
+}
+
+test_hr_nilson_refuses_a_live_daddy_and_retargets_its_prs() {
+  local f="$SKILLS/hr-nilson/SKILL.md"
+  grep -qF 'or `daddy-<repo>` (this skill'"'"'s old name)' "$f" || fail "hr-nilson does not refuse a live daddy"
+  grep -qF "sed -i 's/ daddy-<repo>\$/ hr-nilson-<repo>/' <state dir>/targets" "$f" || fail "old daddy PR targets not moved"
 }
 
 test_hr_nilson_keeps_one_workspace_per_repo_per_device() {

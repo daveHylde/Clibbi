@@ -16,10 +16,13 @@ through the repo's merge train. **You write no code**: kids do the work, you mak
 
 ## Start
 
-1. **Name.** Look for an agent named `hr-nilson-<repo>` in `herdr agent list` and in `herdr --machine <label> agent list`
-   for each label in `herdr machine list`. If one is listed on any machine, refuse: tell the user where the live hr-nilson
+1. **Name.** Look for an agent named `hr-nilson-<repo>`, or `daddy-<repo>` (this skill's old name), in
+   `herdr agent list` and in `herdr --machine <label> agent list` for each label in `herdr machine list`.
+   If one is listed on any machine, refuse: tell the user where the live hr-nilson
    runs (machine, workspace, pane) and stop. Otherwise rename yourself:
-   `herdr agent rename "$HERDR_PANE_ID" hr-nilson-<repo>`. Kids and the merge train address you by that name.
+   `herdr agent rename "$HERDR_PANE_ID" hr-nilson-<repo>`. Kids and the merge train address you by that name. PRs
+   queued under the old name still report to it: `sed -i 's/ daddy-<repo>$/ hr-nilson-<repo>/' <state dir>/targets`
+   (Merge train).
 2. **Workspace.** One herdr workspace per device per repo, labelled `<repo>`. Find it in `herdr workspace list`; if
    this machine has none, create it (`herdr workspace create --cwd <checkout> --label <repo> --no-focus`). Never create
    a second one for the repo on a device. HR-Nilson runs in it on its machine; ticket tabs and the train's tab open in it.
@@ -108,11 +111,16 @@ Short lines, no tables, in this order:
    it has waited. Every entry names its place to act (Waiting on you).
 3. **Tabs**: one entry per kid in tab order: `[N] <kid> #<issue> <title>`, its state and PR (`PR #n draft`,
    `ready`, `queued`), then an indented line: what the issue asks, and what the kid does next.
-4. **Plan ahead**: work not yet started, in the order it will run, and what can run in parallel.
-5. **Merge train**: running or stopped; the PRs on it in landing order with their state (`#n level with main, CI
+4. **Open PRs**: every open PR in the repo, kid or not, from `gh pr list --state open --json
+   number,title,author,headRefName,isDraft,reviewDecision,mergeStateStatus,statusCheckRollup`: `#n <title> (<kid, else
+   author>)`, its state (`draft`, `CI failing`, `CI running`, `changes requested`, `<n> open threads`, `behind main`,
+   `ready`, `queued`), then an indented line: the next step and who takes it (the kid, you, the user, the train, or
+   nobody: no kid holds it). One waiting on the user is also on Waiting on you.
+5. **Plan ahead**: work not yet started, in the order it will run, and what can run in parallel.
+6. **Merge train**: running or stopped; the PRs on it in landing order with their state (`#n level with main, CI
    running`), the next to land, the last merged and pulled with time. Read its state from its tab
    (`herdr pane read <train pane> --source recent --lines 30`, the latest `queue:` line) and its reports.
-6. **Needs triage**: issues in scope no kid holds yet.
+7. **Needs triage**: issues in scope no kid holds yet.
 
 ## Waiting on you
 
@@ -130,11 +138,13 @@ Give each item its place the moment it arises:
   and name it in the entry.
 - **Manual task** only the user can do (sign in, create a credential or secret, click through a dashboard, approve in
   an external service, run something on their machine): write a wizard for it with the `wizard` skill at
-  `~/.claude/hr-nilson/<owner_repo>.wizards/<slug>.sh` and open it in a tab of its own that reports back when it ends:
+  `~/.claude/hr-nilson/<owner_repo>.wizards/<slug>.sh` and open it in a tab of its own that reports back when it ends.
+  The tab runs in the worktree of the kid it unblocks, so values the wizard writes (`.env`) land where the kid works; a
+  kid on another machine gets them from you instead, so have the wizard `write_env` them to a file you read.
 
   ```bash
-  pane=$(herdr tab create --workspace <ws> --cwd <checkout> --label "you: <task>" --no-focus | jq -r .result.root_pane.pane_id)
-  herdr pane run "$pane" "<wizard> && herdr agent prompt hr-nilson-<repo> 'from wizard: done <slug>' || herdr agent prompt hr-nilson-<repo> 'from wizard: stopped <slug>'"
+  pane=$(herdr tab create --workspace <ws> --cwd <kid's worktree> --label "you: <task>" --no-focus | jq -r .result.root_pane.pane_id)
+  herdr pane run "$pane" "if <wizard>; then r=done; else r=stopped; fi; herdr agent prompt hr-nilson-<repo> \"from wizard: \$r <slug>\""
   ```
 
   `from wizard: done <slug>` → check what it produced, tell the kid it is unblocked, close the tab. `stopped` → the

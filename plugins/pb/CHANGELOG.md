@@ -3,12 +3,15 @@
 ## 0.22.0 - 2026-12-18
 
 - `daddy` is renamed `hr-nilson` (`/pb:hr-nilson`): its agent name and tab label are `hr-nilson-<repo>`, its ledger and
-  overview live in `~/.claude/hr-nilson/`. A live `daddy-<repo>` keeps its name until restarted; move an old ledger
-  from `~/.claude/daddy/` to keep its history.
+  overview live in `~/.claude/hr-nilson/`. A live `daddy-<repo>` keeps its name until restarted, and hr-nilson refuses
+  to start beside it; on start it moves PRs queued for `daddy-<repo>` to report to it. Move an old ledger from
+  `~/.claude/daddy/` to keep its history.
 - `hr-nilson`: Waiting on you comes first in the overview, and every item on it has a place to act: a decision is asked
   in hr-nilson's tab (again each turn until answered), a kid blocked on its user is pointed to by its tab, and a manual
-  task gets a wizard (`wizard` skill) in a `you: <task>` tab that reports back to hr-nilson when it ends. Each new item
+  task gets a wizard (`wizard` skill) in a `you: <task>` tab in the kid's worktree that reports back to hr-nilson when it ends. Each new item
   raises a herdr notification; every reply ends with what still waits and where.
+- `hr-nilson`: the overview lists every open PR in the repo, a kid's or not, with its state (draft, CI, review,
+  threads, behind, ready, queued) and its next step and who takes it.
 
 ## 0.21.0 - 2026-12-17
 
