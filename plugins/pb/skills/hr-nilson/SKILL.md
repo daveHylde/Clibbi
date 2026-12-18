@@ -240,9 +240,9 @@ On `ready #N`:
 1. Check the PR: CI green (`gh pr checks <N>`), no open review threads. Not so → back to the kid with what is open.
 2. Apply the merge mode. Not cleared → ask the user, mark the kid `ready`, and wait for the answer.
 3. Make sure the train runs: it holds its lock while it does (`! flock -n <state dir>/lock true`). It runs because the
-   dashboard pane runs. Not running → dashboard pane missing: restore it (Layout step 6); pane up but the train
-   stopped after its 12 h: quit the dashboard (`herdr pane send-keys <pane> q`) and start it again with the Layout
-   step 6 `pane run` line. Then wait until the train holds the lock, else the `enqueue` below starts one of its own:
+   dashboard pane runs. Not running → dashboard pane missing: restore it (Layout step 6); pane up (its train
+   stopped after its 12 h, or its status line says it refused or cannot start): quit the dashboard
+   (`herdr pane send-keys <pane> q`) and start it again with the Layout step 6 `pane run` line. Then wait until the train holds the lock, else the `enqueue` below starts one of its own:
    `timeout 30 sh -c 'while flock -n <state dir>/lock true; do sleep 1; done'`. No dashboard (Start step 2) → the
    `enqueue` starts the train.
 

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.24.1 - 2026-12-18
+
+- `hr-nilson`: restarts the dashboard whenever its train is not running, not only after the 12 h stop.
+
 ## 0.24.0 - 2026-12-18
 
 - `hr-nilson`: the merge train runs as the dashboard's child (nilson-dash 0.3.0 `--train`), no longer in a tab of its
