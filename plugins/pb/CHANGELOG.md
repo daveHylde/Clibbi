@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.27.0 - 2026-12-19
+
+- `herr-nilsson`: its tab is three panes: herr-nilsson on the left, the pane you talk to; on the right, half and half,
+  **lille-gubben** above **tingfinn** (the dashboard pane, until now labelled `dashboard`). lille-gubben
+  (`lille-gubben-<repo>`) is herr-nilsson's standing worker and the default session for delegated one-off work
+  (triage, research, investigation, grilling, issues): you can talk to it in its pane, it writes no code, takes mail
+  through its own inbox (`mail.sh claim lille-gubben-<repo>`) and reports to herr-nilsson by mail. It is no kid: no
+  roll call. Code, long or parallel work still get a tab of their own. An old `dashboard` pane is replaced on start.
+
 ## 0.26.0 - 2026-12-19
 
 - `herr-nilsson` does no work itself: code, triage, investigation, grilling, issue and PR writing and any lookup past

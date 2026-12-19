@@ -70,3 +70,15 @@ test_stop_hook_is_silent_outside_herdr_and_without_mail() {
   expect_eq "$CODE" 0
   expect_empty "$OUT"
 }
+
+test_stop_hook_delivers_to_any_claimed_mailbox_of_its_pane() {
+  setup_mail
+  HERDR_PANE_ID=w1:p3 "$MAIL" claim lille-gubben-r
+  "$MAIL" send lille-gubben-r "from herr-nilsson-r: triage #12"
+  [ -f "$T/herdr.log" ] && fail "send typed into lille-gubben's pane: $(cat "$T/herdr.log")"
+  HERDR_PANE_ID=w1:p3 run_hook pb Stop <<<'{"hook_event_name":"Stop"}'
+  expect_eq "$CODE" 0
+  expect_eq "$(jq -r .decision <<<"$OUT")" block
+  expect_contains "$(jq -r .reason <<<"$OUT")" "Mail for lille-gubben-r"
+  expect_contains "$(jq -r .reason <<<"$OUT")" "from herr-nilsson-r: triage #12"
+}

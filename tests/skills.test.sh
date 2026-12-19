@@ -91,8 +91,8 @@ test_herr_nilsson_owns_one_repo_and_its_merge_train() {
   local flat; flat=$(tr '\n' ' ' <"$f" | tr -s ' ')
   grep -qF '**You do no work yourself**' <<<"$flat" || fail "herr-nilsson does work itself"
   grep -qF '**Every piece of work happens in another session, never in yours.**' <<<"$flat" || fail "herr-nilsson does not delegate all work"
-  grep -qF 'A session, in a tab of its own, for anything with a human in the loop' <<<"$flat" || fail "herr-nilsson keeps human-in-the-loop work in its own thread"
-  grep -qF 'The user talks to it in its tab, not through you' <<<"$flat" || fail "delegated sessions talk to the user through herr-nilsson"
+  grep -qF 'A session for anything with a human in the loop' <<<"$flat" || fail "herr-nilsson keeps human-in-the-loop work in its own thread"
+  grep -qF 'The user talks to it in its pane, not through you' <<<"$flat" || fail "delegated sessions talk to the user through herr-nilsson"
   grep -qF 'A subagent only for a bounded, read-only fact you need to make a call' <<<"$flat" || fail "herr-nilsson's subagent use is unbounded"
   grep -qF 'Only **executive decisions** go to the user' <<<"$flat" || fail "herr-nilsson hands the user calls it can make"
   grep -qF 'never dig yourself' <<<"$flat" || fail "herr-nilsson digs for facts itself"
@@ -139,15 +139,26 @@ test_herr_nilsson_runs_the_train_as_the_dashboards_child() {
 
 test_herr_nilsson_holds_tab_one_and_kids_get_a_tab_each() {
   local f="$SKILLS/herr-nilsson/SKILL.md"
-  grep -qF 'sits in the **first tab**, labelled `herr-nilsson-<repo>` whatever herr-nilsson' "$f" || fail "herr-nilsson does not hold tab one"
+  grep -qF 'sits in the **first tab**, labelled `herr-nilsson-<repo>` whatever herr-nilsson' <<<"$(tr '\n' ' ' <"$f" | tr -s ' ')" || fail "herr-nilsson does not hold tab one"
   grep -qF "herdr tab rename <herr-nilsson's tab> herr-nilsson-<repo>" "$f" || fail "herr-nilsson does not label its tab"
-  grep -q 'every other pane has a tab of its own' "$f" || fail "kids may share a tab"
+  grep -q 'Every other pane has a tab of its own' "$f" || fail "kids may share a tab"
   grep -q 'Layout broken' "$f" || fail "Drive does not restore the layout"
 }
 
-test_herr_nilsson_keeps_a_dashboard_pane_beside_it() {
+test_herr_nilsson_keeps_lille_gubben_and_tingfinn_beside_it() {
   local f="$SKILLS/herr-nilsson/SKILL.md"
-  grep -qF 'with only its **dashboard pane** beside it on the right' "$f" || fail "herr-nilsson's tab has no dashboard pane"
+  local flat; flat=$(tr '\n' ' ' <"$f" | tr -s ' ')
+  grep -qF 'The tab holds three panes and nothing else: herr-nilsson on the left' <<<"$flat" || fail "herr-nilsson's tab is not three panes"
+  grep -qF '**lille-gubben** (your worker, Lille-gubben) above **tingfinn** (the dashboard pane, running nilsson-dash)' <<<"$flat" || fail "lille-gubben is not above tingfinn"
+  grep -qF 'lg=$(herdr pane split "$HERDR_PANE_ID" --direction right --ratio 0.5' "$f" || fail "lille-gubben is not split off herr-nilsson half and half"
+  grep -qF 'herdr pane rename "$lg" lille-gubben' "$f" || fail "lille-gubben's pane is not labelled"
+  grep -qF 'ov=$(herdr pane split "$lg" --direction down --ratio 0.5' "$f" || fail "tingfinn is not split under lille-gubben"
+  grep -qF 'herdr pane rename "$ov" tingfinn' "$f" || fail "the dashboard pane is not labelled tingfinn"
+  grep -qF 'herdr pane rename "$ov" dashboard' "$f" && fail "the dashboard pane keeps its old label"
+  grep -qF 'herdr agent start lille-gubben-<repo> --kind claude --pane "$lg"' <<<"$flat" || fail "lille-gubben is not started in its pane"
+  grep -qF 'A pane labelled `dashboard` running nilsson-dash (the old layout) counts as tingfinn missing' <<<"$flat" || fail "the old dashboard pane is not replaced"
+  grep -qF 'lille-gubben or tingfinn missing' <<<"$flat" || fail "Drive does not restore lille-gubben and tingfinn"
+  grep -qF 'Leave lille-gubben and tingfinn' <<<"$flat" || fail "Finish closes lille-gubben or tingfinn"
   grep -qF '<dash> --nilsson ~/.claude/herr-nilsson/<owner_repo>.nilsson.json' "$f" || fail "dashboard pane does not run nilsson-dash"
   grep -qF '/nilsson-dash/plugin/build.sh' "$f" || fail "herr-nilsson does not build nilsson-dash through its cache link"
   grep -qF '/plugin install nilsson-dash@clibbi' "$f" || fail "no hint when nilsson-dash is not installed"
@@ -162,6 +173,23 @@ test_herr_nilsson_keeps_a_dashboard_pane_beside_it() {
     grep -qF "$m" "$f" || fail "no handling of dashboard message $m"
   done
   [ ! -e "$SKILLS/herr-nilsson/overview.sh" ] || fail "overview.sh is retired"
+}
+
+test_herr_nilsson_delegates_to_lille_gubben_through_its_inbox() {
+  local f="$SKILLS/herr-nilsson/SKILL.md"
+  local flat; flat=$(tr '\n' ' ' <"$f" | tr -s ' ')
+  grep -qF '## Lille-gubben' "$f" || fail "no Lille-gubben section"
+  grep -qF '**lille-gubben** (agent `lille-gubben-<repo>`' <<<"$flat" || fail "lille-gubben's agent name is not lille-gubben-<repo>"
+  grep -qF 'The session is **lille-gubben** by default' <<<"$flat" || fail "lille-gubben is not the default session"
+  grep -qF 'It changes no code: code goes to a kid in a ticket tab' <<<"$flat" || fail "lille-gubben writes code"
+  grep -qF 'lille-gubben is not a kid: no roll call' <<<"$flat" || fail "lille-gubben is roll-called as a kid"
+  grep -qF 'other than lille-gubben → roll-call it' <<<"$flat" || fail "Drive roll-calls lille-gubben"
+  grep -qF '<mail> send lille-gubben-<repo>' <<<"$flat" || fail "herr-nilsson does not mail lille-gubben"
+  grep -qF '<mail> claim lille-gubben-<repo>' <<<"$flat" || fail "lille-gubben does not claim its inbox"
+  grep -qF '<mail> wait lille-gubben-<repo>' <<<"$flat" || fail "lille-gubben keeps no wait running"
+  grep -qF "<mail> send herr-nilsson-<repo> 'from lille-gubben: …'" <<<"$flat" || fail "lille-gubben does not report by mail"
+  grep -qF 'ask them directly in your pane with `AskUserQuestion`' <<<"$flat" || fail "lille-gubben does not talk to the user directly"
+  grep -qF 'Cleanup never closes it' <<<"$flat" || fail "Cleanup may close lille-gubben"
 }
 
 test_herr_nilsson_asks_the_merge_mode_every_session() {
