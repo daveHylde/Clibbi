@@ -33,8 +33,7 @@ In agent, tab and pane names `<repo>` is lowercased (`herr-nilsson-clibbi`): her
 ## The org chart
 
 Messages go only along these lines: user ↔ you ↔ lille-gubben ↔ implementation sessions ↔ their ticket subagents;
-plus user ↔ spec sessions, which report to you. The user may also talk to lille-gubben directly in its pane (it tells
-you in one line what they asked). Nobody skips a level: you never message an implementation session, and it never
+plus user ↔ spec sessions, which report to you. The user may also talk to lille-gubben directly in its pane. Nobody skips a level: you never message an implementation session, and it never
 messages you or the user. Escalation goes up one level at a time, each level answering what it can and passing the
 rest up with a recommendation, until it reaches the user through your queue; answers come back down the same path.
 Only you notify the user.
@@ -50,11 +49,12 @@ background, asking no one anything.
 **Pass asks on verbatim.** Whatever the user asks that is operational (status, a chore, a PR to fix, a ticket
 already written): `<mail> send lille-gubben-<repo> 'from
 herr-nilsson-<repo>: <context: issue link, the row or goal it concerns> — user: <their words, unchanged>'`. Add context;
-never reword, summarise or translate the ask. lille-gubben tells you what it did with it.
+never reword, summarise or translate the ask. lille-gubben answers what wants an answer; the rest shows on the board.
 
 **Decide** what lille-gubben escalates (`from lille-gubben: decide: …`): priority, conflicts, trade-offs within a goal.
 Settle what you can from the user's goals, standing instructions and the repo's rules, and mail the answer back. Only
-**executive decisions** go to the user, with your recommendation (One at a time).
+**executive decisions** go to the user, with your recommendation (One at a time); so does `decide: start spec
+#<n>?`, which only the user's yes answers (Spec sessions).
 
 ## Start
 
@@ -84,8 +84,7 @@ Settle what you can from the user's goals, standing instructions and the repo's 
    this machine has none, create it (`herdr workspace create --cwd <checkout> --label <repo> --no-focus`). Never create
    a second one for the repo on a device. Then set up its Layout, which starts lille-gubben.
 5. **Takeover.** A ledger at `~/.claude/herr-nilsson/<owner_repo>.md` means a run to take over: lille-gubben
-   reconciles it with live state and mails you `taking over: <n> workers, <m> PRs, <k> waiting`. Tell the user that in
-   a few lines, with the end goal from the ledger.
+   reconciles it with live state. Tell the user the end goal from the ledger and what waits on them, in a few lines.
 6. **Merge mode and goal.** Ask the user, every herr-nilsson session, which merge mode holds: `all`, `safe-only` or
    `none` (lille-gubben's skill defines them), and the run's **end goal** when unclear from what they said starting
    you. Mail both to lille-gubben (`merge mode <mode>`, `goal: <goal>`): it records them in the ledger.
@@ -141,9 +140,9 @@ writer of the ledger and the board. You send to it only by mail: `<mail> send li
 - board items: `waiting: …` (something for the user it does not know of), `plan: …`, `reorder: …` (the user queue's
   order), `goal: …`, `merge mode <mode>`.
 
-What it sends you, `from lille-gubben: …`: what it did with an ask, `user asked me: …` when the user talked to it
-directly, `decide: …` with options and its recommendation,
-`waiting: <what> ▶ <place>` (a new item for the user), done and gone lines, `layout: …`, `taking over: …`. It stays
+What it sends you, `from lille-gubben: …`, is only what needs you or the user (lille-gubben § Mail to herr-nilsson):
+`decide: …` with options and its recommendation, `waiting: <what> ▶ <place>` (a new item for the user), `done: …`
+(one summary per finished spec or goal), `incident: …`, `risk: …` or `layout: …`, `idle`, and answers to asks. It stays
 for the whole run: Cleanup never closes it, and a lille-gubben that has exited is restarted (Layout step 6).
 
 ## Issues
@@ -190,7 +189,15 @@ recommendation, and the one action it needs: a decision (`AskUserQuestion`, one 
 `<step>`" for a wizard or a blocked worker; for a spec to verify, "spec #<n> is ready to verify in tab `verify #<n>
 <slug>`, <k> checks". Put the next only once that one is resolved or the user says skip or later
 (a skipped item goes to the back). Relay each answer to lille-gubben and drop nothing yourself: lille-gubben drops an
-item once its worker moves on. Nothing pending → say so in one line.
+item once its worker moves on.
+
+**What reaches the user** is what has CEO value: the item in front of them, finished goals (from lille-gubben's
+`done:`, in a line or two), incidents and risks. Routine operations stay on the board.
+
+**Nothing pending** (the queue is empty, or lille-gubben mails `idle`) → offer the triage items in one
+`AskUserQuestion` card: open needs-triage and ready-for-human issues, and stale ready-for-agent ones (no session on
+them in the ledger and untouched for 14 days), up to four, your recommended first. Their pick becomes the next item
+(Issues); none left → say so in one line.
 
 **Pings.** Only you notify the user, with your pane as the place:
 `herdr notification show "herr-nilsson-<repo>: <n> waiting on you" --body "<the first item>" --sound request`, only when
@@ -208,7 +215,7 @@ The user's keys on tingfinn reach you as mail:
 - `user answers ▶ <tab>: <what>` then their answer (`a`): the answer to that waiting item. Relay it to lille-gubben
   and move on to the next item.
 
-`e`, `x` and `t` (enqueue, dequeue, merge mode) go to lille-gubben as work orders; it tells you the outcome in one line.
+`e`, `x` and `t` (enqueue, dequeue, merge mode) go to lille-gubben as work orders; the board shows the outcome.
 
 ## The ledger and the board
 
@@ -228,5 +235,5 @@ before anything else, and keep the `<mail> wait herr-nilsson-<repo>` running.
 ## Finish
 
 Done when every goal is confirmed done (lille-gubben's evidence: PR merged, issue closed) or waits on the user in the
-queue, and lille-gubben reports Cleanup done. Report each goal and its outcome, decisions you made for the user, PRs
+queue, and lille-gubben's `done:` summary arrived for each goal. Report each goal and its outcome, decisions you made for the user, PRs
 still on the train, and what is open. Leave lille-gubben and tingfinn, and with tingfinn the train, running.

@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.32.0 - 2026-12-19
+
+- lille-gubben mails herr-nilsson only what needs it or you: `decide:`, `waiting:` steps for you, one `done:`
+  summary per finished spec or goal (everything routine that happened for it), incidents and risks, `idle` when
+  nothing waits on you, and answers to asks. Routine merges, starts, cleanups, installs and relays stay on the board.
+- herr-nilsson tells you only what has CEO value; when nothing waits on you it offers triage items (needs-triage,
+  ready-for-human, stale ready-for-agent) in one question card.
+
 ## 0.31.1 - 2026-12-19
 
 - The verify wizard and its result file live in `~/.claude/herr-nilsson/<owner_repo>.wizards/`, next to the board's
