@@ -47,8 +47,8 @@ func NilssonAgent(repo string) string {
 	return "herr-nilsson-" + strings.ToLower(name)
 }
 
-// LilleGubbenAgent is the agent name of lille-gubben, head of operations, for
-// repo ("owner/name"), lowercased like NilssonAgent.
+// LilleGubbenAgent is the agent name of the repo's head of operations for repo
+// ("owner/name"), lowercased like NilssonAgent.
 func LilleGubbenAgent(repo string) string {
 	_, name, _ := strings.Cut(repo, "/")
 	return "lille-gubben-" + strings.ToLower(name)
@@ -190,7 +190,7 @@ func (h Herdr) Prompt(ctx context.Context, machine, agent, text string) error {
 	return err
 }
 
-// Notify shows a desktop notification on this machine with the request sound.
+// Notify shows a desktop notification on this machine with herdr's request sound.
 func (h Herdr) Notify(ctx context.Context, title, body string) error {
 	_, err := h.Run(ctx, "notification", "show", title, "--body", body, "--sound", "request")
 	return err

@@ -1,49 +1,39 @@
 package nilsson
 
 import (
-	"errors"
 	"fmt"
-	"io/fs"
-	"math/rand/v2"
+	"math/rand"
 	"os"
 	"path/filepath"
 	"time"
 )
 
-// MailRoot is where herr-nilsson's inboxes live, the same folder pb's
-// skills/herr-nilsson/mail.sh uses: one mailbox per agent name, with `pane`
-// (its reader), tmp/, new/ and cur/.
+// MailRoot is the folder holding herr-nilsson's mailboxes, the one mail.sh uses:
+// ${XDG_STATE_HOME:-~/.local/state}/herr-nilsson/mail.
 func MailRoot() string {
-	base := os.Getenv("XDG_STATE_HOME")
-	if base == "" {
+	state := os.Getenv("XDG_STATE_HOME")
+	if state == "" {
 		home, _ := os.UserHomeDir()
-		base = filepath.Join(home, ".local", "state")
+		state = filepath.Join(home, ".local", "state")
 	}
-	return filepath.Join(base, "herr-nilsson", "mail")
+	return filepath.Join(state, "herr-nilsson", "mail")
 }
 
-// Send puts text in name's inbox when name has claimed one, so it never types
-// into that agent's input field. delivered is false when there is no inbox:
-// send it another way then.
+// Send drops text into name's mailbox when name has claimed one (mail.sh claim),
+// so it reaches the agent as a queued message instead of being typed into its
+// input field. delivered is false when name has no mailbox: the caller falls
+// back to herdr agent prompt.
 func Send(name, text string) (delivered bool, err error) {
-	box := filepath.Join(MailRoot(), name)
-	if _, err := os.Stat(filepath.Join(box, "pane")); err != nil {
-		if errors.Is(err, fs.ErrNotExist) {
-			return false, nil
-		}
-		return false, err
+	dir := filepath.Join(MailRoot(), name)
+	if _, err := os.Stat(filepath.Join(dir, "pane")); err != nil {
+		return false, nil
 	}
-	for _, d := range []string{"tmp", "new", "cur"} {
-		if err := os.MkdirAll(filepath.Join(box, d), 0o755); err != nil {
-			return false, err
-		}
-	}
-	f := fmt.Sprintf("%d.%d.%d.msg", time.Now().UnixNano(), os.Getpid(), rand.IntN(32768))
-	tmp := filepath.Join(box, "tmp", f)
+	file := fmt.Sprintf("%d.%d.%d.msg", time.Now().UnixNano(), os.Getpid(), rand.Intn(32768))
+	tmp := filepath.Join(dir, "tmp", file)
 	if err := os.WriteFile(tmp, []byte(text), 0o644); err != nil {
 		return false, err
 	}
-	if err := os.Rename(tmp, filepath.Join(box, "new", f)); err != nil {
+	if err := os.Rename(tmp, filepath.Join(dir, "new", file)); err != nil {
 		os.Remove(tmp)
 		return false, err
 	}

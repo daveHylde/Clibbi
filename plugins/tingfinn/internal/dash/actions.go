@@ -29,10 +29,10 @@ type confirmAct struct {
 const mergeModeCurrent = " (current)"
 
 var actions = []action{
-	{key: "e", hint: "enqueue", label: "Enqueue the PR on the merge train (a work order to lille-gubben)",
+	{key: "e", hint: "enqueue", label: "Enqueue the PR on the merge train (asks lille-gubben)",
 		when: func(r ovRow) bool { return r.pr != 0 && !r.queued },
 		run: func(m *Model, r ovRow) tea.Cmd {
-			agent, tell := m.gubbenTeller()
+			agent, tell := m.lilleGubbenTeller()
 			m.ask(confirmAct{prompt: fmt.Sprintf("Ask %s to queue #%d?", agent, r.pr),
 				busy: "asking " + agent, done: fmt.Sprintf("asked %s to queue #%d", agent, r.pr),
 				run: func(cx context.Context) error { return tell(cx, fmt.Sprintf("user: enqueue #%d", r.pr)) }})
@@ -41,7 +41,7 @@ var actions = []action{
 	{key: "x", hint: "dequeue", label: "Dequeue the PR (auto-merge off), then tell lille-gubben",
 		when: func(r ovRow) bool { return r.pr != 0 && r.queued },
 		run: func(m *Model, r ovRow) tea.Cmd {
-			agent, tell := m.gubbenTeller()
+			agent, tell := m.lilleGubbenTeller()
 			m.ask(confirmAct{prompt: fmt.Sprintf("Pull #%d off the train (auto-merge off)?", r.pr),
 				busy: "dequeuing", done: fmt.Sprintf("dequeued #%d; told %s", r.pr, agent),
 				run: func(cx context.Context) error {
@@ -67,10 +67,10 @@ var actions = []action{
 			})
 		}},
 	{key: "M", hint: "message herr-nilsson", label: "Message herr-nilsson about the selected row (it names the row)", noRow: true,
-		run: func(m *Model, _ ovRow) tea.Cmd { return m.aboutRow(m.nilssonTeller) }},
-	{key: "t", hint: "merge mode", label: "Set the merge mode (a work order to lille-gubben)", noRow: true,
+		run: func(m *Model, _ ovRow) tea.Cmd { return m.messageAbout(m.nilssonTeller()) }},
+	{key: "t", hint: "merge mode", label: "Set the merge mode (tells lille-gubben)", noRow: true,
 		run: func(m *Model, _ ovRow) tea.Cmd {
-			agent, tell := m.gubbenTeller()
+			agent, tell := m.lilleGubbenTeller()
 			cur := ""
 			if m.ov.doc != nil {
 				cur = m.ov.doc.MergeMode.Mode
@@ -95,11 +95,9 @@ var actions = []action{
 		}},
 }
 
-// aboutRow composes a message to the agent teller gives, starting it with
-// `user about <rowRef>` when a row is selected, so the agent knows which task
-// the user means without them retyping it.
-func (m *Model) aboutRow(teller func() (string, func(context.Context, string) error)) tea.Cmd {
-	agent, tell := teller()
+// messageAbout opens a message to agent; with a row selected, the message starts
+// with `user about <rowRef>` so agent knows which task the user means.
+func (m *Model) messageAbout(agent string, tell func(context.Context, string) error) tea.Cmd {
 	title, ref := "Message "+agent, ""
 	if r, ok := m.selected(); ok {
 		ref = rowRef(r)

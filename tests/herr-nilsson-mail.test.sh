@@ -105,6 +105,7 @@ test_role_reminder_after_compaction_names_skill_and_ledger_per_role() {
   case "$out" in *kid-x*|*lille-gubben*) fail "reminded about a mailbox that is no role or not this pane's: $out" ;; esac
   out=$(HERDR_PANE_ID=w1:p2 "$MAIL" role-reminder <<<"$in")
   expect_contains "$out" "skills/lille-gubben/SKILL.md\` (you are lille-gubben-r)"
+  expect_contains "$out" "wait lille-gubben-r 300\`"
   [ -f "$REPO/plugins/pb/skills/lille-gubben/SKILL.md" ] || fail "the reminder names a skill that does not exist"
   expect_empty "$(HERDR_PANE_ID=w1:p3 "$MAIL" role-reminder <<<"$in")"
   expect_empty "$(unset HERDR_PANE_ID; "$MAIL" role-reminder <<<"$in")"
@@ -113,4 +114,14 @@ test_role_reminder_after_compaction_names_skill_and_ledger_per_role() {
 test_pb_runs_the_role_reminder_on_compaction() {
   expect_eq "$(jq -r '.hooks.SessionStart[] | select(.matcher == "compact") | .hooks[0].command' "$REPO/plugins/pb/hooks/hooks.json")" \
     'bash "${CLAUDE_PLUGIN_ROOT}/skills/herr-nilsson/mail.sh" role-reminder'
+}
+
+test_wait_with_seconds_gives_up_silently_without_mail() {
+  setup_mail
+  HERDR_PANE_ID=w1:p1 "$MAIL" claim lille-gubben-r
+  local out
+  out=$(timeout 10 "$MAIL" wait lille-gubben-r 1) || fail "wait with a timeout did not exit 0"
+  expect_empty "$out"
+  "$MAIL" send lille-gubben-r "from herr-nilsson-r: go"
+  expect_eq "$(timeout 10 "$MAIL" wait lille-gubben-r 5)" "from herr-nilsson-r: go"
 }

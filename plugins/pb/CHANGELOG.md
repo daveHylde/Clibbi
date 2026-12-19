@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.30.0 - 2026-12-19
+
+- No fixed concurrency caps: lille-gubben's "at most 2 implementation sessions" and spec-owner's "at most 2 ticket
+  agents" are gone. New `lille-gubben/capacity.sh` prints the machine's headroom in one line (heavy slots and line,
+  recent heavy waits, CPU pressure, free memory, agents.slice) and a verdict, exit 0 `go` / 1 `hold`; thresholds
+  `CAPACITY_PSI_MAX`, `CAPACITY_MEM_MIN_GB`, `CAPACITY_WAIT_MAX_S`. lille-gubben starts the next approved spec or
+  standalone ticket while it says `go` and queues the rest on the board's plan with the reason; implementation
+  sessions start each ticket subagent the same way.
+- lille-gubben keeps nothing stuck, stale or idle: its inbox wait (`mail.sh wait <name> 300`, new optional timeout)
+  wakes it every 5 minutes for a Drive pass that nudges idle or silent sessions, restarts dead ones, answers what
+  blocks them, starts ready approved work and cleans up finished work. herr-nilsson starts tingfinn with
+  `--capacity`.
+- `/implement` is internal to `/implement-spec`: only an implementation session starts it, handing one ticket to its
+  ticket subagent. Everything lille-gubben implements goes through `/implement-spec`; a lone ticket is a one-ticket
+  spec. Spec sessions always start on `/pb:grill-with-docs`.
+
 ## 0.29.0 - 2026-12-19
 
 - Messages follow an org chart: you ↔ herr-nilsson ↔ lille-gubben ↔ implementation sessions ↔ their ticket

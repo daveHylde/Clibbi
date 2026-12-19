@@ -50,14 +50,20 @@ type Model struct {
 
 	// RunsTrain: this dashboard runs the merge train, so quitting stops it.
 	RunsTrain bool
-	// Remind re-pings the user about the first waiting item; nil = never.
-	Remind *Reminder
+	// CapacityScript is lille-gubben's capacity.sh; "" = no capacity line.
+	CapacityScript string
+	capacity       func(ctx context.Context, script string) (string, bool, error)
+	// Remind: how often to re-ping the user about the top waiting item; 0 = never.
+	Remind time.Duration
+	rem    reminder
+	now    func() time.Time
 }
 
-// New returns the dashboard for repo ("owner/name") reading lille-gubben's board JSON
+// New returns the dashboard for repo ("owner/name") reading lille-gubben's JSON
 // at path ("" = none).
 func New(c *gh.Client, repo, path string) *Model {
-	return &Model{c: c, repo: repo, herdr: nilsson.Herdr{Run: nilsson.ExecHerdr}, ov: ovState{path: path}, w: 80, h: 24, cur: -1}
+	return &Model{c: c, repo: repo, herdr: nilsson.Herdr{Run: nilsson.ExecHerdr}, ov: ovState{path: path}, w: 80, h: 24, cur: -1,
+		Remind: DefaultRemind, now: time.Now, capacity: Capacity}
 }
 
 // applyMsg runs on the UI goroutine: background loads report through it.
@@ -104,30 +110,32 @@ func (m *Model) ovOnTick() tea.Cmd {
 }
 
 // nilssonAgent is herr-nilsson's agent name, from the JSON's repo when it names one.
-func (m *Model) nilssonAgent() string { return m.agentFor(nilsson.NilssonAgent) }
-
-// agentFor is the agent name name(repo) gives for the dashboard's repo.
-func (m *Model) agentFor(name func(string) string) string {
-	repo := m.repo
-	if m.ov.doc != nil && m.ov.doc.Repo != "" {
-		repo = m.ov.doc.Repo
-	}
-	return clean1(name(repo))
+func (m *Model) nilssonAgent() string {
+	return clean1(nilsson.NilssonAgent(m.docRepo()))
 }
 
-// nilssonTeller is herr-nilsson's name now and a func that sends text to it on
-// this machine: into its inbox when it has claimed one, so nothing is typed into
-// its input field, else through herdr. The func runs in a command, off the
-// model, so it reads nothing the UI changes.
+// docRepo is the repo the nilsson JSON names, else the one tingfinn was started on.
+func (m *Model) docRepo() string {
+	if m.ov.doc != nil && m.ov.doc.Repo != "" {
+		return m.ov.doc.Repo
+	}
+	return m.repo
+}
+
+// nilssonTeller is herr-nilsson's name now and a func that sends text to it (teller).
 func (m *Model) nilssonTeller() (string, func(context.Context, string) error) {
 	return m.teller(m.nilssonAgent())
 }
 
-// gubbenTeller is nilssonTeller for lille-gubben, head of operations.
-func (m *Model) gubbenTeller() (string, func(context.Context, string) error) {
-	return m.teller(m.agentFor(nilsson.LilleGubbenAgent))
+// lilleGubbenTeller is lille-gubben's name now and a func that sends text to it (teller).
+func (m *Model) lilleGubbenTeller() (string, func(context.Context, string) error) {
+	return m.teller(clean1(nilsson.LilleGubbenAgent(m.docRepo())))
 }
 
+// teller returns agent and a func that sends text to it on this machine: into
+// its inbox when it has claimed one, so nothing is typed into the input field
+// the user may be writing in, else through herdr agent prompt. The func runs in
+// a command, off the model, so it reads nothing the UI changes.
 func (m *Model) teller(agent string) (string, func(context.Context, string) error) {
 	h := m.herdr
 	return agent, func(cx context.Context, text string) error {

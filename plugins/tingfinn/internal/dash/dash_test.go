@@ -55,10 +55,12 @@ func (f *fakeHerdr) has(prefix string) bool {
 const (
 	openPRsJSON = `{"data":{"repository":{"pullRequests":{"nodes":[` +
 		`{"number":42,"title":"Add feature","author":{"login":"erin"},"mergeStateStatus":"BEHIND","autoMergeRequest":{"enabledAt":"x"},"reviewDecision":"APPROVED","commits":{"nodes":[]},"reviewThreads":{"nodes":[]}},` +
-		`{"number":43,"title":"Fix bug","author":{"login":"bob"},"mergeStateStatus":"BLOCKED","commits":{"nodes":[{"commit":{"statusCheckRollup":{"state":"FAILURE"}}}]},"reviewThreads":{"nodes":[{"isResolved":false}]}}]}}}}`
+		`{"number":43,"title":"Fix bug","author":{"login":"bob"},"mergeStateStatus":"BLOCKED","commits":{"nodes":[{"commit":{"statusCheckRollup":{"state":"FAILURE"}}}]},"reviewThreads":{"nodes":[{"isResolved":false}]}},` +
+		`{"number":44,"title":"Orphan","author":{"login":"carl"},"mergeStateStatus":"CLEAN","commits":{"nodes":[]},"reviewThreads":{"nodes":[]}}]}}}}`
 	nilssonJSON = `{"version":1,"repo":"o/r","end_goal":"ship the dashboard","merge_mode":{"mode":"safe-only","set_at":"2026-12-18"},
 "waiting":[{"tab":"kid-a","what":"approve the schema","unblocks":"kid-a on #5"}],
-"kids":[{"name":"kid-a","issue":5,"title":"Overview tab","state":"working","pr":43,"asks":"build it","next":"write tests"}],
+"kids":[{"name":"kid-a","issue":5,"title":"Overview tab","state":"working","pr":43,"asks":"build it","next":"write tests"},
+ {"name":"grill-search","role":"spec","title":"Search","state":"grilling"}],
 "plan":[{"item":"actions","parallel_with":["docs"]}]}`
 )
 
@@ -103,7 +105,7 @@ func TestDashSections(t *testing.T) {
 		"✘ #43 Fix bug (bob) · CI failing, 1 open threads",
 		"Plan ahead", "1. actions (parallel with docs)",
 		"Merge train", "running", "1. #42 Add feature", "next to land: #42", "last merged: #40",
-		"Needs triage", "#9 Untriaged thing",
+		"Needs triage · herr-nilsson puts these to you", "#9 Untriaged thing",
 	} {
 		if !strings.Contains(s, want) {
 			t.Errorf("overview missing %q:\n%s", want, s)
@@ -333,12 +335,14 @@ func TestDashLiveWaiting(t *testing.T) {
 	}
 }
 
-// claimBox makes name's mailbox, claimed by a pane, as mail.sh claim does.
+// claimBox makes name's mailbox, claimed by a pane, as mail.sh claim would.
 func claimBox(t *testing.T, name string) string {
 	t.Helper()
-	box := filepath.Join(os.Getenv("XDG_STATE_HOME"), "herr-nilsson", "mail", name)
-	if err := os.MkdirAll(box, 0o755); err != nil {
-		t.Fatal(err)
+	box := filepath.Join(nilsson.MailRoot(), name)
+	for _, d := range []string{"tmp", "new", "cur"} {
+		if err := os.MkdirAll(filepath.Join(box, d), 0o755); err != nil {
+			t.Fatal(err)
+		}
 	}
 	if err := os.WriteFile(filepath.Join(box, "pane"), []byte("w1:p1\n"), 0o644); err != nil {
 		t.Fatal(err)
@@ -351,46 +355,36 @@ func inboxHolds(t *testing.T, box, want string) {
 	t.Helper()
 	got, _ := filepath.Glob(filepath.Join(box, "new", "*.msg"))
 	if len(got) != 1 {
-		t.Fatalf("inbox %s holds %v, want one message", filepath.Base(box), got)
+		t.Fatalf("inbox %s holds %v", box, got)
 	}
 	if b, _ := os.ReadFile(got[0]); string(b) != want {
-		t.Errorf("message = %q, want %q", b, want)
+		t.Errorf("inbox message = %q, want %q", b, want)
 	}
 }
 
-// M goes to herr-nilsson, the one agent the user talks to, into its claimed
-// inbox: nothing is typed into a pane the user may be writing in.
-func TestDashMessageGoesToAClaimedInboxNotThePane(t *testing.T) {
-	for _, c := range []struct{ key, agent string }{{"M", "herr-nilsson-r"}} {
-		m, _, h := overviewTest(t)
-		box := claimBox(t, c.agent)
-		m.cur = -1
-		key(t, m, c.key)
-		key(t, m, "hello")
-		key(t, m, "ctrl+s")
-		if h.has("agent prompt " + c.agent) {
-			t.Errorf("%s typed into %s's pane: %v", c.key, c.agent, h.calls)
-		}
-		inboxHolds(t, box, "hello")
+// The user talks to herr-nilsson only: M goes to herr-nilsson, and N is gone.
+// With no row selected the message goes as typed; without an inbox, through herdr.
+func TestDashMessageGoesToHerrNilssonOnly(t *testing.T) {
+	m, _, h := overviewTest(t)
+	m.cur = -1
+	key(t, m, "M")
+	key(t, m, "hi boss")
+	key(t, m, "ctrl+s")
+	if !h.has("agent prompt herr-nilsson-r hi boss") {
+		t.Errorf("M did not reach herr-nilsson: %v", h.calls)
 	}
-}
-
-// Without a claimed inbox, M falls back to herdr agent prompt.
-func TestDashMessageFallsBackToHerdr(t *testing.T) {
-	for _, c := range []struct{ key, agent string }{{"M", "herr-nilsson-r"}} {
-		m, _, h := overviewTest(t)
-		m.cur = -1 // no row selected: the message goes as typed
-		key(t, m, c.key)
-		key(t, m, "hello")
-		key(t, m, "ctrl+s")
-		if !h.has("agent prompt " + c.agent + " hello") {
-			t.Errorf("%s did not reach %s: %v", c.key, c.agent, h.calls)
-		}
+	m.cur = -1
+	key(t, m, "N")
+	if m.modal != nil {
+		t.Error("N still opens a message")
+	}
+	if h.has("agent prompt lille-gubben-r") {
+		t.Errorf("a user message went to lille-gubben: %v", h.calls)
 	}
 }
 
 // M names the selected row, so herr-nilsson knows which task the user asks
-// about without the user retyping it.
+// about without the user retyping it; a answers go to herr-nilsson too.
 func TestDashMessageAboutRow(t *testing.T) {
 	m, _, h := overviewTest(t)
 	selectRow(t, m, "#43 Fix bug")
@@ -401,14 +395,162 @@ func TestDashMessageAboutRow(t *testing.T) {
 	key(t, m, "why red?")
 	key(t, m, "ctrl+s")
 	if !h.has("agent prompt herr-nilsson-r user about PR #43 (✘ #43 Fix bug (bob) · CI failing, 1 open threads, owner kid-a)\n\nwhy red?") {
-		t.Errorf("M on a PR row did not send the PR's reference to herr-nilsson: %v", h.calls)
+		t.Errorf("M on a PR row did not send the PR's reference: %v", h.calls)
 	}
 	selectRow(t, m, "approve the schema")
 	key(t, m, "M")
 	key(t, m, "which schema?")
 	key(t, m, "ctrl+s")
 	if !h.has("agent prompt herr-nilsson-r user about waiting item ▶ kid-a (▶ [2] kid-a: approve the schema") {
-		t.Errorf("N on a waiting item did not send its reference to herr-nilsson: %v", h.calls)
+		t.Errorf("M on a waiting item did not send its reference: %v", h.calls)
+	}
+	selectRow(t, m, "approve the schema")
+	key(t, m, "a")
+	key(t, m, "yes")
+	key(t, m, "ctrl+s")
+	if !h.has("agent prompt herr-nilsson-r user answers ▶ kid-a: approve the schema\n\nyes") {
+		t.Errorf("a did not reach herr-nilsson: %v", h.calls)
+	}
+}
+
+// With inboxes claimed, M lands in herr-nilsson's and e in lille-gubben's:
+// nothing is typed into a pane where the user may be writing.
+func TestDashMessageInboxes(t *testing.T) {
+	m, _, h := overviewTest(t)
+	lg, hn := claimBox(t, "lille-gubben-r"), claimBox(t, "herr-nilsson-r")
+	m.cur = -1
+	key(t, m, "M")
+	key(t, m, "to the boss")
+	key(t, m, "ctrl+s")
+	selectRow(t, m, "#43 Fix bug")
+	key(t, m, "e")
+	key(t, m, "y")
+	if h.has("agent prompt") {
+		t.Errorf("a message was typed into a pane: %v", h.calls)
+	}
+	inboxHolds(t, lg, "user: enqueue #43")
+	inboxHolds(t, hn, "to the boss")
+}
+
+// A PR nobody in lille-gubben's JSON holds is dangling, in red; one a kid,
+// the owners map, a waiting item or the train holds names its owner.
+func TestDashDanglingPRs(t *testing.T) {
+	m, _, _ := overviewTest(t)
+	s := screenText(m)
+	for _, want := range []string{"! #44 Orphan (carl) · dangling: no owner, ready", "#43 Fix bug (bob) · CI failing, 1 open threads, owner kid-a", "queued, owner merge train"} {
+		if !strings.Contains(s, want) {
+			t.Errorf("missing %q:\n%s", want, s)
+		}
+	}
+	m.ov.doc.Owners = map[int]string{44: "lille-gubben"}
+	m.ovRebuild()
+	if s := screenText(m); !strings.Contains(s, "#44 Orphan (carl) · ready, owner lille-gubben") {
+		t.Errorf("owners entry not shown:\n%s", s)
+	}
+	m.ov.doc.Owners = nil
+	m.ov.doc.Waiting = append(m.ov.doc.Waiting, nilsson.Waiting{Tab: "herr-nilsson-r", What: "close #44?", PR: 44})
+	m.ovRebuild()
+	if s := screenText(m); !strings.Contains(s, "#44 Orphan (carl) · ready, owner waiting on you") {
+		t.Errorf("waiting item does not own its PR:\n%s", s)
+	}
+	m.ov.doc = nil
+	m.ovRebuild()
+	if s := screenText(m); strings.Contains(s, "dangling") {
+		t.Errorf("dangling without lille-gubben's JSON:\n%s", s)
+	}
+}
+
+// Communication follows the org chart: no key messages a worker session
+// directly, so there is no m.
+// A spec session herr-nilsson started is on the board as a kid, so it never dangles.
+func TestDashSpecSessionRow(t *testing.T) {
+	m, _, _ := overviewTest(t)
+	if s := screenText(m); !strings.Contains(s, "grill-search (no tab) · spec session · Search · grilling") {
+		t.Errorf("spec session row missing:\n%s", s)
+	}
+}
+
+func TestDashNoDirectWorkerMessage(t *testing.T) {
+	m, _, h := overviewTest(t)
+	selectRow(t, m, "[2] kid-a · working")
+	key(t, m, "m")
+	if m.modal != nil || h.has("agent prompt kid-a") {
+		t.Errorf("m still messages a kid: %v", h.calls)
+	}
+	for _, a := range actions {
+		if a.key == "m" || a.key == "N" {
+			t.Errorf("key %s is back", a.key)
+		}
+	}
+}
+
+func TestSnapshot(t *testing.T) {
+	m, _, _ := overviewTest(t)
+	m2 := New(m.c, "o/r", m.ov.path)
+	m2.herdr = m.herdr
+	s := m2.Snapshot()
+	for _, want := range []string{"# tingfinn · o/r · herr-nilsson-r", "## Waiting on you", "▶ [2] kid-a: approve the schema",
+		"## Tabs", "● [2] kid-a · working", "## Open PRs", "! #44 Orphan (carl) · dangling: no owner, ready",
+		"## Merge train", "1. #42 Add feature", "## Needs triage", "#9 Untriaged thing", "## Plan ahead"} {
+		if !strings.Contains(s, want) {
+			t.Errorf("snapshot missing %q:\n%s", want, s)
+		}
+	}
+	if strings.Contains(s, "\x1b") {
+		t.Errorf("snapshot has escape sequences:\n%q", s)
+	}
+}
+
+// The board re-pings only about the top waiting item, every Remind, never
+// twice a minute, and never with Remind 0.
+func TestReminder(t *testing.T) {
+	var r reminder
+	t0 := time.Date(2026, 12, 19, 10, 0, 0, 0, time.UTC)
+	every := 2 * time.Hour
+	if r.due("a", t0, t0.Add(time.Hour), every) {
+		t.Error("pinged before the interval")
+	}
+	if !r.due("a", t0, t0.Add(2*time.Hour), every) {
+		t.Error("no ping after the interval")
+	}
+	if r.due("a", t0, t0.Add(3*time.Hour), every) {
+		t.Error("pinged again before the next interval")
+	}
+	if !r.due("b", t0.Add(-5*time.Hour), t0.Add(2*time.Hour+2*time.Minute), every) {
+		t.Error("a new top item long waiting was not pinged")
+	}
+	if r.due("c", t0.Add(-5*time.Hour), t0.Add(2*time.Hour+2*time.Minute+30*time.Second), every) {
+		t.Error("two pings within a minute")
+	}
+	if r.due("c", time.Time{}, t0.Add(10*time.Hour), 0) || r.due("", t0, t0.Add(10*time.Hour), every) {
+		t.Error("pinged with remind off or nothing waiting")
+	}
+}
+
+func TestDashRemindsTopItemAtHerrNilssonsPane(t *testing.T) {
+	m, _, h := overviewTest(t)
+	now := time.Now()
+	m.now = func() time.Time { return now }
+	m.ov.doc.Waiting = []nilsson.Waiting{{Tab: "kid-a", What: "approve the schema", Since: now.Add(-3 * time.Hour)},
+		{Tab: "kid-b", What: "second thing", Since: now.Add(-9 * time.Hour)}}
+	drive(t, m, m.remindCmd())
+	if !h.has("notification show herr-nilsson-r: waiting on you --body approve the schema · go to herr-nilsson-r's pane --sound request") {
+		t.Errorf("no reminder about the top item: %v", h.calls)
+	}
+	drive(t, m, m.remindCmd())
+	n := 0
+	for _, c := range h.calls {
+		if strings.HasPrefix(c, "notification show") {
+			n++
+		}
+	}
+	if n != 1 || h.has("notification show herr-nilsson-r: waiting on you --body second thing") {
+		t.Errorf("reminded more than the top item once: %v", h.calls)
+	}
+	m.Remind = 0
+	now = now.Add(5 * time.Hour)
+	if m.remindCmd() != nil {
+		t.Error("reminded with remind off")
 	}
 }
 
@@ -560,5 +702,64 @@ func TestQuitStopsTheTrainOnlyAfterAConfirmWhenPRsAreQueued(t *testing.T) {
 	m.ov.train.Running, m.ov.train.Queue = true, nil
 	if !quits(m, "q") {
 		t.Error("q with an empty queue should quit at once")
+	}
+}
+
+// The board's first line is lille-gubben's capacity line, red on hold, also in
+// the snapshot; without --capacity there is none.
+func TestDashCapacityLine(t *testing.T) {
+	m, _, _ := overviewTest(t)
+	if strings.Contains(screenText(m), "capacity:") {
+		t.Errorf("capacity line without --capacity:\n%s", screenText(m))
+	}
+	m.CapacityScript = "cap.sh"
+	hold := false
+	m.capacity = func(_ context.Context, script string) (string, bool, error) {
+		if hold {
+			return "heavy 2/2 busy, 1 waiting · verdict: hold (heavy line)", true, nil
+		}
+		return "heavy 0/2 busy, 0 waiting · verdict: go", false, nil
+	}
+	drive(t, m, m.ovLoad(false, true))
+	if s := screenText(m); !strings.Contains(s, "capacity: heavy 0/2 busy, 0 waiting · verdict: go") {
+		t.Errorf("no capacity line:\n%s", s)
+	}
+	hold = true
+	drive(t, m, m.ovLoad(false, true))
+	if r := m.rows[0]; r.key != "capacity" || !strings.Contains(r.lines[0], "verdict: hold (heavy line)") {
+		t.Errorf("first row = %+v, want the hold line", r)
+	}
+	m2 := New(m.c, "o/r", m.ov.path)
+	m2.herdr, m2.CapacityScript, m2.capacity = m.herdr, "cap.sh", m.capacity
+	if s := m2.Snapshot(); !strings.HasPrefix(s, "# tingfinn · o/r · herr-nilsson-r\ncapacity: heavy 2/2 busy, 1 waiting · verdict: hold (heavy line)\n") {
+		t.Errorf("snapshot does not lead with the capacity line:\n%s", s)
+	}
+	m.capacity = func(context.Context, string) (string, bool, error) { return "", false, errors.New("boom") }
+	drive(t, m, m.ovLoad(false, true))
+	if s := screenText(m); !strings.Contains(s, "capacity: boom") {
+		t.Errorf("capacity error not shown:\n%s", s)
+	}
+}
+
+// Capacity reads capacity.sh's line and maps exit 1 to hold, any other
+// failure to an error.
+func TestCapacityRunsTheScript(t *testing.T) {
+	dir := t.TempDir()
+	script := func(body string) string {
+		p := filepath.Join(dir, fmt.Sprintf("c%d.sh", len(body)))
+		if err := os.WriteFile(p, []byte("#!/bin/sh\n"+body+"\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	cx := context.Background()
+	if line, hold, err := Capacity(cx, script("echo 'x · verdict: go'")); line != "x · verdict: go" || hold || err != nil {
+		t.Errorf("go: %q %v %v", line, hold, err)
+	}
+	if line, hold, err := Capacity(cx, script("echo 'x · verdict: hold (mem 5G)'; exit 1")); line != "x · verdict: hold (mem 5G)" || !hold || err != nil {
+		t.Errorf("hold: %q %v %v", line, hold, err)
+	}
+	if _, _, err := Capacity(cx, script("exit 3")); err == nil {
+		t.Error("exit 3 is no error")
 	}
 }

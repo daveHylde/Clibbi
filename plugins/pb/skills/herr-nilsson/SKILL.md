@@ -120,7 +120,7 @@ lille-gubben mails `layout: …` or you see it broken. Moving a pane keeps its p
    herdr pane rename "$lg" lille-gubben
    ov=$(herdr pane split "$lg" --direction down --ratio 0.5 --cwd <checkout> --no-focus | jq -r .result.pane.pane_id)
    herdr pane rename "$ov" tingfinn
-   herdr pane run "$ov" "<dash> --nilsson ~/.claude/herr-nilsson/<owner_repo>.nilsson.json --train <skill dir>/../merge-train/merge-train.sh"
+   herdr pane run "$ov" "<dash> --nilsson ~/.claude/herr-nilsson/<owner_repo>.nilsson.json --train <skill dir>/../merge-train/merge-train.sh --capacity <skill dir>/../lille-gubben/capacity.sh"
    ```
 
    Then start lille-gubben in its pane on its skill: `herdr agent start lille-gubben-<repo> --kind claude --pane
