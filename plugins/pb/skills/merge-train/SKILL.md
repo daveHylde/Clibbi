@@ -65,8 +65,9 @@ gone means the train died.
 
 ## 3. Act on its reports
 
-Reports arrive at the PR's recorded target as prompts `from merge-train (<repo>): …`; one refused while you wait on
-your user is resent next round.
+Reports arrive at the PR's recorded target as `from merge-train (<repo>): …`: as mail when the target has claimed a
+herr-nilsson inbox (`../herr-nilsson/mail.sh`), so nothing is typed into its input field, else as a prompt; one
+refused while you wait on your user is resent next round.
 
 - **merged #N**: the work is done. Close the author's session and `wt remove` its worktree (`-D` after a squash merge).
 - **pulled #N** (auto-merge is now off, the train has moved on to the next PR): hand the PR back to its author with the

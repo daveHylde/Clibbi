@@ -56,6 +56,19 @@ test_retro_reads_transcripts_and_turns_repeated_findings_into_checks() {
   grep -q 'order of severity' "$f" || fail "retro does not order candidates by severity"
 }
 
+test_herr_nilsson_takes_messages_through_its_inbox_not_its_input_field() {
+  local f="$SKILLS/herr-nilsson/SKILL.md"
+  [ -x "$SKILLS/herr-nilsson/mail.sh" ] || fail "mail.sh missing or not executable"
+  grep -qF '<mail> claim herr-nilsson-<repo>' "$f" || fail "herr-nilsson does not claim its inbox"
+  grep -qF 'never claim again and leave `HERDR_PANE_ID` alone' "$f" || fail "herr-nilsson re-claims after a move"
+  grep -qF '<mail> wait herr-nilsson-<repo>` as a background Bash' "$f" || fail "herr-nilsson does not wait on its inbox"
+  grep -qF '<mail> send herr-nilsson-<repo> \"from wizard:' "$f" || fail "wizard still types into herr-nilsson"
+  grep -qF '`<mail> send herr-nilsson-<repo> '"'"'from <your name or' "$f" || fail "roll call still has kids type into herr-nilsson"
+  grep -qF 'herdr agent prompt herr-nilsson-<repo>' "$f" && fail "something still prompts herr-nilsson through herdr"
+  jq -e '.hooks.Stop[].hooks[] | select(.command | contains("mail.sh\" stop-hook"))' "$REPO/plugins/pb/hooks/hooks.json" >/dev/null ||
+    fail "pb has no mail Stop hook"
+}
+
 test_herr_nilsson_owns_one_repo_and_its_merge_train() {
   local f="$SKILLS/herr-nilsson/SKILL.md"
   grep -q '\*\*one repo\*\*' "$f" || fail "herr-nilsson is not scoped to one repo"

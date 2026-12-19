@@ -28,6 +28,17 @@ In agent, tab and pane names `<repo>` is lowercased (`herr-nilsson-clibbi`): her
    old name: for each of `<owner_repo>.md`, `<owner_repo>.nilson.json` (becomes `<owner_repo>.nilsson.json`) and
    `<owner_repo>.wizards/` in `~/.claude/hr-nilson/` whose new name in `~/.claude/herr-nilsson/` does not exist yet,
    `mv` it over (`mkdir -p ~/.claude/herr-nilsson` first).
+
+   **Inbox.** `herdr agent prompt` types into the target pane's input field, so a message sent to you while the user
+   is typing to you gets mixed into what they write. Nothing sends to you that way: kids, the merge train, wizards and
+   the dashboard drop mail into your inbox. `<mail>` below is this skill's `mail.sh`, by its absolute path
+   (`<skill dir>/mail.sh`). Claim the inbox once, now: `<mail> claim herr-nilsson-<repo>`. It records
+   `$HERDR_PANE_ID` as the reader; the value your process started with stays the one this session's commands and
+   hooks see, even after Layout step 1 moves your pane, so never claim again and leave `HERDR_PANE_ID` alone. Then
+   start `<mail> wait herr-nilsson-<repo>` as a background Bash (`run_in_background`) and keep exactly one running:
+   when it exits, its output is your mail; handle it like a prompt, and start the wait again before you end the turn.
+   Mail that lands while you work comes in through pb's Stop hook, which hands it to you instead of letting the turn
+   end.
 2. **Dashboard build.** Run `"${XDG_CACHE_HOME:-$HOME/.cache}/nilsson-dash/plugin/build.sh"`: it builds the
    dashboard when needed and prints the binary's path, `<dash>` below.
    - Script missing → tell the user the `nilsson-dash` plugin is not installed or enabled
@@ -92,7 +103,8 @@ herdr, any harness, any machine.
 - **Find kids**: `herdr agent list`, then `herdr --machine <label> agent list` for each label in `herdr machine list`.
 - **Address** a kid by its live agent name, else its pane ID, plus `--machine <label>` off this machine.
 - **Send**: `herdr [--machine <label>] agent prompt <kid> "from herr-nilsson-<repo>: …"`, then end your turn.
-- **Replies**: a local kid answers with `herdr agent prompt herr-nilsson-<repo> '…'`, arriving as your next prompt. Never
+- **Replies**: a local kid answers with `<mail> send herr-nilsson-<repo> 'from <its name>: …'`, into your inbox (Start
+  step 1), never typed into your input field; it reaches you through the background wait or the Stop hook. Never
   poll. A remote kid can't reach you: send with `--wait --timeout <ms>`, then
   `herdr --machine <label> agent read <kid> --source recent-unwrapped --lines 120`.
 - **`agent_blocked`**: the kid waits on its own user. Never answer its dialog; mark it waiting on the user and put it
@@ -120,7 +132,7 @@ write and every train report: `merge_mode`, `waiting` (Waiting on you), `kids` a
 schema in `${XDG_CACHE_HOME:-~/.cache}/nilsson-dash/plugin/README.md` (§ The nilsson JSON) before the first write of
 the session. nilsson-dash redraws when the file changes.
 
-From the dashboard the user can act; each action reaches you as a prompt:
+From the dashboard the user can act; each action reaches you as mail in your inbox:
 
 - `user: enqueue #N`: the user clears PR N for the train; their word is the merge-mode yes. Do Merge train steps 1, 3
   and 4. Step 1 not met → tell the user what is open instead of the kid. No kid holds the PR → skip the kid steps.
@@ -153,7 +165,7 @@ Give each item its place the moment it arises:
 
   ```bash
   pane=$(herdr tab create --workspace <ws> --cwd <kid's worktree> --label "you: <task>" --no-focus | jq -r .result.root_pane.pane_id)
-  herdr pane run "$pane" "if <wizard>; then r=done; else r=stopped; fi; herdr agent prompt herr-nilsson-<repo> \"from wizard: \$r <slug>\""
+  herdr pane run "$pane" "if <wizard>; then r=done; else r=stopped; fi; <mail> send herr-nilsson-<repo> \"from wizard: \$r <slug>\""
   ```
 
   `from wizard: done <slug>` → check what it produced, tell the kid it is unblocked, close the tab. `stopped` → the
@@ -189,7 +201,10 @@ Prompt every kid (not your own pane) once:
 > course. Once your PR is green, review findings fixed and threads resolved, report `ready #N` to herr-nilsson-<repo> and
 > stop watching the PR: no /ship or /steward watch, never `gh pr update-branch`; the merge train owns the branch from
 > then. Once herr-nilsson tells you it merged, `wt remove -D` your worktree, report `cleaned #N` and exit. Reply now with your issue as `owner/repo#n` (or create one, or defend in one reason why none), branch or
-> worktree, state and blockers: `herdr agent prompt herr-nilsson-<repo> 'from <your name or pane ID>: …'`.
+> worktree, state and blockers. Send everything to herr-nilsson with `<mail> send herr-nilsson-<repo> 'from <your name or
+> pane ID>: …'` (it lands in herr-nilsson's inbox; never `herdr agent prompt` it, which types into the user's input).
+
+`<mail>` in the prompt is the absolute path, written out.
 
 Remote kids: drop the reply line, send with `--wait`, read with `agent read`. Blocked kids and sends that fail twice go
 to the user, batched.
@@ -256,7 +271,7 @@ On `ready #N`:
 The dashboard runs the train as its child: it starts the train, restarts it if it dies early, and stops it on quit,
 asking first while PRs are queued. The train stops on its own after 12 h.
 
-Train reports arrive as `from merge-train (<owner/repo>): …`:
+Train reports arrive as mail, `from merge-train (<owner/repo>): …`:
 
 - **`merged #N`**: tell the kid its PR merged and to `wt remove -D` its worktree and exit (on any machine), replying
   `cleaned #N` to herr-nilsson-<repo> first. Mark it done, then Cleanup.

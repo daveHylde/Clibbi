@@ -6,6 +6,10 @@
   `~/.claude/herr-nilsson/`). On start it moves the old ledger, dashboard JSON and wizards over, re-points PRs queued
   under `hr-nilson-<repo>` or `daddy-<repo>`, and refuses while an agent under any of those names runs. Its dashboard
   plugin is now `nilsson-dash@clibbi`.
+- `herr-nilsson` has an inbox (`skills/herr-nilsson/mail.sh`): kids, the merge train, wizards and the dashboard send
+  to it with `mail.sh send` instead of `herdr agent prompt`, which typed into its pane and got mixed into whatever the
+  user was writing there. herr-nilsson reads mail through a background `mail.sh wait`, and a new pb Stop hook hands it
+  mail that lands mid-turn. `merge-train.sh` reports into a claimed inbox, else through herdr as before.
 - `herr-nilsson`: cleans up after finished work. The roll call asks kids to `wt remove -D`, report `cleaned #N` and
   exit once merged; a new Cleanup step re-prompts a lingering session, removes a leftover local worktree when its PR
   is merged or closed and it is clean (else puts it on Waiting on you), closes the kid's, ticket's or wizard's tab and

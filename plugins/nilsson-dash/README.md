@@ -52,7 +52,10 @@ The file is re-read on change; herdr and GitHub refresh on a timer, `r` now.
 | `t` | Set the merge mode: sends `user: merge mode <mode>` |
 | `r`, `?`, `q` | Refresh, help, quit; with `--train`, quitting stops the train, asking first while PRs are queued (`ctrl+c` quits without asking) |
 
-Messages go through `herdr agent prompt` to `herr-nilsson-<repo>` (lowercased) on this machine.
+Messages to herr-nilsson go to `herr-nilsson-<repo>` (lowercased) on this machine: into its inbox
+(`${XDG_STATE_HOME:-~/.local/state}/herr-nilsson/mail/<name>/`, the one pb's `herr-nilsson/mail.sh` claims) when it has
+one, so nothing is typed into its input field, else through `herdr agent prompt`. Messages to a kid go through
+`herdr agent prompt`.
 
 ## The nilsson JSON
 

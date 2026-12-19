@@ -5,6 +5,9 @@
 - Renamed from `nilson-dash`, for herr-nilsson (was hr-nilson): plugin `nilsson-dash@clibbi`, cache dir
   `${XDG_CACHE_HOME:-~/.cache}/nilsson-dash/`, flag `--nilsson` and `<owner_repo>.nilsson.json`. `--nilson` still works
   for this release. Enable `nilsson-dash@clibbi` in place of `nilson-dash@clibbi`.
+- Messages to herr-nilsson (enqueue, dequeue, answer, merge mode, `M`) go into its inbox when it has claimed one,
+  so they never type into its input field while the user writes there; without an inbox they go through herdr as
+  before.
 
 ## 0.3.1 - 2026-12-18
 

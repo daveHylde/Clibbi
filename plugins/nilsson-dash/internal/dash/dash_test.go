@@ -333,6 +333,30 @@ func TestDashLiveWaiting(t *testing.T) {
 	}
 }
 
+func TestDashMessageGoesToAClaimedInboxNotThePane(t *testing.T) {
+	m, _, h := overviewTest(t)
+	box := filepath.Join(os.Getenv("XDG_STATE_HOME"), "herr-nilsson", "mail", "herr-nilsson-r")
+	if err := os.MkdirAll(box, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(box, "pane"), []byte("w1:p1\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	key(t, m, "M")
+	key(t, m, "hello")
+	key(t, m, "ctrl+s")
+	if h.has("agent prompt herr-nilsson-r hello") {
+		t.Errorf("M typed into herr-nilsson's pane: %v", h.calls)
+	}
+	got, _ := filepath.Glob(filepath.Join(box, "new", "*.msg"))
+	if len(got) != 1 {
+		t.Fatalf("inbox holds %v, want one message", got)
+	}
+	if b, _ := os.ReadFile(got[0]); string(b) != "hello" {
+		t.Errorf("message = %q", b)
+	}
+}
+
 func TestDashMessageHerrNilsson(t *testing.T) {
 	m, _, h := overviewTest(t)
 	key(t, m, "M")
