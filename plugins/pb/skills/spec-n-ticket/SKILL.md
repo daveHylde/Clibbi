@@ -22,4 +22,6 @@ to type `/to-tickets` and follow it.
 
 
 Done when the spec and its tickets are published. Close with the spec link and one line per ticket link, then stop:
-no code and no implementation kickoff or handoff; the user starts implementation in a session of their own.
+no code and no implementation kickoff or handoff. A spec session herr-nilsson started reports the spec as its kickoff
+says (`spec #<n> ready <url>` to herr-nilsson, which hands it to lille-gubben to implement); otherwise the user starts
+implementation in a session of their own.

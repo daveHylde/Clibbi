@@ -153,3 +153,35 @@ func TestSnapshotPrintsTheBoardAsText(t *testing.T) {
 		t.Errorf("snapshot is not plain text:\n%q", s)
 	}
 }
+
+// Messages follow the org chart: no key messages a kid or an implementation
+// session directly.
+func TestDashHasNoKeyThatMessagesAKid(t *testing.T) {
+	m, _, h := overviewTest(t)
+	for _, a := range actions {
+		if a.key == "m" {
+			t.Errorf("m is still a key: %s", a.label)
+		}
+	}
+	selectRow(t, m, "[2] kid-a · working")
+	key(t, m, "m")
+	if m.modal != nil || h.has("agent prompt kid-a") {
+		t.Errorf("m reached the kid: %v", h.calls)
+	}
+}
+
+// Spec and implementation sessions say so, so the user sees which is which.
+func TestDashShowsSessionRoles(t *testing.T) {
+	m, _, _ := overviewTest(t)
+	m.ov.doc.Kids = append(m.ov.doc.Kids,
+		nilsson.Kid{Name: "grill-dark-mode", Role: "spec", State: "grilling"},
+		nilsson.Kid{Name: "spec12-owner", Role: "implementation", Issue: 12, Title: "Dark mode", State: "working", PR: 50})
+	m.ovRebuild()
+	s := screenText(m)
+	for _, want := range []string{"grill-dark-mode (no tab) · spec session · grilling",
+		"spec12-owner (no tab) · implementation · #12 Dark mode · working · PR #50"} {
+		if !strings.Contains(s, want) {
+			t.Errorf("board lacks %q:\n%s", want, s)
+		}
+	}
+}

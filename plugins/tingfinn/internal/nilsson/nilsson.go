@@ -48,11 +48,12 @@ type Waiting struct {
 	PR       int       `json:"pr,omitempty"` // the PR it holds, which it then owns
 }
 
-// Kid is one worker: an agent session in the repo, or one of lille-gubben's
-// subagents.
+// Kid is one worker on the board: an agent session in the repo (an adopted
+// kid, a spec session, an implementation session), or a subagent.
 type Kid struct {
 	Name    string `json:"name"`              // herdr agent name, or the subagent's label
 	Kind    string `json:"kind,omitempty"`    // "session" (default) or "subagent"
+	Role    string `json:"role,omitempty"`    // "spec" (a grill session) or "implementation" (a spec owner)
 	ID      string `json:"id,omitempty"`      // the subagent's ID, to resume it
 	Branch  string `json:"branch,omitempty"`  // its branch
 	Machine string `json:"machine,omitempty"` // "" = this machine

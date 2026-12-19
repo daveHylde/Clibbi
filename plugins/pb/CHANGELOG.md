@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.29.0 - 2026-12-19
+
+- Messages follow an org chart: you ↔ herr-nilsson ↔ lille-gubben ↔ implementation sessions ↔ their ticket
+  subagents, plus you ↔ your spec sessions, which report to herr-nilsson. You may still talk to lille-gubben in its
+  pane (it tells herr-nilsson in one line). Nobody skips a level; only herr-nilsson notifies you.
+- `herr-nilsson` starts a **spec session** of your own per topic (tab `grill <slug>`, agent `grill-<slug>`, on
+  `/pb:grill-with-docs` then `/pb:spec-n-ticket`), never grills or writes specs itself, forwards its `spec #<n>
+  ready` to lille-gubben and closes the tab when you are done. It owns every open issue not ready for an agent and
+  takes you through them one at a time until what you want done is ready-for-agent (label names from
+  `docs/agents/triage-labels.md`).
+- `lille-gubben` implements specs: it owns ready-for-agent issues, asks (through herr-nilsson) before starting a spec,
+  picks up a standalone ready-for-agent ticket without asking, and hands each to an implementation session
+  (`spec<n>-owner`, tab `spec #<n> <slug>`, `/implement-spec <n> subagents`; at most 2 at once). It no longer runs
+  implementer subagents itself.
+- `spec-owner`: a session started by lille-gubben runs in subagents mode without the ask card, never addresses you,
+  reports `ready #<pr>`, `stuck: …` and `decide: …` to lille-gubben by mail, and escalates its tickets' questions one
+  level up. `spec-n-ticket` notes that a spec session reports its spec as its kickoff says.
+
 ## 0.28.0 - 2026-12-19
 
 - New `/pb:lille-gubben`, head of operations for one repo: herr-nilsson starts it in the pane beside it. It does the

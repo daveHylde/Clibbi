@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.7.0 - 2026-12-19
+
+- `m` is gone: no key messages a kid or an implementation session directly; messages follow the org chart.
+- Kids carry a `role` (`spec` for your spec sessions, `implementation` for spec owners), shown on their line.
+- Needs triage is marked as herr-nilsson's input.
+
 ## 0.6.0 - 2026-12-19
 
 - You talk to herr-nilsson only: `M` and `a` go to herr-nilsson; `N` is gone. `e`, `x` and `t` are work orders to
