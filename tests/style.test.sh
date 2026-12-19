@@ -16,7 +16,6 @@ TITLES=(
 # rules: start a session in $T/proj/sub with HOME=$T/home; sets CTX.
 rules() {
   export HOME="$T/home"; unset CLAUDE_CONFIG_DIR
-  [ -n "${KEEP_AI_AGENT-}" ] || unset AI_AGENT # the suite may itself run under pi
   mkdir -p "$HOME/.claude" "$T/proj/sub"
   run_hook style SessionStart <<<"$(jq -nc --arg cwd "$T/proj/sub" \
     '{hook_event_name: "SessionStart", source: "startup", session_id: "s1", cwd: $cwd}')"
@@ -33,13 +32,13 @@ test_injects_every_rule_under_10000_chars() {
 
 # Under pi (AI_AGENT=pi, inherited through the claude-bridge) Pibbi's core-rules carry the same rules.
 test_prints_nothing_under_pi() {
-  AI_AGENT=pi KEEP_AI_AGENT=1 rules
+  AI_AGENT=pi rules
   expect_empty "$OUT"
 }
 
 test_injects_the_rules_under_another_agent() {
   for a in claude-code claude-code_2-1-353_agent pi-mono PI; do
-    AI_AGENT=$a KEEP_AI_AGENT=1 rules
+    AI_AGENT=$a rules
     for t in "${TITLES[@]}"; do expect_contains "$CTX" "## $t"; done
   done
 }

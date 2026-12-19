@@ -56,7 +56,7 @@ test_session_start_explains_under_another_agent() {
     AI_AGENT=$a run_hook done-gate SessionStart startup <<<'{"hook_event_name":"SessionStart"}'
     expect_contains "$(context)" "TASK DONE"
   done
-  unset AI_AGENT; run_hook done-gate SessionStart startup <<<'{"hook_event_name":"SessionStart"}'
+  run_hook done-gate SessionStart startup <<<'{"hook_event_name":"SessionStart"}'
   expect_contains "$(context)" "CODE REVIEW"
 }
 
