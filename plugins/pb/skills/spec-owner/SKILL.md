@@ -9,7 +9,26 @@ Applies on top of the `implement-spec`, `implement` and `to-tickets` skills; whe
 
 ## /implement-spec
 
-**Mode: `subagents`, `window` or `owner`**, taken from the arguments. `owner` is an internal marker that only the **window** launch below sets; a user's `window` never makes the current session the owner. Outside herdr (`HERDR_ENV` is not `1`) the mode is always `subagents`. Inside herdr with neither `subagents` nor `window` given, ask once with one AskUserQuestion card: _Subagents_ (Recommended: this session owns the spec and runs each ticket in a background subagent) or _New window_ (a new herdr workspace holds a spec-owner agent and one tab per ticket).
+**Mode: `subagents`, `window` or `owner`**, taken from the arguments. `owner` is an internal marker that only the **window** launch below sets; a user's `window` never makes the current session the owner. Outside herdr (`HERDR_ENV` is not `1`) the mode is always `subagents`. Inside herdr with neither `subagents` nor `window` given (and not started by lille-gubben, below), ask once with one AskUserQuestion card: _Subagents_ (Recommended: this session owns the spec and runs each ticket in a background subagent) or _New window_ (a new herdr workspace holds a spec-owner agent and one tab per ticket).
+
+### Started by lille-gubben: report and escalate to lille-gubben only
+
+A kickoff that says `started by lille-gubben-<repo>` makes this session an **implementation session** under
+herr-nilsson's org chart. It overrides the rest of this skill where they differ:
+
+- **Mode is `subagents`**, without the ask card: one fresh background subagent per ticket, the preferred way.
+- **Never address the user**: no `AskUserQuestion`, no question in the reply, no notification. Everything goes to
+  lille-gubben by mail, with the command the kickoff gives (`<mail> send lille-gubben-<repo> 'from spec<n>-owner:
+  …'`): `stuck: …`, `decide: <question>; options: <a>, <b>; I recommend <a>` (open decisions too), and at the end
+  `ready #<pr>` once the spec PR is green with review findings fixed and threads resolved. Then stop watching the PR:
+  no /ship or /steward, never `gh pr update-branch`; lille-gubben puts it on the merge train. Never message
+  herr-nilsson.
+- **Escalate one level up**: ticket implementers bring their questions to you in their report; answer what is within
+  the spec (SendMessage), fix the ticket when it was underspecified, and send the rest to lille-gubben with your
+  recommendation. Answers come back as a prompt from lille-gubben; pass them down the same way.
+- **After the merge**: when lille-gubben tells you the spec PR merged, remove the spec's worktrees (`wt remove -D`),
+  report `cleaned #<pr>` and exit. A `pulled #<pr>` from lille-gubben hands the PR back to you until you report ready
+  again.
 
 ### `subagents`: implementers are subagents of this session
 
