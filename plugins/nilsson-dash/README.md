@@ -1,21 +1,21 @@
-# nilson-dash
+# nilsson-dash
 
-`/pb:hr-nilson`'s dashboard: one repo's agent sessions, open PRs, merge train and what waits on you, in one
-terminal screen beside hr-nilson. hr-nilson starts it; you can also run it by hand.
+`/pb:herr-nilsson`'s dashboard: one repo's agent sessions, open PRs, merge train and what waits on you, in one
+terminal screen beside herr-nilsson. herr-nilsson starts it; you can also run it by hand.
 
 ## Run
 
 ```bash
-"$("${XDG_CACHE_HOME:-$HOME/.cache}/nilson-dash/plugin/build.sh")" --nilson ~/.claude/hr-nilson/<owner_repo>.nilson.json
+"$("${XDG_CACHE_HOME:-$HOME/.cache}/nilsson-dash/plugin/build.sh")" --nilsson ~/.claude/herr-nilsson/<owner_repo>.nilsson.json
 ```
 
-- `build.sh` builds the binary into `${XDG_CACHE_HOME:-~/.cache}/nilson-dash/` when it is missing or older than the
+- `build.sh` builds the binary into `${XDG_CACHE_HOME:-~/.cache}/nilsson-dash/` when it is missing or older than the
   source, and prints its path. Needs Go, plus `gh` (signed in) and [herdr](https://herdr.dev) at run time.
-- The plugin's SessionStart hook keeps `${XDG_CACHE_HOME:-~/.cache}/nilson-dash/plugin` linked to the installed
+- The plugin's SessionStart hook keeps `${XDG_CACHE_HOME:-~/.cache}/nilsson-dash/plugin` linked to the installed
   plugin, so that path survives plugin updates.
-- `--repo owner/name` picks the repo; default is the current directory's. `--nilson` is optional: without it the
+- `--repo owner/name` picks the repo; default is the current directory's. `--nilsson` is optional: without it the
   dashboard shows only the live parts.
-- `--train <path>/merge-train.sh` runs the repo's merge train as the dashboard's child, reporting to hr-nilson. Run
+- `--train <path>/merge-train.sh` runs the repo's merge train as the dashboard's child, reporting to herr-nilsson. Run
   it from the repo's checkout. The train starts with the dashboard, unless another train holds the repo's lock (then
   the dashboard takes over when that one stops). It restarts 30 s after an early exit, but not after its own 12 h
   stop, so a train killed by hand comes back; it gives up after 3 refusals in a row (exit 2, such as `gh` failing).
@@ -25,7 +25,7 @@ terminal screen beside hr-nilson. hr-nilson starts it; you can also run it by ha
 
 Read live: the repo's herdr tabs on every `herdr machine list` machine, every open PR with its checks, review and
 merge state, the merge train's `status.json` (from `/pb:merge-train`) and the `needs-triage` issues. From the
-nilson JSON: the merge mode, what waits on you, each kid's issue and next step, and the plan.
+nilsson JSON: the merge mode, what waits on you, each kid's issue and next step, and the plan.
 
 Under the merge mode line, sections: **Waiting on you**, **Tabs**, **Open PRs**, **Plan ahead**, **Merge train**,
 **Needs triage**.
@@ -45,18 +45,22 @@ The file is re-read on change; herdr and GitHub refresh on a timer, `r` now.
 |---|---|
 | `j` `k` / arrows, `ctrl+d` `ctrl+u`, `g` `G` | Move |
 | `enter` / `l` | Open the row's place: its herdr tab, else its PR or issue in the browser |
-| `e` | Enqueue the PR on the merge train: sends `user: enqueue #N` to hr-nilson |
+| `e` | Enqueue the PR on the merge train: sends `user: enqueue #N` to herr-nilsson |
 | `x` | Dequeue the PR: turns auto-merge off, then sends `user: dequeued #N` |
 | `a` | Answer the waiting item: sends `user answers ▶ <tab>: <what>` and your answer |
-| `m` / `M` | Message the selected kid / hr-nilson |
+| `m` | Message the selected kid |
+| `M` | Message herr-nilsson about the selected row: sends `user about <what it is> (<the row as shown>)`, then your message. It names the waiting item, PR, issue, kid or tab, so you need not retype which task you mean; with no row selected, your message goes as typed |
 | `t` | Set the merge mode: sends `user: merge mode <mode>` |
 | `r`, `?`, `q` | Refresh, help, quit; with `--train`, quitting stops the train, asking first while PRs are queued (`ctrl+c` quits without asking) |
 
-Messages go through `herdr agent prompt` to `hr-nilson-<repo>` (lowercased) on this machine.
+Messages to herr-nilsson go to `herr-nilsson-<repo>` (lowercased) on this machine: into its inbox
+(`${XDG_STATE_HOME:-~/.local/state}/herr-nilsson/mail/<name>/`, the one pb's `herr-nilsson/mail.sh` claims) when it has
+one, so nothing is typed into its input field, else through `herdr agent prompt`. Messages to a kid go through
+`herdr agent prompt`.
 
-## The nilson JSON
+## The nilsson JSON
 
-hr-nilson writes `~/.claude/hr-nilson/<owner_repo>.nilson.json` (`<owner_repo>` is `owner/repo` with `/` as `_`),
+herr-nilsson writes `~/.claude/herr-nilsson/<owner_repo>.nilsson.json` (`<owner_repo>` is `owner/repo` with `/` as `_`),
 rewritten whole (temp file, then `mv`).
 
 ```json
@@ -76,10 +80,10 @@ rewritten whole (temp file, then `mv`).
 }
 ```
 
-- `version` is 1; nilson-dash refuses any other. Times are RFC 3339 (`date -u +%FT%TZ`).
+- `version` is 1; nilsson-dash refuses any other. Times are RFC 3339 (`date -u +%FT%TZ`).
 - `machine`: the herdr machine label, `""` on this machine.
-- `waiting`: oldest first. `tab` is the place to act: its label without herdr's `[N] ` prefix (`hr-nilson-<repo>`
-  for a decision asked in hr-nilson's tab, the kid's tab, the `you: <task>` wizard tab).
+- `waiting`: oldest first. `tab` is the place to act: its label without herdr's `[N] ` prefix (`herr-nilsson-<repo>`
+  for a decision asked in herr-nilsson's tab, the kid's tab, the `you: <task>` wizard tab).
 - `kids`: one per live kid; `name` is its herdr agent name, `state` its ledger state. Omit `issue`, `pr`, `asks`,
   `next` when unknown.
 - `plan`: in the order it will run.

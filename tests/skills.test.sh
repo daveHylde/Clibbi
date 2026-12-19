@@ -3,14 +3,14 @@
 SKILLS="$REPO/plugins/pb/skills"
 
 test_ships_its_skills_with_matching_names() {
-  for s in spin-up-local stop-local spec-branch spec-owner shippediduda catch spec-n-ticket context7-mcp retro merge-train hr-nilson; do
+  for s in spin-up-local stop-local spec-branch spec-owner shippediduda catch spec-n-ticket context7-mcp retro merge-train herr-nilsson; do
     [ -f "$SKILLS/$s/SKILL.md" ] || fail "missing $s/SKILL.md"
     expect_eq "$(sed -n 's/^name: //p' "$SKILLS/$s/SKILL.md" | head -1)" "$s"
   done
 }
 
 test_user_only_skills_stay_out_of_model_invocation() {
-  for s in shippediduda catch spec-n-ticket retro hr-nilson; do
+  for s in shippediduda catch spec-n-ticket retro herr-nilsson; do
     grep -qx 'disable-model-invocation: true' "$SKILLS/$s/SKILL.md" || fail "$s is model-invocable"
   done
 }
@@ -56,73 +56,95 @@ test_retro_reads_transcripts_and_turns_repeated_findings_into_checks() {
   grep -q 'order of severity' "$f" || fail "retro does not order candidates by severity"
 }
 
-test_hr_nilson_owns_one_repo_and_its_merge_train() {
-  local f="$SKILLS/hr-nilson/SKILL.md"
-  grep -q '\*\*one repo\*\*' "$f" || fail "hr-nilson is not scoped to one repo"
-  grep -q 'Sessions in other repos are not kids' "$f" || fail "hr-nilson adopts sessions in other repos"
-  grep -qF 'herdr agent rename "$HERDR_PANE_ID" hr-nilson-<repo>' "$f" || fail "hr-nilson does not rename itself hr-nilson-<repo>"
-  grep -q 'If one is listed on any machine, refuse' "$f" || fail "hr-nilson does not refuse a second hr-nilson"
-  grep -qF '~/.claude/hr-nilson/<owner_repo>.md' "$f" || fail "hr-nilson ledger path wrong"
-  grep -qF 'merge-train.sh enqueue <N> --notify hr-nilson-<repo>' "$f" || fail "hr-nilson does not queue into the train"
-  grep -qF '! flock -n <state dir>/lock true' "$f" || fail "hr-nilson does not check the train's lock"
-  grep -qF "while flock -n <state dir>/lock true" "$f" || fail "hr-nilson does not wait for the tab's train before enqueue"
+test_herr_nilsson_takes_messages_through_its_inbox_not_its_input_field() {
+  local f="$SKILLS/herr-nilsson/SKILL.md"
+  [ -x "$SKILLS/herr-nilsson/mail.sh" ] || fail "mail.sh missing or not executable"
+  grep -qF '<mail> claim herr-nilsson-<repo>' "$f" || fail "herr-nilsson does not claim its inbox"
+  grep -qF 'never claim again and leave `HERDR_PANE_ID` alone' "$f" || fail "herr-nilsson re-claims after a move"
+  grep -qF '<mail> wait herr-nilsson-<repo>` as a background Bash' "$f" || fail "herr-nilsson does not wait on its inbox"
+  grep -qF '<mail> send herr-nilsson-<repo> \"from wizard:' "$f" || fail "wizard still types into herr-nilsson"
+  grep -qF '`<mail> send herr-nilsson-<repo> '"'"'from <your name or' "$f" || fail "roll call still has kids type into herr-nilsson"
+  grep -qF 'herdr agent prompt herr-nilsson-<repo>' "$f" && fail "something still prompts herr-nilsson through herdr"
+  jq -e '.hooks.Stop[].hooks[] | select(.command | contains("mail.sh\" stop-hook"))' "$REPO/plugins/pb/hooks/hooks.json" >/dev/null ||
+    fail "pb has no mail Stop hook"
+}
+
+test_herr_nilsson_owns_one_repo_and_its_merge_train() {
+  local f="$SKILLS/herr-nilsson/SKILL.md"
+  grep -q '\*\*one repo\*\*' "$f" || fail "herr-nilsson is not scoped to one repo"
+  grep -q 'Sessions in other repos are not kids' "$f" || fail "herr-nilsson adopts sessions in other repos"
+  grep -qF 'herdr agent rename "$HERDR_PANE_ID" herr-nilsson-<repo>' "$f" || fail "herr-nilsson does not rename itself herr-nilsson-<repo>"
+  grep -q 'If one is listed on any machine, refuse' "$f" || fail "herr-nilsson does not refuse a second herr-nilsson"
+  grep -qF '~/.claude/herr-nilsson/<owner_repo>.md' "$f" || fail "herr-nilsson ledger path wrong"
+  grep -qF 'merge-train.sh enqueue <N> --notify herr-nilsson-<repo>' "$f" || fail "herr-nilsson does not queue into the train"
+  grep -qF '! flock -n <state dir>/lock true' "$f" || fail "herr-nilsson does not check the train's lock"
+  tr '\n' ' ' < "$f" | grep -q 'remove *nothing yourself' && fail "herr-nilsson still leaves cleanup to the kid alone"
+  grep -q '^## Cleanup$' "$f" || fail "herr-nilsson has no Cleanup step"
+  grep -qF 'no agent session, no worktree, no tab' "$f" || fail "herr-nilsson Cleanup does not cover sessions, worktrees and tabs"
+  grep -qF 'report `cleaned #N` and exit' "$f" || fail "herr-nilsson roll call does not ask kids to clean up"
+  grep -qF '`git -C <worktree> status --porcelain` prints nothing' "$f" || fail "herr-nilsson removes worktrees without checking for uncommitted work"
+  grep -qF 'tab close <tab>` for the kid' "$f" || fail "herr-nilsson does not close finished tabs"
+  grep -qF 'Cleanup has run on every done and gone kid' "$f" || fail "herr-nilsson finishes without Cleanup"
+  grep -qF "while flock -n <state dir>/lock true" "$f" || fail "herr-nilsson does not wait for the tab's train before enqueue"
   grep -q 'report `ready #N`' "$f" || fail "roll call lacks the ready hand-over"
-  grep -q 'never spawn a kid' "$f" || fail "hr-nilson spawns kids"
+  grep -q 'never spawn a kid' "$f" || fail "herr-nilsson spawns kids"
   grep -q 'wt remove -D' "$f" || fail "merged report does not remove the worktree"
 }
 
-test_hr_nilson_gives_every_wait_on_the_user_a_place_to_act() {
-  local f="$SKILLS/hr-nilson/SKILL.md"
-  grep -q '^## Waiting on you' "$f" || fail "hr-nilson has no Waiting on you section"
-  grep -qF '`waiting`: oldest first. `tab` is the place to act' "$REPO/plugins/nilson-dash/README.md" ||
+test_herr_nilsson_gives_every_wait_on_the_user_a_place_to_act() {
+  local f="$SKILLS/herr-nilsson/SKILL.md"
+  grep -q '^## Waiting on you' "$f" || fail "herr-nilsson has no Waiting on you section"
+  grep -qF '`waiting`: oldest first. `tab` is the place to act' "$REPO/plugins/nilsson-dash/README.md" ||
     fail "dashboard waits name no place to act"
   grep -q 'with the `wizard` skill' "$f" || fail "manual tasks get no wizard"
   grep -qF -- "--label \"you: <task>\"" "$f" || fail "wizard does not get a tab of its own"
   grep -qF 'if <wizard>; then r=done; else r=stopped; fi' "$f" || fail "wizard tab does not report done or stopped once"
   grep -qF -- '--cwd <kid'"'"'s worktree> --label "you: <task>"' "$f" || fail "wizard tab does not run in the kid's worktree"
-  grep -qF 'herdr notification show' "$f" || fail "hr-nilson does not notify the user"
+  grep -qF 'herdr notification show' "$f" || fail "herr-nilsson does not notify the user"
   grep -qF 'every open PR with its state' "$f" || fail "dashboard lacks the open PRs"
 }
 
-test_hr_nilson_refuses_a_live_daddy_and_retargets_its_prs() {
-  local f="$SKILLS/hr-nilson/SKILL.md"
-  grep -qF 'or `daddy-<repo>` (this skill'"'"'s old name)' "$f" || fail "hr-nilson does not refuse a live daddy"
-  grep -qF "sed -i 's/ daddy-<repo>\$/ hr-nilson-<repo>/' <state dir>/targets" "$f" || fail "old daddy PR targets not moved"
+test_herr_nilsson_refuses_an_old_name_and_moves_its_prs_and_files() {
+  local f="$SKILLS/herr-nilsson/SKILL.md"
+  grep -qF 'or `hr-nilson-<repo>` or `daddy-<repo>` (this skill'"'"'s old' "$f" || fail "herr-nilsson does not refuse a live hr-nilson or daddy"
+  grep -qF "sed -i -E 's/ (hr-nilson|daddy)-<repo>\$/ herr-nilsson-<repo>/' <state dir>/targets" "$f" || fail "old PR targets not moved"
+  grep -qF '`<owner_repo>.nilson.json` (becomes `<owner_repo>.nilsson.json`)' "$f" || fail "old dashboard JSON not moved"
+  grep -qF '`~/.claude/hr-nilson/`' "$f" || fail "old ledger dir not moved"
 }
 
-test_hr_nilson_keeps_one_workspace_per_repo_per_device() {
-  local f="$SKILLS/hr-nilson/SKILL.md"
+test_herr_nilsson_keeps_one_workspace_per_repo_per_device() {
+  local f="$SKILLS/herr-nilsson/SKILL.md"
   grep -q 'One herdr workspace per device per repo, labelled `<repo>`' "$f" || fail "no workspace rule"
-  grep -q "a second one for the repo on a device" "$f" || fail "hr-nilson may create a second workspace"
+  grep -q "a second one for the repo on a device" "$f" || fail "herr-nilsson may create a second workspace"
   grep -q '\*\*misplaced\*\*' "$f" || fail "misplaced agents not reported"
 }
 
-test_hr_nilson_runs_the_train_as_the_dashboards_child() {
-  local f="$SKILLS/hr-nilson/SKILL.md"
+test_herr_nilsson_runs_the_train_as_the_dashboards_child() {
+  local f="$SKILLS/herr-nilsson/SKILL.md"
   grep -qF -- '--train <skill dir>/../merge-train/merge-train.sh' "$f" || fail "dashboard pane does not run the train"
   grep -qF 'It runs because the' "$f" || fail "train check does not look at the dashboard pane"
   grep -q 'label merge-train' "$f" && fail "train still gets a tab of its own"
   grep -q 'hidden background job' "$f" && fail "old train rule still there"
-  grep -qF -- '--train' "$REPO/plugins/nilson-dash/README.md" || fail "nilson-dash README lacks --train"
+  grep -qF -- '--train' "$REPO/plugins/nilsson-dash/README.md" || fail "nilsson-dash README lacks --train"
 }
 
-test_hr_nilson_holds_tab_one_and_kids_get_a_tab_each() {
-  local f="$SKILLS/hr-nilson/SKILL.md"
-  grep -qF 'sits in the **first tab**, labelled `hr-nilson-<repo>` whatever hr-nilson' "$f" || fail "hr-nilson does not hold tab one"
-  grep -qF "herdr tab rename <hr-nilson's tab> hr-nilson-<repo>" "$f" || fail "hr-nilson does not label its tab"
+test_herr_nilsson_holds_tab_one_and_kids_get_a_tab_each() {
+  local f="$SKILLS/herr-nilsson/SKILL.md"
+  grep -qF 'sits in the **first tab**, labelled `herr-nilsson-<repo>` whatever herr-nilsson' "$f" || fail "herr-nilsson does not hold tab one"
+  grep -qF "herdr tab rename <herr-nilsson's tab> herr-nilsson-<repo>" "$f" || fail "herr-nilsson does not label its tab"
   grep -q 'every other pane has a tab of its own' "$f" || fail "kids may share a tab"
   grep -q 'Layout broken' "$f" || fail "Drive does not restore the layout"
 }
 
-test_hr_nilson_keeps_a_dashboard_pane_beside_it() {
-  local f="$SKILLS/hr-nilson/SKILL.md"
-  grep -qF 'with only its **dashboard pane** beside it on the right' "$f" || fail "hr-nilson's tab has no dashboard pane"
-  grep -qF '<dash> --nilson ~/.claude/hr-nilson/<owner_repo>.nilson.json' "$f" || fail "dashboard pane does not run nilson-dash"
-  grep -qF '/nilson-dash/plugin/build.sh' "$f" || fail "hr-nilson does not build nilson-dash through its cache link"
-  grep -qF '/plugin install nilson-dash@clibbi' "$f" || fail "no hint when nilson-dash is not installed"
-  grep -q 'rewritten whole' "$f" || fail "hr-nilson does not keep the dashboard JSON current"
-  local readme="$REPO/plugins/nilson-dash/README.md"
-  grep -qF '## The nilson JSON' "$readme" || fail "nilson-dash README lacks the schema"
+test_herr_nilsson_keeps_a_dashboard_pane_beside_it() {
+  local f="$SKILLS/herr-nilsson/SKILL.md"
+  grep -qF 'with only its **dashboard pane** beside it on the right' "$f" || fail "herr-nilsson's tab has no dashboard pane"
+  grep -qF '<dash> --nilsson ~/.claude/herr-nilsson/<owner_repo>.nilsson.json' "$f" || fail "dashboard pane does not run nilsson-dash"
+  grep -qF '/nilsson-dash/plugin/build.sh' "$f" || fail "herr-nilsson does not build nilsson-dash through its cache link"
+  grep -qF '/plugin install nilsson-dash@clibbi' "$f" || fail "no hint when nilsson-dash is not installed"
+  grep -q 'rewritten whole' "$f" || fail "herr-nilsson does not keep the dashboard JSON current"
+  local readme="$REPO/plugins/nilsson-dash/README.md"
+  grep -qF '## The nilsson JSON' "$readme" || fail "nilsson-dash README lacks the schema"
   grep -qF '"end_goal"' "$readme" && fail "dashboard JSON still carries end_goal"
   for k in '"merge_mode"' '"waiting"' '"kids"' '"plan"'; do
     grep -qF "$k" "$readme" || fail "dashboard JSON schema lacks $k"
@@ -130,12 +152,12 @@ test_hr_nilson_keeps_a_dashboard_pane_beside_it() {
   for m in 'user: enqueue #N' 'user: dequeued #N' 'user: merge mode <mode>' 'user answers'; do
     grep -qF "$m" "$f" || fail "no handling of dashboard message $m"
   done
-  [ ! -e "$SKILLS/hr-nilson/overview.sh" ] || fail "overview.sh is retired"
+  [ ! -e "$SKILLS/herr-nilsson/overview.sh" ] || fail "overview.sh is retired"
 }
 
-test_hr_nilson_asks_the_merge_mode_every_session() {
-  local f="$SKILLS/hr-nilson/SKILL.md"
-  grep -q 'every hr-nilson session and before the roll call' "$f" || fail "merge mode not asked at start"
+test_herr_nilsson_asks_the_merge_mode_every_session() {
+  local f="$SKILLS/herr-nilsson/SKILL.md"
+  grep -q 'every herr-nilsson session and before the roll call' "$f" || fail "merge mode not asked at start"
   for m in '**`all`**' '**`safe-only`**' '**`none`**'; do grep -qF -- "$m" "$f" || fail "mode $m missing"; done
   grep -q 'no migrations, no infra/CI/deploy' "$f" || fail "safe-only criteria missing"
   grep -q 'dependency manifests or lockfiles, no auth or secrets code, and deletes no public API' "$f" ||

@@ -11,12 +11,14 @@
 #   - fails a check twice on one head commit level with main (the first failure reruns the failed jobs once);
 #   - conflicts with main (DIRTY);
 #   - stays BLOCKED with no check failing or running for 3 rounds (review or threads open).
-# Reports (pulled, merged) go through `herdr agent prompt` to the target enqueue recorded for the PR,
-# else to the train's --notify; one that fails (agent busy with its user) is retried next round.
+# Reports (pulled, merged) go to the target enqueue recorded for the PR, else to the train's --notify:
+# into its herr-nilsson inbox when it has one (../herr-nilsson/mail.sh), else through `herdr agent prompt`;
+# one that fails (agent busy with its user) is retried next round.
 # Without a target they are only logged.
 # The train writes its state to status.json in the state dir at start, after each round and on exit
-# (schema in SKILL.md); hr-nilson's dashboard (nilson-dash) reads it.
+# (schema in SKILL.md); herr-nilsson's dashboard (nilsson-dash) reads it.
 set -uo pipefail
+mail="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../herr-nilsson/mail.sh"
 
 cmd=train pr=""
 if [ "${1:-}" = enqueue ]; then
@@ -108,7 +110,7 @@ flush_outbox() {
   local to msg rest=()
   while IFS=$'\t' read -r to msg; do
     [ -n "$msg" ] || continue # a line from before per-PR targets
-    herdr agent prompt "$to" "$msg" >/dev/null 2>&1 || rest+=("$to"$'\t'"$msg")
+    "$mail" send "$to" "$msg" >/dev/null 2>&1 || rest+=("$to"$'\t'"$msg")
   done <"$state/outbox"
   if [ ${#rest[@]} -gt 0 ]; then printf '%s\n' "${rest[@]}" >"$state/outbox"; else : >"$state/outbox"; fi
 }

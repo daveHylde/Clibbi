@@ -21,7 +21,7 @@ job="$$.$(date +%s%N)"
 printf '%s' "$job" >"$state.job"
 
 # A named herdr agent's tab is labelled on purpose: by an orchestrator (spec-owner's `owner`, `#<t> <slug>`) or by
-# the agent itself (hr-nilson's `hr-nilson-<repo>`, which may name itself while Haiku is still answering).
+# the agent itself (herr-nilsson's `herr-nilsson-<repo>`, which may name itself while Haiku is still answering).
 # Where this pane sits now: a moved pane keeps its old HERDR_PANE_ID and HERDR_TAB_ID, which herdr still resolves for
 # it, so `pane current` gives the live ids (falling back to the env when herdr does not answer).
 where() {

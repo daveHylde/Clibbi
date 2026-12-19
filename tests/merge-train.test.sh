@@ -99,6 +99,16 @@ test_reports_a_merge() {
   grep -q 'agent prompt overseer .*merged #9' "$T/herdr.log" || fail "merge not reported: $(cat "$T/herdr.log")"
 }
 
+test_reports_into_a_claimed_herr_nilsson_inbox_not_the_pane() {
+  setup_train
+  XDG_STATE_HOME="$T/state" HERDR_PANE_ID=w1:p1 "$REPO/plugins/pb/skills/herr-nilsson/mail.sh" claim overseer
+  echo "[$(pr 9 DIRTY)]" >"$T/gh/prs.json"
+  run_train
+  grep -q 'agent prompt overseer' "$T/herdr.log" 2>/dev/null && fail "report typed into the pane"
+  OUT=$(XDG_STATE_HOME="$T/state" "$REPO/plugins/pb/skills/herr-nilsson/mail.sh" take overseer)
+  expect_contains "$OUT" "from merge-train (o/r): pulled #9"
+}
+
 test_keeps_a_report_the_busy_overseer_refused_for_the_next_round() {
   setup_train
   printf '#!/bin/bash\nexit 1\n' >"$T/bin/herdr"
@@ -184,7 +194,7 @@ test_a_pr_that_merges_on_enqueue_is_still_reported() {
   grep -q '^agent prompt kid9 .*merged #9' "$T/herdr.log" || fail "merge not reported: $(cat "$T/herdr.log" 2>/dev/null)"
 }
 
-# status.json: the train's state for hr-nilson's dashboard (nilson-dash).
+# status.json: the train's state for herr-nilsson's dashboard (nilsson-dash).
 status() { jq -c "$1" "$T/state/merge-train/o_r/status.json"; }
 
 test_writes_status_json_in_landing_order() {

@@ -51,9 +51,9 @@
       "description": "Inside herdr, names the tab and pane after what the session is doing (1-3 words), updated on each prompt"
     },
     {
-      "name": "nilson-dash",
-      "source": "./plugins/nilson-dash",
-      "description": "hr-nilson's dashboard: live agent tabs, open PRs, merge train and what waits on you, in a terminal (needs Go)"
+      "name": "nilsson-dash",
+      "source": "./plugins/nilsson-dash",
+      "description": "herr-nilsson's dashboard: live agent tabs, open PRs, merge train and what waits on you, in a terminal (needs Go)"
     }
   ]
 }

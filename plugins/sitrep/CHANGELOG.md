@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.11.4 - 2026-12-19
+
+- `/sitrep:setup` full workflow installs the dashboard under its new name, `nilsson-dash`.
+
 ## 0.11.3 - 2026-12-18
 
 - `/sitrep:setup` full workflow also installs `nilson-dash`.

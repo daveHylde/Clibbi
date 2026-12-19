@@ -1,4 +1,4 @@
-module github.com/daveHylde/Clibbi/plugins/nilson-dash
+module github.com/daveHylde/Clibbi/plugins/nilsson-dash
 
 go 1.24.2
 
