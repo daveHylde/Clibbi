@@ -45,6 +45,21 @@ test_session_start_explains_task_done() {
   expect_contains "$(context)" "/verify"
 }
 
+test_session_start_is_silent_under_pi() {
+  AI_AGENT=pi run_hook done-gate SessionStart startup <<<'{"hook_event_name":"SessionStart"}'
+  [ "$CODE" -eq 0 ] || fail "exit $CODE: $ERR"
+  expect_empty "$OUT"
+}
+
+test_session_start_explains_under_another_agent() {
+  for a in "" claude-code claude-code_2-1-353_agent pi-mono; do
+    AI_AGENT=$a run_hook done-gate SessionStart startup <<<'{"hook_event_name":"SessionStart"}'
+    expect_contains "$(context)" "TASK DONE"
+  done
+  unset AI_AGENT; run_hook done-gate SessionStart startup <<<'{"hook_event_name":"SessionStart"}'
+  expect_contains "$(context)" "CODE REVIEW"
+}
+
 test_silent_without_task_done() {
   repo '{"check": "false"}'; start; echo 'echo bye' >app.sh
   stop "All done."; expect_empty "$OUT"
