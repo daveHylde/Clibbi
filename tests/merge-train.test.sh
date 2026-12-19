@@ -184,7 +184,7 @@ test_a_pr_that_merges_on_enqueue_is_still_reported() {
   grep -q '^agent prompt kid9 .*merged #9' "$T/herdr.log" || fail "merge not reported: $(cat "$T/herdr.log" 2>/dev/null)"
 }
 
-# status.json: the train's state for hr-nilson's dashboard (nilson-dash).
+# status.json: the train's state for herr-nilsson's dashboard (nilsson-dash).
 status() { jq -c "$1" "$T/state/merge-train/o_r/status.json"; }
 
 test_writes_status_json_in_landing_order() {

@@ -15,7 +15,7 @@
 # else to the train's --notify; one that fails (agent busy with its user) is retried next round.
 # Without a target they are only logged.
 # The train writes its state to status.json in the state dir at start, after each round and on exit
-# (schema in SKILL.md); hr-nilson's dashboard (nilson-dash) reads it.
+# (schema in SKILL.md); herr-nilsson's dashboard (nilsson-dash) reads it.
 set -uo pipefail
 
 cmd=train pr=""

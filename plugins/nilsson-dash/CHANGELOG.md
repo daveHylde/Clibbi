@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.0 - 2026-12-19
+
+- Renamed from `nilson-dash`, for herr-nilsson (was hr-nilson): plugin `nilsson-dash@clibbi`, cache dir
+  `${XDG_CACHE_HOME:-~/.cache}/nilsson-dash/`, flag `--nilsson` and `<owner_repo>.nilsson.json`. `--nilson` still works
+  for this release. Enable `nilsson-dash@clibbi` in place of `nilson-dash@clibbi`.
+
 ## 0.3.1 - 2026-12-18
 
 - A lock wait after a refused start reports "another merge train runs" again.

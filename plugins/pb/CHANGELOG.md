@@ -1,8 +1,12 @@
 # Changelog
 
-## 0.25.0 - 2026-12-18
+## 0.25.0 - 2026-12-19
 
-- `hr-nilson`: cleans up after finished work. The roll call asks kids to `wt remove -D`, report `cleaned #N` and
+- `hr-nilson` is now `herr-nilsson` (`/pb:herr-nilsson`, agent `herr-nilsson-<repo>`, ledger
+  `~/.claude/herr-nilsson/`). On start it moves the old ledger, dashboard JSON and wizards over, re-points PRs queued
+  under `hr-nilson-<repo>` or `daddy-<repo>`, and refuses while an agent under any of those names runs. Its dashboard
+  plugin is now `nilsson-dash@clibbi`.
+- `herr-nilsson`: cleans up after finished work. The roll call asks kids to `wt remove -D`, report `cleaned #N` and
   exit once merged; a new Cleanup step re-prompts a lingering session, removes a leftover local worktree when its PR
   is merged or closed and it is clean (else puts it on Waiting on you), closes the kid's, ticket's or wizard's tab and
   deletes their files. Drive flags leftovers; Finish waits for Cleanup.

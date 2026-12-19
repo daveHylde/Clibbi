@@ -1,4 +1,4 @@
-// Command nilson-dash is hr-nilson's dashboard: one repo's agent sessions,
+// Command nilsson-dash is herr-nilsson's dashboard: one repo's agent sessions,
 // open PRs, merge train and what waits on you, live in one terminal screen.
 package main
 
@@ -13,16 +13,17 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 
-	"github.com/daveHylde/Clibbi/plugins/nilson-dash/internal/dash"
-	"github.com/daveHylde/Clibbi/plugins/nilson-dash/internal/gh"
-	"github.com/daveHylde/Clibbi/plugins/nilson-dash/internal/nilson"
-	"github.com/daveHylde/Clibbi/plugins/nilson-dash/internal/train"
+	"github.com/daveHylde/Clibbi/plugins/nilsson-dash/internal/dash"
+	"github.com/daveHylde/Clibbi/plugins/nilsson-dash/internal/gh"
+	"github.com/daveHylde/Clibbi/plugins/nilsson-dash/internal/nilsson"
+	"github.com/daveHylde/Clibbi/plugins/nilsson-dash/internal/train"
 )
 
 func main() {
 	repo := flag.String("repo", "", "repository as owner/name (default: the current directory's)")
-	path := flag.String("nilson", "", "hr-nilson's JSON (schema: README.md)")
-	script := flag.String("train", "", "merge-train.sh to run as this dashboard's child, reporting to hr-nilson (run from the repo's checkout)")
+	path := flag.String("nilsson", "", "herr-nilsson's JSON (schema: README.md)")
+	flag.StringVar(path, "nilson", "", "old name of --nilsson, removed in the next release")
+	script := flag.String("train", "", "merge-train.sh to run as this dashboard's child, reporting to herr-nilsson (run from the repo's checkout)")
 	flag.Parse()
 
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
@@ -32,7 +33,7 @@ func main() {
 		err = fmt.Errorf("empty repository name")
 	}
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "nilson-dash: cannot resolve repository: %v\n(run inside a GitHub repo or pass --repo owner/name)\n", err)
+		fmt.Fprintf(os.Stderr, "nilsson-dash: cannot resolve repository: %v\n(run inside a GitHub repo or pass --repo owner/name)\n", err)
 		os.Exit(1)
 	}
 	m := dash.New(gh.New(gh.ExecRunner{}, name), name, *path)
@@ -46,7 +47,7 @@ func main() {
 	stopTrain()
 	fmt.Print("\x1b[?7h") // the view turns line wrap off; give the terminal it back
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "nilson-dash:", err)
+		fmt.Fprintln(os.Stderr, "nilsson-dash:", err)
 		os.Exit(1)
 	}
 }
@@ -55,12 +56,12 @@ func main() {
 // status line; the func it returns stops the train and waits for it.
 func runTrain(script, repo string, p *tea.Program) func() {
 	dir, _ := os.Getwd()
-	state := nilson.TrainDir(repo)
+	state := nilsson.TrainDir(repo)
 	if err := os.MkdirAll(state, 0o755); err != nil {
-		fmt.Fprintln(os.Stderr, "nilson-dash: merge train:", err)
+		fmt.Fprintln(os.Stderr, "nilsson-dash: merge train:", err)
 		return func() {}
 	}
-	cfg := train.Config{Script: script, Notify: nilson.NilsonAgent(repo), Dir: dir,
+	cfg := train.Config{Script: script, Notify: nilsson.NilssonAgent(repo), Dir: dir,
 		Log: filepath.Join(state, "train.log"), Retry: 30 * time.Second}
 	cx, cancel := context.WithCancel(context.Background())
 	var wg sync.WaitGroup
