@@ -245,8 +245,38 @@ Queuing a PR for auto-merge counts as merging to main. The mode herr-nilsson rel
 PRs you queue: **`all`** every ready PR (CI green, no open threads); **`safe-only`** only low-risk ones (no
 migrations, no infra/CI/deploy config, no dependency manifests or lockfiles, no auth or secrets code, no deleted public
 API), the rest as under `none`; **`none`** every ready PR goes to herr-nilsson as a decision (worker, goal, PR, CI and
-review state), queued only on a yes. Only the user changes the mode. A PR the train pulled and re-reported ready goes
+review state), queued only on a yes; a spec PR goes through Verification instead. Only the user changes the mode. A PR the train pulled and re-reported ready goes
 through the mode again.
+
+## Verification
+
+A spec PR waits for the user to verify it when its spec issue or the PR carries `needs-human` (the flag's label in
+`docs/agents/triage-labels.md`, else `needs-human`), in any merge mode, or when the merge mode is manual: `none`, or
+a PR `safe-only` would ask about. The train holds a `needs-human` PR on its own, so put the label on the PR too when
+its spec has it (`gh pr edit <pr> --add-label needs-human`).
+
+1. **The wizard**: the implementation session wrote it; its `ready #<pr> verify: <path>, <k> checks` names it.
+2. **The local env**: when Capacity says `go`, check out the PR's head in a worktree of its own
+   (`wt switch --no-cd --create --yes verify-<n> --base origin/<head branch>`) and follow the `spin-up-local` skill
+   there. Only as many local envs at once as the repo's recipe supports (its ports and containers); queue the rest on
+   the plan.
+3. **The tab**, `verify #<n> <slug>`, running the wizard with the env's URLs:
+
+   ```bash
+   pane=$(herdr tab create --workspace <ws> --cwd <verify worktree> --label "verify #<n> <slug>" --no-focus | jq -r .result.root_pane.pane_id)
+   herdr pane run "$pane" "VERIFY_URLS='<urls>' ENV_FILE=/tmp/lille-gubben-<repo>-verify-<n>.result bash /tmp/lille-gubben-<repo>-verify-<n>.sh; <mail> send lille-gubben-<repo> \"from wizard verify-<n>: exit \$?\""
+   ```
+
+4. **The queue**: a waiting item (`tab` the verify tab, `pr` the PR, so it is owned), then mail herr-nilsson
+   `from lille-gubben: waiting: verify spec #<n>, <k> checks ▶ verify #<n> <slug>`. herr-nilsson puts it to the user.
+5. **The outcome**, on `from wizard verify-<n>: exit <rc>`: read `/tmp/lille-gubben-<repo>-verify-<n>.result`.
+   - `VERDICT='approve'`: the user's approval is the merge-mode yes. Remove the label from the spec issue and the PR
+     (`gh issue edit <spec> --remove-label needs-human`, `gh pr edit <pr> --remove-label needs-human`), queue it
+     (Merge train steps 3 and 4), follow `stop-local` in the verify worktree, close the tab, remove the worktree and
+     the result and wizard files, drop the item.
+   - `VERDICT='reject'`: send `REASON` to the implementation session as fix work; the label stays. Stop the env and
+     close the tab; when it reports ready again, run a fresh round.
+   - No verdict: the item and the tab stay for another go.
 
 ## Merge train
 
@@ -256,7 +286,8 @@ You own the repo's merge train: `merge-train.sh` of the `merge-train` skill (`<s
 On `ready #N`:
 
 1. Check the PR: CI green (`gh pr checks <N>`), no open review threads. Not so → back to the worker with what is open.
-2. Apply the merge mode. Not cleared → escalate, mark it `ready`, wait.
+2. Apply the merge mode, and Verification for a spec PR that needs it. Not cleared → escalate, mark it `ready`,
+   wait.
 3. Make sure the train runs: it holds its lock while it does (`! flock -n <state dir>/lock true`). Not running →
    tingfinn is missing or its train stopped: mail herr-nilsson `from lille-gubben: layout: tingfinn down` (herr-nilsson
    owns the layout), then wait until the train holds the lock:

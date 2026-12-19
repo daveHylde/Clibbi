@@ -78,6 +78,19 @@ test_a_conflicting_pr_is_pulled() {
   grep -q 'conflicts with main' "$T/herdr.log" || fail "conflict not reported"
 }
 
+test_a_needs_human_pr_is_held_for_verification() {
+  setup_train
+  echo "[$(pr 9 CLEAN | jq -c '.labels = [{"name":"needs-human"}]'), $(pr 12 BEHIND)]" >"$T/gh/prs.json"
+  checks 9 pass; checks 12 pass
+  run_train
+  grep -qx 'pr merge 9 --disable-auto' "$T/gh.log" || fail "did not pull needs-human #9: $(cat "$T/gh.log")"
+  grep -qF 'pulled #9 from the train: it is labelled needs-human: a human verifies it first. Auto-merge is off; queue it again once approved.' "$T/herdr.log" ||
+    fail "hold not reported: $(cat "$T/herdr.log")"
+  grep -qx 'pr update-branch 12' "$T/gh.log" || fail "the train stopped for the held PR"
+  grep -q 'disable-auto' <<<"$(grep -v 'merge 9' "$T/gh.log")" && fail "pulled another PR"
+  true
+}
+
 test_a_green_but_blocked_pr_is_pulled_after_three_rounds() {
   setup_train
   echo "[$(pr 9 BLOCKED)]" >"$T/gh/prs.json"

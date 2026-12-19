@@ -77,3 +77,5 @@ refused while you wait on your user is resent next round.
   - it conflicts with main: the author merges main and resolves;
   - blocked with no check failing or running for 3 rounds: a required review or an unresolved thread. Look before
     handing back; a missing approval may be yours or the user's to give.
+  - it is labelled `needs-human`: a human verifies it before it merges, so the train never lands it. Queue it again
+    once they approved and the label came off.

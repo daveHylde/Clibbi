@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.31.0 - 2026-12-19
+
+- Verification before a spec merges: a spec PR whose spec or PR is labelled `needs-human` (any merge mode), or any
+  spec PR in manual mode (`none`, or one `safe-only` asks about), waits for you. The implementation session writes a
+  verify wizard from the acceptance criteria and the diff (what changed, where to look, what to see, visual checks
+  first, then approve or reject); lille-gubben spins the PR head up locally (`spin-up-local`, capacity-aware), opens
+  it in tab `verify #<n> <slug>` with the env's URLs, and herr-nilsson puts it in your queue. Approve → the
+  `needs-human` label comes off the issue and PR, the PR goes on the train, the env stops; reject → your reason goes
+  back to the implementation session as fix work, then a fresh round.
+- New flag label `needs-human` ("agents implement; a human verifies before merge", not `ready-for-human`): in the
+  triage-labels mapping; spec sessions ask whether a spec needs it (`spec-n-ticket` step 3).
+- `merge-train`: a queued PR labelled `needs-human` is pulled (`it is labelled needs-human: a human verifies it
+  first`), so it never lands unverified.
+
 ## 0.30.0 - 2026-12-19
 
 - No fixed concurrency caps: lille-gubben's "at most 2 implementation sessions" and spec-owner's "at most 2 ticket
