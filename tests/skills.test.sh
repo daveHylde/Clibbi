@@ -380,7 +380,7 @@ test_spec_prs_wait_for_the_users_verification_when_manual_or_needs_human() {
   grep -qF 'in any merge mode, or when the merge mode is manual' <<<"$gf" || fail "manual mode does not verify"
   grep -qF 'follow the `spin-up-local` skill' <<<"$gf" || fail "no local env for verification"
   grep -qF -- '--label "verify #<n> <slug>"' "$g" || fail "no verify tab"
-  grep -qF 'ENV_FILE=/tmp/lille-gubben-<repo>-verify-<n>.result bash /tmp/lille-gubben-<repo>-verify-<n>.sh' "$g" || fail "wizard result not captured"
+  grep -qF 'ENV_FILE=~/.claude/herr-nilsson/<owner_repo>.wizards/verify-<n>.result bash ~/.claude/herr-nilsson/<owner_repo>.wizards/verify-<n>.sh' "$g" || fail "wizard result not captured"
   grep -qF 'from wizard verify-<n>: exit' "$g" || fail "wizard does not report to lille-gubben"
   grep -qF -- '--remove-label needs-human' <<<"$gf" || fail "approval does not remove needs-human"
   grep -qF 'follow `stop-local`' <<<"$gf" || fail "the local env is not stopped"

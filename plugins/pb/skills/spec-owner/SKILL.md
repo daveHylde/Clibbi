@@ -33,7 +33,7 @@ herr-nilsson's org chart. It overrides the rest of this skill where they differ:
   the spec (SendMessage), fix the ticket when it was underspecified, and send the rest to lille-gubben with your
   recommendation. Answers come back as a prompt from lille-gubben; pass them down the same way.
 - **Verification wizard**: before reporting ready, write one with the `wizard` skill at
-  `/tmp/lille-gubben-<repo>-verify-<n>.sh`, derived from the spec's acceptance criteria and the diff, nothing
+  `~/.claude/herr-nilsson/<owner_repo>.wizards/verify-<n>.sh` (create the directory; a reboot keeps it), derived from the spec's acceptance criteria and the diff, nothing
   invented: first stage, a short summary of what the spec changed and the local URLs from `$VERIFY_URLS` (lille-gubben
   sets it when it spins the branch up); then one stage per ticket or acceptance criterion, visual checks first: where
   to look (URL or route, screen, command, file), what to do, what the user should see; last stage, approve or reject
