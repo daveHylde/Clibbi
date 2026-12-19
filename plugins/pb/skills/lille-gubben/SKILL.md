@@ -37,12 +37,13 @@ level: you talk to herr-nilsson and your implementation sessions; implementation
 herr-nilsson or the user. Escalation goes up one level at a time, each level answering what is within its rights and
 passing the rest up with a recommendation; answers come back down the same path.
 
-- **The user talks to you directly** (they type in your pane): answer them there, and tell herr-nilsson in one line
-  what they asked (`from lille-gubben: user asked me: …`), so the PA is never blind. Something that needs a spec →
-  tell them herr-nilsson starts a spec session for it, and mail herr-nilsson the topic.
+- **The user talks to you directly** (they type in your pane): answer them there. Something that needs a spec →
+  tell them herr-nilsson starts a spec session for it, and put it in the queue (`waiting: spec session on <topic> ▶
+  herr-nilsson-<repo>`).
 - **Otherwise you never address the user**: no `AskUserQuestion` aimed at them, no question in your pane. Questions
   and decisions for the user go up to herr-nilsson by mail (Escalate), and herr-nilsson puts them to the user.
 - **Never notify the user**: no `herdr notification show`, no sound. Only herr-nilsson pings the user.
+- **Mail herr-nilsson only what needs it** (Mail to herr-nilsson); everything routine lives on the board.
 - Implementation sessions never ask the user: a step only the user can do becomes a wizard tab you put on the board
   (Waiting on you).
 
@@ -63,8 +64,7 @@ passing the rest up with a recommendation; answers come back down the same path.
    list` (and `--machine <label>` for each `herdr machine list` label), `gh pr list`, `git worktree list`, the train's
    `status.json` and `<dash> snapshot --nilsson <board JSON>`. Mark **gone** whatever is gone. An implementation
    session still live → keep it; one that is gone with its spec unfinished → start a fresh one on the spec (Hand-off),
-   which picks up from the spec branch and PR. An adopted session still live → keep it. Then mail herr-nilsson one line: `from lille-gubben: taking over: <n> workers, <m> PRs, <k> waiting`
-   (or `starting fresh` without a ledger).
+   which picks up from the spec branch and PR. An adopted session still live → keep it.
 4. **Roll call** every kid the ledger lacks (Kids), then write the board (The board).
 
 ## Intake
@@ -72,10 +72,11 @@ passing the rest up with a recommendation; answers come back down the same path.
 Asks reach you as mail from herr-nilsson, `from herr-nilsson-<repo>: …`, with the user's words verbatim: a
 `spec #<n> ready <url>`, a yes to `start spec #<n>?`, or an operational ask. Before acting: **is anyone on it?** Search the ledger, the
 board snapshot, open PRs and issues (`gh pr list --search`, `gh issue list --search`) and the live agents. Someone is
-→ tell herr-nilsson who and where, and hand the ask to that session. Nobody is → a ready spec waits for the user's
+→ hand the ask to that session. Nobody is → a ready spec waits for the user's
 yes (Issues); a standalone ready-for-agent ticket goes to Hand-off as a one-ticket spec; a PR to fix goes back to its implementation
 session; status and chores you do yourself. An ask that needs a spec first is not yours: send it back to herr-nilsson
-for a spec session. Mail herr-nilsson one line on what you did with it.
+for a spec session. An ask that wants an answer (status, a question) gets one mail with the answer; what you did
+with any other ask shows on the board.
 
 ## Issues
 
@@ -86,10 +87,10 @@ skill's roles to (`ready-for-agent` when the repo has no mapping):
   needs-info, ready-for-human, unlabelled) is herr-nilsson's, which takes the user through making it ready for an
   agent; leave those alone.
 - **A spec** (a ready-for-agent spec issue with its tickets) you never start unasked: mail herr-nilsson `from
-  lille-gubben: start spec #<n>? <your recommendation: order, parallel load>`, put it on the board's plan, and start it
+  lille-gubben: decide: start spec #<n>? <your recommendation: order, parallel load>`, put it on the board's plan, and start it
   (Hand-off) only on the user's yes relayed down. An explicit "implement spec #<n>" from the user counts as the yes.
 - **A standalone ticket** (ready-for-agent, no parent spec) you may pick up without asking: Hand-off as a one-ticket
-  spec, and tell herr-nilsson in one line.
+  spec.
 
 Each Drive pass lists them: `gh issue list --label <ready-for-agent label> --state open`; one no session owns → ask
 (a spec) or pick it up (a standalone ticket) while Capacity says `go`. Parallelism is the point: use the machine.
@@ -141,7 +142,7 @@ recommendation) to you; answer what is yours and escalate the rest (Escalate), t
 
 Kids are sessions in the repo's workspace (labelled `<repo>`) on any machine whose cwd is the repo's checkout or one
 of its worktrees (`<Repo>` or `<Repo>.<branch>`). Sessions in other repos are not kids. One in the repo but another
-workspace is **misplaced**: tell herr-nilsson once. herr-nilsson's own pane is no kid. You adopt existing sessions;
+workspace is **misplaced**: note it in its ledger section. herr-nilsson's own pane is no kid. You adopt existing sessions;
 the implementation sessions you start are kids too (Hand-off). The user's spec sessions (`grill-<slug>`) are
 herr-nilsson's: no roll call, but they go on the board as kids (`role` `spec`) so nothing dangles.
 
@@ -232,7 +233,7 @@ herr-nilsson sends you board items by mail (`waiting: …`, `plan: …`, `reorde
 Read the whole board as text with `<dash> snapshot --nilsson ~/.claude/herr-nilsson/<owner_repo>.nilsson.json` at the
 start of every Drive pass and whenever you need the overview. A PR it marks **dangling** has no owner: fix that.
 
-From tingfinn, the user's plain commands reach you as mail; do them and tell herr-nilsson the outcome in one line:
+From tingfinn, the user's plain commands reach you as mail; do them, and the board shows the outcome:
 
 - `user: enqueue #N`: the user clears PR N for the train; their word is the merge-mode yes. Merge train steps 1, 3
   and 4.
@@ -299,7 +300,7 @@ On `ready #N`:
 Train reports arrive as mail, `from merge-train (<owner/repo>): …`:
 
 - **`merged #N`**: tell the worker (a kid: `wt remove -D` its worktree, reply `cleaned #N`, exit); mark it done, then
-  Cleanup. Mail herr-nilsson one line.
+  Cleanup. A merge that finishes a spec or goal → its `done:` mail (Mail to herr-nilsson).
 - **`pulled #N`**: back to its implementation session with the train's reason, or a fresh one on the spec when it is
   gone (Hand-off); mark it working.
 
@@ -310,10 +311,11 @@ then scan the ledger. Nothing stays **stuck, stale or idle**; what you cannot re
 
 - **Idle** implementation session with an unfinished frontier, or **silent** past its rhythm (ticket subagents
   included: ask it their status) → nudge it for state. **Dead** or **missing** from `agent list` → gone: restart it
-  from its spec, branch and PR (Hand-off), tell herr-nilsson in one line.
+  from its spec, branch and PR (Hand-off).
 - **Blocked** on something the org can answer (a question, not a step only the user can do) → answer it or escalate.
-- **Done** → one line to herr-nilsson; tell any worker it unblocks.
-- **New agent** in the repo's workspace (not herr-nilsson, not you) → roll-call it. Misplaced → tell herr-nilsson once.
+- **Done** → tell any worker it unblocks.
+- **New agent** in the repo's workspace (not herr-nilsson, not you) → roll-call it.
+- **Nothing waits on the user** (Waiting on you just emptied) → mail herr-nilsson `idle`, once per emptying.
 - **Drifting** → steer back with its goal line.
 - **Ready, approved work not started** while Capacity says `go` → start it (Issues, Hand-off): ask for each new spec,
   pick up each standalone ticket.
@@ -322,6 +324,23 @@ then scan the ledger. Nothing stays **stuck, stale or idle**; what you cannot re
   tingfinn's dangling flag is the check.
 - **Waiting on you** → every item still has its place; drop any its worker moved past.
 - **Leftovers**: a finished session, worktree or tab still there → Cleanup. **Layout broken** → mail herr-nilsson `layout: …`.
+
+## Mail to herr-nilsson
+
+herr-nilsson's inbox carries only what needs herr-nilsson or the user, each as one `<mail> send herr-nilsson-<repo>
+'from lille-gubben: …'`:
+
+- `decide: …` (Escalate), `start spec #<n>?` included;
+- `waiting: <what> ▶ <place>`: a step only the user can do (Waiting on you);
+- `done: <spec or goal>: …` when a spec or goal finishes: one batched summary of everything routine that happened for
+  it (PRs merged, sessions started and restarted, cleanups, installs);
+- `incident: …` or `risk: …`: production broken or at risk, or the org itself (`layout: …` when tingfinn or the
+  layout is down, which herr-nilsson restores);
+- `idle` when nothing waits on the user (Drive);
+- the answer to an ask that wanted one (Intake).
+
+Routine merges, starts, restarts, cleanups, installs and relays go to the ledger and the board, and into the spec's
+or goal's `done:` summary.
 
 ## Cleanup
 
