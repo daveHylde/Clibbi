@@ -93,7 +93,7 @@ test_mail_sent_while_no_reader_runs_is_delivered_after_the_next_claim() {
 
 test_role_reminder_after_compaction_names_skill_and_ledger_per_role() {
   setup_mail
-  git init -q "$T/repo" && git -C "$T/repo" remote add origin git@github.com:o/r.git
+  git init -q "$T/repo" && git -C "$T/repo" remote add origin https://github.com/o/r.git
   HERDR_PANE_ID=w1:p1 "$MAIL" claim herr-nilsson-r
   HERDR_PANE_ID=w1:p1 "$MAIL" claim kid-x
   HERDR_PANE_ID=w1:p2 "$MAIL" claim lille-gubben-r
