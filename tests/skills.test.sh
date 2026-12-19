@@ -88,6 +88,15 @@ test_herr_nilsson_owns_one_repo_and_its_merge_train() {
   grep -qF "while flock -n <state dir>/lock true" "$f" || fail "herr-nilsson does not wait for the tab's train before enqueue"
   grep -q 'report `ready #N`' "$f" || fail "roll call lacks the ready hand-over"
   grep -q 'never spawn a kid' "$f" || fail "herr-nilsson spawns kids"
+  local flat; flat=$(tr '\n' ' ' <"$f" | tr -s ' ')
+  grep -qF '**You do no work yourself**' <<<"$flat" || fail "herr-nilsson does work itself"
+  grep -qF '**Every piece of work happens in another session, never in yours.**' <<<"$flat" || fail "herr-nilsson does not delegate all work"
+  grep -qF 'A session, in a tab of its own, for anything with a human in the loop' <<<"$flat" || fail "herr-nilsson keeps human-in-the-loop work in its own thread"
+  grep -qF 'The user talks to it in its tab, not through you' <<<"$flat" || fail "delegated sessions talk to the user through herr-nilsson"
+  grep -qF 'A subagent only for a bounded, read-only fact you need to make a call' <<<"$flat" || fail "herr-nilsson's subagent use is unbounded"
+  grep -qF 'Only **executive decisions** go to the user' <<<"$flat" || fail "herr-nilsson hands the user calls it can make"
+  grep -qF 'never dig yourself' <<<"$flat" || fail "herr-nilsson digs for facts itself"
+  grep -q 'delegate.*to an Explore\|Everything else is the user' "$f" && fail "herr-nilsson keeps the old do-it-yourself or ask-the-user wording"
   grep -q 'wt remove -D' "$f" || fail "merged report does not remove the worktree"
 }
 
