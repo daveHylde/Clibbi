@@ -2,6 +2,8 @@
 
 ## 0.4.0 - 2026-12-19
 
+- `M` messages herr-nilsson about the selected row: the message starts `user about <what it is> (<the row as
+  shown>)`, naming the waiting item, PR, issue, kid or tab, so you need not retype which task you mean.
 - Renamed from `nilson-dash`, for herr-nilsson (was hr-nilson): plugin `nilsson-dash@clibbi`, cache dir
   `${XDG_CACHE_HOME:-~/.cache}/nilsson-dash/`, flag `--nilsson` and `<owner_repo>.nilsson.json`. `--nilson` still works
   for this release. Enable `nilsson-dash@clibbi` in place of `nilson-dash@clibbi`.

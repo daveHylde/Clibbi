@@ -140,6 +140,9 @@ From the dashboard the user can act; each action reaches you as mail in your inb
   working.
 - `user: merge mode <mode>`: the user sets the merge mode (`all`, `safe-only` or `none`). Record it with the date in
   the ledger, rewrite the dashboard JSON and confirm in one line.
+- `user about <what> (<row>)` then their message: the user asks or tells you about that dashboard row (a waiting
+  item, PR, issue, kid or tab). Take the row as the subject of their message and answer in your tab, or act on it as
+  on anything they type there.
 - `user answers ▶ <tab>: <what>` then their answer: the answer to that Waiting on you item. Act on it as on an
   `AskUserQuestion` answer: relay it to the kid, comment it on the issue, drop the item.
 

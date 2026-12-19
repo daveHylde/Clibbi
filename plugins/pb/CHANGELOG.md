@@ -2,6 +2,7 @@
 
 ## 0.25.0 - 2026-12-19
 
+- `herr-nilsson`: takes `user about <what> (<row>)` from the dashboard's `M` as a message about that row.
 - `hr-nilson` is now `herr-nilsson` (`/pb:herr-nilsson`, agent `herr-nilsson-<repo>`, ledger
   `~/.claude/herr-nilsson/`). On start it moves the old ledger, dashboard JSON and wizards over, re-points PRs queued
   under `hr-nilson-<repo>` or `daddy-<repo>`, and refuses while an agent under any of those names runs. Its dashboard
