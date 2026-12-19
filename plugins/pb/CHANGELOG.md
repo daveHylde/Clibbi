@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.31.1 - 2026-12-19
+
+- The verify wizard and its result file live in `~/.claude/herr-nilsson/<owner_repo>.wizards/`, next to the board's
+  other wizards, not in `/tmp`: a reboot no longer loses a wizard you have not run yet.
+
 ## 0.31.0 - 2026-12-19
 
 - Verification before a spec merges: a spec PR whose spec or PR is labelled `needs-human` (any merge mode), or any
