@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.6.0 - 2026-12-19
+
+- You talk to herr-nilsson only: `M` and `a` go to herr-nilsson; `N` is gone. `e`, `x` and `t` are work orders to
+  lille-gubben, head of operations, and the train `--train` runs reports to `lille-gubben-<repo>`.
+- `tingfinn snapshot` prints the board once as plain text (the screen's sections and rows) and exits.
+- Open PRs show their owner; one with no owner (no kid, `owners` entry or waiting item holds it, and the train does not)
+  is **dangling**: a red `!`.
+- `--remind <duration>` (default `2h`, `0` off) re-pings you about the first waiting item while it waits, pointing to
+  herr-nilsson's pane; never per item, never twice within a minute.
+- The nilsson JSON, now written by lille-gubben, gains `owners`, `waiting[].pr` and, for subagent workers,
+  `kids[].kind`, `id` and `branch`.
+
 ## 0.5.0 - 2026-12-19
 
 - Renamed from `nilsson-dash` to `tingfinn`, after the pane it runs in beside herr-nilsson: plugin `tingfinn@clibbi`,

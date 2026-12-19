@@ -178,14 +178,14 @@ func TestDashActions(t *testing.T) {
 		t.Fatal("enqueue did not ask")
 	}
 	key(t, m, "y")
-	if !h.has("agent prompt herr-nilsson-r user: enqueue #43") {
-		t.Errorf("enqueue did not reach herr-nilsson: %v", h.calls)
+	if !h.has("agent prompt lille-gubben-r user: enqueue #43") {
+		t.Errorf("enqueue did not reach lille-gubben: %v", h.calls)
 	}
 
 	selectRow(t, m, "#42 Add feature (erin)")
 	key(t, m, "x")
 	key(t, m, "y")
-	if f.called("pr merge 42 --disable-auto") != 1 || !h.has("agent prompt herr-nilsson-r user: dequeued #42") {
+	if f.called("pr merge 42 --disable-auto") != 1 || !h.has("agent prompt lille-gubben-r user: dequeued #42") {
 		t.Errorf("dequeue: gh %v, herdr %v", f.writes(), h.calls)
 	}
 
@@ -230,8 +230,8 @@ func TestDashMergeMode(t *testing.T) {
 		t.Fatal("merge mode did not ask")
 	}
 	key(t, m, "y")
-	if !h.has("agent prompt herr-nilsson-r user: merge mode none") {
-		t.Errorf("merge mode did not reach herr-nilsson: %v", h.calls)
+	if !h.has("agent prompt lille-gubben-r user: merge mode none") {
+		t.Errorf("merge mode did not reach lille-gubben: %v", h.calls)
 	}
 }
 
@@ -358,10 +358,10 @@ func inboxHolds(t *testing.T, box, want string) {
 	}
 }
 
-// M goes to lille-gubben and N to herr-nilsson, each into its claimed inbox:
-// nothing is typed into a pane the user may be writing in.
+// M goes to herr-nilsson, the one agent the user talks to, into its claimed
+// inbox: nothing is typed into a pane the user may be writing in.
 func TestDashMessageGoesToAClaimedInboxNotThePane(t *testing.T) {
-	for _, c := range []struct{ key, agent string }{{"M", "lille-gubben-r"}, {"N", "herr-nilsson-r"}} {
+	for _, c := range []struct{ key, agent string }{{"M", "herr-nilsson-r"}} {
 		m, _, h := overviewTest(t)
 		box := claimBox(t, c.agent)
 		m.cur = -1
@@ -375,9 +375,9 @@ func TestDashMessageGoesToAClaimedInboxNotThePane(t *testing.T) {
 	}
 }
 
-// Without a claimed inbox, M and N fall back to herdr agent prompt.
+// Without a claimed inbox, M falls back to herdr agent prompt.
 func TestDashMessageFallsBackToHerdr(t *testing.T) {
-	for _, c := range []struct{ key, agent string }{{"M", "lille-gubben-r"}, {"N", "herr-nilsson-r"}} {
+	for _, c := range []struct{ key, agent string }{{"M", "herr-nilsson-r"}} {
 		m, _, h := overviewTest(t)
 		m.cur = -1 // no row selected: the message goes as typed
 		key(t, m, c.key)
@@ -389,22 +389,22 @@ func TestDashMessageFallsBackToHerdr(t *testing.T) {
 	}
 }
 
-// M and N name the selected row, so the agent knows which task the user asks
+// M names the selected row, so herr-nilsson knows which task the user asks
 // about without the user retyping it.
 func TestDashMessageAboutRow(t *testing.T) {
 	m, _, h := overviewTest(t)
 	selectRow(t, m, "#43 Fix bug")
 	key(t, m, "M")
-	if s := screenText(m); !strings.Contains(s, "Message lille-gubben-r about PR #43") {
+	if s := screenText(m); !strings.Contains(s, "Message herr-nilsson-r about PR #43") {
 		t.Errorf("compose title does not name the row:\n%s", s)
 	}
 	key(t, m, "why red?")
 	key(t, m, "ctrl+s")
-	if !h.has("agent prompt lille-gubben-r user about PR #43 (✘ #43 Fix bug (bob) · CI failing, 1 open threads)\n\nwhy red?") {
-		t.Errorf("M on a PR row did not send the PR's reference to lille-gubben: %v", h.calls)
+	if !h.has("agent prompt herr-nilsson-r user about PR #43 (✘ #43 Fix bug (bob) · CI failing, 1 open threads, owner kid-a)\n\nwhy red?") {
+		t.Errorf("M on a PR row did not send the PR's reference to herr-nilsson: %v", h.calls)
 	}
 	selectRow(t, m, "approve the schema")
-	key(t, m, "N")
+	key(t, m, "M")
 	key(t, m, "which schema?")
 	key(t, m, "ctrl+s")
 	if !h.has("agent prompt herr-nilsson-r user about waiting item ▶ kid-a (▶ [2] kid-a: approve the schema") {
