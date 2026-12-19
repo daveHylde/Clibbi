@@ -74,13 +74,15 @@ test_herr_nilsson_is_the_users_pa_and_does_no_work() {
   local f="$SKILLS/herr-nilsson/SKILL.md"
   local flat; flat=$(tr '\n' ' ' <"$f" | tr -s ' ')
   grep -q '\*\*one repo\*\*' "$f" || fail "herr-nilsson is not scoped to one repo"
-  grep -qF '**the user talks to you only**' <<<"$flat" || fail "herr-nilsson is not the user's single channel"
-  grep -qF '**You do no work yourself.**' <<<"$flat" || fail "herr-nilsson does work itself"
+  grep -qF "**you are the user's way in**" <<<"$flat" || fail "herr-nilsson is not the user's way in"
+  grep -qF 'you never grill, write specs or tickets' <<<"$flat" || fail "herr-nilsson grills or writes specs itself"
+  grep -qF '**You do no work yourself**' <<<"$flat" || fail "herr-nilsson does work itself"
   grep -qF '**Every piece of work happens in another session, never in yours**' <<<"$flat" || fail "herr-nilsson does not delegate all work"
   grep -qF 'never reword, summarise or translate the ask' <<<"$flat" || fail "asks are not passed on verbatim"
   grep -qF 'A subagent only for a bounded, read-only fact you need to make a call' <<<"$flat" || fail "herr-nilsson's subagent use is unbounded"
   grep -qF 'Only **executive decisions** go to the user' <<<"$flat" || fail "herr-nilsson hands the user calls it can make"
-  grep -qF 'worker → lille-gubben → you → user' <<<"$flat" || fail "no escalation chain"
+  grep -qF 'user ↔ you ↔ lille-gubben ↔ implementation sessions ↔ their ticket subagents' <<<"$flat" || fail "no org chart"
+  grep -qF 'Only you notify the user.' <<<"$flat" || fail "others may notify the user"
   grep -qF 'herdr agent rename "$HERDR_PANE_ID" herr-nilsson-<repo>' "$f" || fail "herr-nilsson does not rename itself"
   grep -q 'If one is listed on any machine, refuse' "$f" || fail "herr-nilsson does not refuse a second herr-nilsson"
   for s in 'Roll call' 'Merge train' 'Cleanup' 'Drive' 'Ticket tabs'; do
@@ -101,15 +103,19 @@ test_herr_nilsson_takes_the_user_through_one_item_at_a_time() {
   grep -qF '⚑ <n> waiting on you, now:' "$f" || fail "no waiting line"
 }
 
-test_lille_gubben_runs_operations_and_never_addresses_the_user() {
+test_lille_gubben_implements_specs_and_follows_the_org_chart() {
   local g="$SKILLS/lille-gubben/SKILL.md"
   local flat; flat=$(tr '\n' ' ' <"$g" | tr -s ' ')
-  grep -qF '**You never address the user.**' <<<"$flat" || fail "lille-gubben may address the user"
-  grep -qF 'No `AskUserQuestion`, no `herdr notification show`' <<<"$flat" || fail "lille-gubben may ask or ping the user"
-  grep -qF 'Never notify the user yourself' <<<"$flat" || fail "lille-gubben pings about waiting items"
-  grep -qF 'Workers never ask the user either' <<<"$flat" || fail "workers may ask the user"
+  grep -qF 'You **implement specs**' <<<"$flat" || fail "lille-gubben does not implement specs"
+  grep -qF 'You do not grill, write specs or tickets' <<<"$flat" || fail "lille-gubben still writes specs"
+  grep -qF 'user ↔ herr-nilsson ↔ you ↔ implementation session ↔ its ticket subagents' <<<"$flat" || fail "no org chart"
+  grep -qF '**The user talks to you directly**' <<<"$flat" || fail "the user cannot talk to lille-gubben"
+  grep -qF '`from lille-gubben: user asked me: …`' <<<"$flat" || fail "herr-nilsson is blind to what the user asks lille-gubben"
+  grep -qF '**Otherwise you never address the user**' <<<"$flat" || fail "lille-gubben may address the user"
+  grep -qF '**Never notify the user**' <<<"$flat" || fail "lille-gubben may ping the user"
+  grep -qF 'Implementation sessions never ask the user' <<<"$flat" || fail "implementation sessions may ask the user"
   grep -qF '**is anyone on it?**' <<<"$flat" || fail "no is-anyone-on-it check"
-  grep -qF '**You write no code yourself**' <<<"$flat" || fail "lille-gubben implements"
+  grep -qF '**You write no code and run no implementers yourself**' <<<"$flat" || fail "lille-gubben implements"
   grep -qF "'from lille-gubben: decide: <question>;" <<<"$flat" || fail "lille-gubben does not escalate to herr-nilsson"
 }
 
@@ -136,16 +142,35 @@ test_lille_gubben_owns_the_ledger_board_and_train() {
   grep -qF 'which merge mode holds' "$f" || fail "merge mode not asked at start"
 }
 
-test_lille_gubben_picks_subagent_or_session_and_records_workers() {
-  local g="$SKILLS/lille-gubben/SKILL.md"
+test_lille_gubben_hands_each_ready_spec_to_an_implementation_session() {
+  local g="$SKILLS/lille-gubben/SKILL.md" o="$SKILLS/spec-owner/SKILL.md"
   local flat; flat=$(tr '\n' ' ' <"$g" | tr -s ' ')
-  grep -qF '`Agent` tool with `isolation: "worktree"`' <<<"$flat" || fail "implementation subagents are not worktree-isolated"
-  grep -qF 'At most **3** implementation subagents at once' <<<"$flat" || fail "no subagent cap"
-  grep -qF '**Record at spawn**' <<<"$flat" || fail "subagents are not recorded at spawn"
-  grep -qF '`SendMessage` to its ID' <<<"$flat" || fail "pulled PRs do not resume their subagent"
-  grep -qF 'start a fresh one briefed from the issue, branch and PR' <<<"$flat" || fail "no fresh subagent when the old one is gone"
-  grep -qF 'work that must outlive you, long hands-on steps' <<<"$flat" || fail "no session rule"
-  grep -qF 'the user never sees this choice' <<<"$flat" || fail "the dispatch choice reaches the user"
+  grep -qF -- '--label "spec #<n> <slug>"' "$g" || fail "implementation session has no tab of its own"
+  grep -qF 'herdr agent start spec<n>-owner --kind claude --pane "$pane" -- "/implement-spec <n> subagents — started by lille-gubben-<repo>' "$g" || fail "implementation session not started in subagents mode by lille-gubben"
+  grep -qF "never ask the user\"" "$g" || fail "kickoff does not forbid asking the user"
+  grep -qF '**At most 2** implementation sessions at once' <<<"$flat" || fail "no cap on implementation sessions"
+  grep -qF 'Its ticket subagents are its own business: not on the board' <<<"$flat" || fail "ticket subagents on the board"
+  grep -qF '`Agent` tool with `isolation' "$g" && fail "lille-gubben still runs implementer subagents"
+  local of; of=$(tr '\n' ' ' <"$o" | tr -s ' ')
+  grep -qF '### Started by lille-gubben: report and escalate to lille-gubben only' "$o" || fail "spec-owner lacks the lille-gubben mode"
+  grep -qF '**Mode is `subagents`**, without the ask card' <<<"$of" || fail "spec-owner still asks the mode"
+  grep -qF '**Never address the user**' <<<"$of" || fail "implementation session may ask the user"
+  grep -qF 'Never message herr-nilsson' <<<"$of" || fail "implementation session skips a level"
+  grep -qF '**Escalate one level up**' <<<"$of" || fail "ticket questions do not go up one level"
+}
+
+test_herr_nilsson_starts_one_spec_session_per_topic() {
+  local f="$SKILLS/herr-nilsson/SKILL.md"
+  local flat; flat=$(tr '\n' ' ' <"$f" | tr -s ' ')
+  grep -q '^## Spec sessions' "$f" || fail "no Spec sessions section"
+  grep -qF -- '--label "grill <slug>"' "$f" || fail "spec session has no tab of its own"
+  grep -qF 'herdr agent start grill-<slug> --kind claude --pane "$pane" -- "/pb:grill-with-docs <the user'"'"'s topic, verbatim>' "$f" || fail "spec session not started on grill-with-docs with the topic verbatim"
+  grep -qF "spec #<n> ready <url>" "$f" || fail "spec session does not report the ready spec"
+  grep -qF 'ask the user directly, this is their session' "$f" || fail "spec session is not the user's"
+  grep -qF '**One topic, one spec session**' <<<"$flat" || fail "spec sessions get reused"
+  grep -qF 'forward it to lille-gubben' <<<"$flat" || fail "ready specs are not forwarded to lille-gubben"
+  grep -qF 'close grill <slug>?' "$f" || fail "spec session tabs are not closed"
+  grep -qF '"role": "spec"' "$REPO/plugins/tingfinn/README.md" || fail "spec sessions are not on the board"
 }
 
 test_lille_gubben_keeps_nothing_dangling_and_takes_over() {
@@ -222,7 +247,7 @@ test_tingfinn_keys_send_the_user_to_herr_nilsson_and_commands_to_lille_gubben() 
   local f="$SKILLS/herr-nilsson/SKILL.md" readme="$REPO/plugins/tingfinn/README.md"
   grep -qF '| `M` | Message herr-nilsson about the selected row' "$readme" || fail "M does not go to herr-nilsson"
   grep -qF '| `N` |' "$readme" && fail "tingfinn README still lists N"
-  grep -qF '| `e` | Enqueue the PR on the merge train: a work order to lille-gubben' "$readme" || fail "e does not go to lille-gubben"
+  grep -qF '| `e` | Enqueue the PR on the merge train: sends `user: enqueue #N` to lille-gubben |' "$readme" || fail "e does not go to lille-gubben"
   grep -qF -- '--remind <duration>' "$readme" || fail "README lacks --remind"
   grep -qF 'tingfinn snapshot' "$readme" || fail "README lacks snapshot"
   grep -qF 'user about <what> (<row>)' "$f" || fail "herr-nilsson does not handle M"
@@ -292,4 +317,19 @@ test_spec_branch_names_code_review_as_the_single_review() {
   grep -q '`CODE REVIEW`' "$f" || fail "spec-branch does not end the spec with CODE REVIEW"
   grep -qiE "single (code )?review|one (code )?review" "$f" || fail "spec-branch does not call CODE REVIEW the spec's single review"
   grep -q '`CODE REVIEW`' "$SKILLS/implement-spec/SKILL.md" || fail "implement-spec does not end the spec with CODE REVIEW"
+}
+
+test_issues_split_by_readiness_and_specs_start_only_on_the_users_yes() {
+  local f="$SKILLS/herr-nilsson/SKILL.md" g="$SKILLS/lille-gubben/SKILL.md"
+  local ff gf; ff=$(tr '\n' ' ' <"$f" | tr -s ' '); gf=$(tr '\n' ' ' <"$g" | tr -s ' ')
+  grep -qF 'docs/agents/triage-labels.md' "$f" || fail "herr-nilsson guesses the label names"
+  grep -qF 'docs/agents/triage-labels.md' "$g" || fail "lille-gubben guesses the label names"
+  grep -qF '**ready-for-agent issues are yours**' <<<"$gf" || fail "lille-gubben does not own ready-for-agent issues"
+  grep -qF "**ready-for-agent issues are lille-gubben's**" <<<"$ff" || fail "herr-nilsson takes ready-for-agent issues"
+  grep -qF '**Every other open issue is yours**' <<<"$ff" || fail "herr-nilsson does not own the other issues"
+  grep -qF 'everything the user wants done becomes ready-for-agent' <<<"$ff" || fail "herr-nilsson has no readiness goal"
+  grep -qF 'you never start unasked' <<<"$gf" || fail "lille-gubben may start a spec unasked"
+  grep -qF '`from lille-gubben: start spec #<n>?' <<<"$gf" || fail "lille-gubben does not ask to start a spec"
+  grep -qF 'you may pick up without asking' <<<"$gf" || fail "standalone tickets need a yes"
+  grep -qF 'put that to the user in your queue' <<<"$ff" || fail "herr-nilsson does not put start-spec to the user"
 }
