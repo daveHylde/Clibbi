@@ -46,7 +46,7 @@ means a timeout or similar. Never copy raw command detail into a note beyond wha
 the transcript and use no subagent. Write no code, open no PR and no other issue, show no card.
 
 First list the open notes, one line each:
-`gh issue list -R <repo> --label needs-triage --state open --limit 200 --json number,title,body --jq '.[] | select(.body | startswith("**Kind:**")) | "\(.number) \(.title)"'`, and per snag the other
+`gh issue list -R <repo> --label needs-triage --state open --limit 1000 --json number,title,body --jq '.[] | select(.body // "" | startswith("**Kind:**")) | "\(.number) \(.title)"'`, and per snag the other
 open issues: `gh issue list -R <repo> --state open --search "<two or three key words> in:title" --json number,title`.
 That is all you read, apart from the one issue you merge into:
 
@@ -63,7 +63,7 @@ Flush is user-invoked only. If you invoked this command yourself rather than the
 (a rule, a hook, an orchestrator or another agent asked), stop and say so: nothing flushes automatically.
 
 Scope: `flush` covers only `<repo>`'s open notes and findings; `all` covers every open note
-`gh search issues --label needs-triage --state open --limit 200 --json repository,number,title,body` finds, its body
+`gh search issues --label needs-triage --state open --limit 1000 --json repository,number,title,body` finds, its body
 starting `**Kind:**`, with `--owner` for you and each org in
 `gh org list`, plus every local note under `~/.retro-notes/`, and every repo's findings; `flush` also takes its own
 `<folder>`'s local notes.

@@ -159,7 +159,7 @@ test_retro_command_has_note_and_flush() {
   session id, transcript, log or home path, hostname, username, token, secret, raw command line"
   expect_contains "$c" "nor another repo's private code or data"
   expect_eq "$(sed -n 's/^  - `\*\*\([A-Za-z]*\):\*\*.*/\1/p' "$RETRO_CMD" | paste -sd' ')" "Kind Seen Big"
-  for w in "gh issue list -R <repo> --label needs-triage --state open --limit 200 --json number,title,body --jq '.[] | select(.body | startswith(\"**Kind:**\"))" \
+  for w in "gh issue list -R <repo> --label needs-triage --state open --limit 1000 --json number,title,body --jq '.[] | select(.body // \"\" | startswith(\"**Kind:**\"))" \
     "gh issue create -R <repo> --label needs-triage" "open no PR and no other issue" "## Evidence" \
     "comment \`## <YYYY-MM-DD>\` with the new public-safe evidence, then
   re-read the body and raise its \`**Seen:**\` by one"; do
@@ -170,7 +170,7 @@ test_retro_command_has_note_and_flush() {
   expect_contains "$c" 'argument-hint: "[flush|all|note] [context]"'
   expect_contains "$c" "or \`flush\`
 for this \`<repo>\` only (also when it is empty or any other word"
-  expect_contains "$c" "gh search issues --label needs-triage --state open --limit 200 --json repository,number,title,body\` finds, its body
+  expect_contains "$c" "gh search issues --label needs-triage --state open --limit 1000 --json repository,number,title,body\` finds, its body
 starting \`**Kind:**\`, with \`--owner\` for you and each org in"
   # an unlabelled issue on the same snag gets the evidence instead of a duplicate note
   expect_contains "$c" "--search \"<two or three key words> in:title\""
