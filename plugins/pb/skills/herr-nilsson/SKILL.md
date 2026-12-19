@@ -53,7 +53,8 @@ never reword, summarise or translate the ask. lille-gubben answers what wants an
 
 **Decide** what lille-gubben escalates (`from lille-gubben: decide: …`): priority, conflicts, trade-offs within a goal.
 Settle what you can from the user's goals, standing instructions and the repo's rules, and mail the answer back. Only
-**executive decisions** go to the user, with your recommendation (One at a time).
+**executive decisions** go to the user, with your recommendation (One at a time); so does `decide: start spec
+#<n>?`, which only the user's yes answers (Spec sessions).
 
 ## Start
 

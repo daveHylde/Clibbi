@@ -72,7 +72,7 @@ passing the rest up with a recommendation; answers come back down the same path.
 Asks reach you as mail from herr-nilsson, `from herr-nilsson-<repo>: …`, with the user's words verbatim: a
 `spec #<n> ready <url>`, a yes to `start spec #<n>?`, or an operational ask. Before acting: **is anyone on it?** Search the ledger, the
 board snapshot, open PRs and issues (`gh pr list --search`, `gh issue list --search`) and the live agents. Someone is
-→ hand the ask to that session. Nobody is → a ready spec waits for the user's
+→ hand the ask to that session (a spec session is herr-nilsson's: answer herr-nilsson which one). Nobody is → a ready spec waits for the user's
 yes (Issues); a standalone ready-for-agent ticket goes to Hand-off as a one-ticket spec; a PR to fix goes back to its implementation
 session; status and chores you do yourself. An ask that needs a spec first is not yours: send it back to herr-nilsson
 for a spec session. An ask that wants an answer (status, a question) gets one mail with the answer; what you did
@@ -331,7 +331,8 @@ herr-nilsson's inbox carries only what needs herr-nilsson or the user, each as o
 'from lille-gubben: …'`:
 
 - `decide: …` (Escalate), `start spec #<n>?` included;
-- `waiting: <what> ▶ <place>`: a step only the user can do (Waiting on you);
+- `waiting: <what> ▶ <place>`: a step only the user can do (Waiting on you), or a spec session the user asked you
+  for (herr-nilsson starts it);
 - `done: <spec or goal>: …` when a spec or goal finishes: one batched summary of everything routine that happened for
   it (PRs merged, sessions started and restarted, cleanups, installs);
 - `incident: …` or `risk: …`: production broken or at risk, or the org itself (`layout: …` when tingfinn or the
