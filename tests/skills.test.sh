@@ -63,7 +63,7 @@ test_herr_nilsson_takes_messages_through_its_inbox_not_its_input_field() {
   grep -qF 'never claim again and leave `HERDR_PANE_ID` alone' "$f" || fail "herr-nilsson re-claims after a move"
   grep -qF 'never claim again' "$g" || fail "lille-gubben re-claims"
   grep -qF '<mail> wait herr-nilsson-<repo>` as a background Bash' <<<"$(tr '\n' ' ' <"$f" | tr -s ' ')" || fail "herr-nilsson does not wait on its inbox"
-  grep -qF '<mail> wait lille-gubben-<repo>` as a background Bash' <<<"$(tr '\n' ' ' <"$g" | tr -s ' ')" || fail "lille-gubben does not wait on its inbox"
+  grep -qF '<mail> wait lille-gubben-<repo> 300` as a background Bash' <<<"$(tr '\n' ' ' <"$g" | tr -s ' ')" || fail "lille-gubben does not wait on its inbox"
   grep -qF '<mail> send lille-gubben-<repo> \"from wizard:' "$g" || fail "wizards do not report to lille-gubben's inbox"
   grep -qF '`<mail> send lille-gubben-<repo> '"'"'from <your name or' "$g" || fail "roll call does not have kids mail lille-gubben"
   grep -qF 'herdr agent prompt herr-nilsson-<repo>' "$f" "$g" && fail "something still prompts herr-nilsson through herdr"
@@ -148,7 +148,7 @@ test_lille_gubben_hands_each_ready_spec_to_an_implementation_session() {
   grep -qF -- '--label "spec #<n> <slug>"' "$g" || fail "implementation session has no tab of its own"
   grep -qF 'herdr agent start spec<n>-owner --kind claude --pane "$pane" -- "/implement-spec <n> subagents — started by lille-gubben-<repo>' "$g" || fail "implementation session not started in subagents mode by lille-gubben"
   grep -qF "never ask the user\"" "$g" || fail "kickoff does not forbid asking the user"
-  grep -qF '**At most 2** implementation sessions at once' <<<"$flat" || fail "no cap on implementation sessions"
+  grep -qF 'As many implementation sessions as Capacity allows' <<<"$flat" || fail "implementation sessions are not bounded by capacity"
   grep -qF 'Its ticket subagents are its own business: not on the board' <<<"$flat" || fail "ticket subagents on the board"
   grep -qF '`Agent` tool with `isolation' "$g" && fail "lille-gubben still runs implementer subagents"
   local of; of=$(tr '\n' ' ' <"$o" | tr -s ' ')
@@ -199,7 +199,7 @@ test_lille_gubben_cleans_up_and_gives_waits_a_place() {
   grep -q 'with the `wizard` skill' "$g" || fail "manual tasks get no wizard"
   grep -qF 'if <wizard>; then r=done; else r=stopped; fi' "$g" || fail "wizard tab does not report done or stopped once"
   grep -qF -- '--cwd <worker'"'"'s worktree> --label "you: <task>"' "$g" || fail "wizard tab does not run in the worker's worktree"
-  grep -qF '`waiting`: in the order herr-nilsson puts them to you' "$REPO/plugins/tingfinn/README.md" || fail "board waits are not in queue order"
+  grep -qF '`waiting`: in priority order, top first' "$REPO/plugins/tingfinn/README.md" || fail "board waits are not in queue order"
 }
 
 test_herr_nilsson_refuses_an_old_name_and_moves_its_files() {
@@ -232,12 +232,12 @@ test_herr_nilsson_holds_tab_one_with_lille_gubben_and_tingfinn_beside_it() {
   grep -qF 'A pane labelled `dashboard`, or one running the old `nilsson-dash` (the old layout), counts as tingfinn missing' <<<"$flat" || fail "the old dashboard pane is not replaced"
   grep -qF 'Leave lille-gubben and tingfinn' <<<"$flat" || fail "Finish closes lille-gubben or tingfinn"
   grep -qF 'Cleanup never closes it' <<<"$flat" || fail "Cleanup may close lille-gubben"
-  grep -qF '<dash> --nilsson ~/.claude/herr-nilsson/<owner_repo>.nilsson.json --train <skill dir>/../merge-train/merge-train.sh' "$f" || fail "tingfinn does not run the train on the board JSON"
+  grep -qF '<dash> --nilsson ~/.claude/herr-nilsson/<owner_repo>.nilsson.json --train <skill dir>/../merge-train/merge-train.sh --capacity <skill dir>/../lille-gubben/capacity.sh' "$f" || fail "tingfinn does not run the train on the board JSON"
   grep -qF '/tingfinn/plugin/build.sh' "$f" || fail "herr-nilsson does not build tingfinn through its cache link"
   grep -qF '/plugin install tingfinn@clibbi' "$f" || fail "no hint when tingfinn is not installed"
   local readme="$REPO/plugins/tingfinn/README.md"
   grep -qF '## The nilsson JSON' "$readme" || fail "tingfinn README lacks the schema"
-  for k in '"merge_mode"' '"waiting"' '"kids"' '"plan"' '"owners"' '"kind": "subagent"'; do
+  for k in '"merge_mode"' '"waiting"' '"kids"' '"plan"' '"owners"' '"role": "implementation"'; do
     grep -qF "$k" "$readme" || fail "board JSON schema lacks $k"
   done
   [ ! -e "$SKILLS/herr-nilsson/overview.sh" ] || fail "overview.sh is retired"
@@ -332,4 +332,42 @@ test_issues_split_by_readiness_and_specs_start_only_on_the_users_yes() {
   grep -qF '`from lille-gubben: start spec #<n>?' <<<"$gf" || fail "lille-gubben does not ask to start a spec"
   grep -qF 'you may pick up without asking' <<<"$gf" || fail "standalone tickets need a yes"
   grep -qF 'put that to the user in your queue' <<<"$ff" || fail "herr-nilsson does not put start-spec to the user"
+}
+
+test_capacity_replaces_fixed_caps() {
+  local g="$SKILLS/lille-gubben/SKILL.md" o="$SKILLS/spec-owner/SKILL.md"
+  local gf of; gf=$(tr '\n' ' ' <"$g" | tr -s ' '); of=$(tr '\n' ' ' <"$o" | tr -s ' ')
+  [ -x "$SKILLS/lille-gubben/capacity.sh" ] || fail "capacity.sh missing or not executable"
+  grep -qiE 'at most (2|two|\*\*2\*\*|\*\*3\*\*)|~3 ' "$g" "$o" "$SKILLS/implement-spec/SKILL.md" && fail "a fixed concurrency cap is left"
+  grep -q '^## Capacity' "$g" || fail "lille-gubben has no Capacity section"
+  grep -qF 'No fixed number of sessions: the machine decides' <<<"$gf" || fail "lille-gubben keeps a fixed cap"
+  grep -qF "On \`hold\`, put the rest on the board's plan with the reason" <<<"$gf" || fail "held work is not queued with a reason"
+  grep -qF 'lille-gubben/capacity.sh' <<<"$of" || fail "implementation sessions do not check capacity"
+  grep -qF 'Start the frontier as wide as capacity allows' <<<"$of" || fail "the frontier is not started as wide as capacity allows"
+}
+
+test_lille_gubben_keeps_nothing_stuck_stale_or_idle() {
+  local g="$SKILLS/lille-gubben/SKILL.md"
+  local gf; gf=$(tr '\n' ' ' <"$g" | tr -s ' ')
+  grep -qF '<mail> wait lille-gubben-<repo> 300` as a background Bash' <<<"$gf" || fail "lille-gubben has no periodic wake"
+  grep -qF 'Nothing stays **stuck, stale or idle**' <<<"$gf" || fail "Drive does not look for stuck, stale or idle work"
+  grep -qF '**Idle** implementation session with an unfinished frontier' <<<"$gf" || fail "idle sessions are not nudged"
+  grep -qF '**Dead** or **missing**' <<<"$gf" || fail "dead sessions are not restarted"
+  grep -qF '**Blocked** on something the org can answer' <<<"$gf" || fail "blocked sessions are not unblocked"
+  grep -qF '**Ready, approved work not started** while Capacity says `go`' <<<"$gf" || fail "ready work idles"
+}
+
+test_implement_is_internal_to_implement_spec() {
+  local i="$SKILLS/implement/SKILL.md" o="$SKILLS/spec-owner/SKILL.md" g="$SKILLS/lille-gubben/SKILL.md" f="$SKILLS/herr-nilsson/SKILL.md"
+  local of; of=$(tr '\n' ' ' <"$o" | tr -s ' ')
+  grep -q '^description: .*Internal to /implement-spec: only an implementation session starts it' "$i" || fail "implement's description does not say it is internal"
+  grep -qF 'use `/implement-spec` (a lone ticket is a one-ticket spec)' <<<"$(tr '\n' ' ' <"$i" | tr -s ' ')" || fail "implement does not point to implement-spec"
+  grep -qF '**Only an implementation session starts `/implement`**' <<<"$of" || fail "spec-owner lets others start /implement"
+  grep -q '^### A lone ticket' "$o" || fail "implement-spec has no lone-ticket rule"
+  grep -qF 'treats it as a **one-ticket spec**' <<<"$of" || fail "a lone ticket is not a one-ticket spec"
+  grep -qE '"/implement [<0-9]' "$g" "$f" && fail "lille-gubben or herr-nilsson starts /implement"
+  grep -qF 'You never run `/implement`' <<<"$(tr '\n' ' ' <"$g" | tr -s ' ')" || fail "lille-gubben may run /implement"
+  grep -qF '/pb:grill-with-docs' "$f" || fail "spec sessions do not start on grill-with-docs"
+  grep -q 'grill-me' "$f" "$g" && fail "a grill-me fallback is left"
+  true
 }

@@ -52,9 +52,10 @@ passing the rest up with a recommendation; answers come back down the same path.
 ## Start
 
 1. **Inbox.** `<mail> claim lille-gubben-<repo>`, once: it records `$HERDR_PANE_ID` as the reader; never claim again
-   and leave `HERDR_PANE_ID` alone. Then start `<mail> wait lille-gubben-<repo>` as a background Bash
+   and leave `HERDR_PANE_ID` alone. Then start `<mail> wait lille-gubben-<repo> 300` as a background Bash
    (`run_in_background`) and keep exactly one running: when it exits, its output is your mail; handle it like a prompt
-   and start the wait again before you end the turn. Mail that lands mid-turn comes in through pb's Stop hook. Mail
+   and start the wait again before you end the turn. It also exits after 300 s without mail, printing nothing: that is
+   your wake for a Drive pass, so you re-drive every few minutes even when nobody writes. Mail that lands mid-turn comes in through pb's Stop hook. Mail
    sent while no lille-gubben ran is still in the inbox and comes with the first wait.
 2. **Train targets.** PRs queued under an older owner report to you now:
    `sed -i -E 's/ (hr-nilson|daddy|herr-nilsson)-<repo>$/ lille-gubben-<repo>/' <state dir>/targets` (Merge train).
@@ -91,8 +92,24 @@ skill's roles to (`ready-for-agent` when the repo has no mapping):
   spec, and tell herr-nilsson in one line.
 
 Each Drive pass lists them: `gh issue list --label <ready-for-agent label> --state open`; one no session owns → ask
-(a spec) or pick it up (a standalone ticket), within the caps below. Parallelism is the point: run as many as the caps
-allow.
+(a spec) or pick it up (a standalone ticket) while Capacity says `go`. Parallelism is the point: use the machine.
+
+## Capacity
+
+No fixed number of sessions: the machine decides. `<capacity>` is `<skill dir>/capacity.sh`; it prints one line and a
+verdict, and exits 0 on `go`, 1 on `hold`:
+
+```
+heavy 1/2 busy, 0 waiting, recent wait 0s · cpu psi some avg60 12% · mem avail 35G · agents.slice 21G · verdict: go
+```
+
+CPU is the contended resource; the `heavy` slots already serialise builds and test gates, and agent sessions mostly
+wait on the model. So it holds when gates queue (jobs waiting in `heavy`'s line, or recent jobs waited long), when CPU
+pressure is high, or when memory runs low; otherwise `go`. Run it at the start of every Drive pass and before starting
+any session. While it says `go` and there is work you may start (an approved spec, a standalone ticket), start the next
+one, then run it again. On `hold`, put the rest on the board's plan with the reason (`held: <capacity line>`) and
+start it on a later pass. Implementation sessions run the same check before each new ticket subagent. Capacity is per
+machine: work on another herdr machine does not count here.
 
 ## Hand-off
 
@@ -112,8 +129,10 @@ lille-gubben): one fresh background subagent per ticket, the spec's integration 
 recommendation) to you; answer what is yours and escalate the rest (Escalate), then send the answer back down:
 `<mail> send spec<n>-owner 'from lille-gubben-<repo>: …'` (it has no inbox, so this goes as a prompt into its pane).
 
-- **At most 2** implementation sessions at once per repo (machine load); queue the rest on the board's plan.
-- Record each at start in the ledger and on the board as a kid (`kind` `session`, `role` `implementation`, `issue`
+- As many implementation sessions as Capacity allows; held ones wait on the board's plan.
+- Everything you implement goes through `/implement-spec`, a standalone ticket too (as a one-ticket spec). You never
+  run `/implement`: only an implementation session does, to hand one ticket to its subagent.
+- Record each at start in the ledger and on the board as a kid (`role` `implementation`, `issue`
   its spec, `pr` the spec PR once it exists). Its ticket subagents are its own business: not on the board.
 - The spec PR is the session's until it reports `ready #<pr>`; then Merge train. A `pulled #N` goes back to it, or to
   a fresh `spec<n>-owner` on the same spec when it is gone.
@@ -255,19 +274,23 @@ Train reports arrive as mail, `from merge-train (<owner/repo>): …`:
 
 ## Drive
 
-After each batch of messages, run the snapshot, then scan the ledger. You wake only on a message: when every worker is
-quiet, nothing scans, so say so to herr-nilsson whenever you stop.
+After each batch of messages and on every wake (the `<mail> wait` timing out), run `<capacity>` and the snapshot,
+then scan the ledger. Nothing stays **stuck, stale or idle**; what you cannot resolve goes up to herr-nilsson.
 
-- **Silent** past its rhythm → nudge for state. **Missing** from `agent list` → gone, tell herr-nilsson once.
+- **Idle** implementation session with an unfinished frontier, or **silent** past its rhythm (ticket subagents
+  included: ask it their status) → nudge it for state. **Dead** or **missing** from `agent list` → gone: restart it
+  from its spec, branch and PR (Hand-off), tell herr-nilsson in one line.
+- **Blocked** on something the org can answer (a question, not a step only the user can do) → answer it or escalate.
 - **Done** → one line to herr-nilsson; tell any worker it unblocks.
 - **New agent** in the repo's workspace (not herr-nilsson, not you) → roll-call it. Misplaced → tell herr-nilsson once.
 - **Drifting** → steer back with its goal line.
-- **Ready for agent** → Issues: ask for each new spec, pick up each standalone ticket, within the caps.
+- **Ready, approved work not started** while Capacity says `go` → start it (Issues, Hand-off): ask for each new spec,
+  pick up each standalone ticket.
 - **Nothing dangles**: every open PR, worktree (`git worktree list`) and tab in `<ws>` has an owner in the ledger. An
   unowned one → adopt it (a session for a PR) or put it on the board as a waiting item for herr-nilsson to decide.
   tingfinn's dangling flag is the check.
 - **Waiting on you** → every item still has its place; drop any its worker moved past.
-- **Leftovers** → Cleanup. **Layout broken** → mail herr-nilsson `layout: …`.
+- **Leftovers**: a finished session, worktree or tab still there → Cleanup. **Layout broken** → mail herr-nilsson `layout: …`.
 
 ## Cleanup
 
@@ -289,6 +312,6 @@ Log what was removed and anything left, with why.
 ## Compaction
 
 The ledger on disk is the memory: IDs, addresses, decisions. After a compaction pb's hook tells you to re-read this
-skill and the ledger; do that before acting on anything else, and keep the `<mail> wait lille-gubben-<repo>` running.
+skill and the ledger; do that before acting on anything else, and keep the `<mail> wait lille-gubben-<repo> 300` running.
 
 You stay for the whole run: herr-nilsson's Cleanup never closes you.
