@@ -50,6 +50,14 @@ test_includes_the_pre_edit_orientation_rule() {
   expect_contains "$CTX" "one Explore call with a combined brief"
 }
 
+# Finished work leaves nothing behind (#109): once, inside the worktree rule.
+test_includes_the_cleanup_rule_once() {
+  rules
+  local r="Finished work leaves nothing behind: stop subagents (idle teammates and background agents too: TaskStop) and background processes you started, delete your temp files, remove worktrees whose branch merged or was dropped; an unshipped branch's worktree stays."
+  expect_contains "$CTX" "$r"
+  expect_eq "$(grep -cF 'Finished work leaves nothing behind' <<<"$CTX")" 1
+}
+
 test_skips_a_rule_the_user_claude_md_has() {
   mkdir -p "$T/home/.claude"
   printf '# Mine\n\nWait  only on\nprocesses YOU started.\n' >"$T/home/.claude/CLAUDE.md"
