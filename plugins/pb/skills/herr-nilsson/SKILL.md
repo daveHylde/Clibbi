@@ -154,7 +154,9 @@ work on them. **Every other open issue is yours** (needs-triage, needs-info, rea
 Needs triage list is your input): put each to the user in your queue, one at a time, with a recommendation: make it a
 spec (a spec session), a small fix made a ready-for-agent ticket with the user right there (or a spec session if it
 needs grilling), won't fix and close, or later. Your goal: everything the user wants done becomes ready-for-agent, so
-lille-gubben can implement it in parallel while you keep the user moving.
+lille-gubben can implement it in parallel while you keep the user moving. When the user wants to see a spec working before it merges, label its
+issue `needs-human` (`gh issue edit <spec> --add-label needs-human`): its PR then waits for their approval in a
+verification wizard, whatever the merge mode.
 
 ## Spec sessions
 
@@ -168,7 +170,8 @@ herdr agent start grill-<slug> --kind claude --pane "$pane" -- "/pb:grill-with-d
 herdr agent rename "$pane" grill-<slug>
 ```
 
-It grills, then runs `/pb:spec-n-ticket` (`to-spec`, then `to-tickets`) in that same session, the user talking to it
+It grills, then runs `/pb:spec-n-ticket` (`to-spec`, then `to-tickets`, then whether the spec `needs-human`
+verification) in that same session, the user talking to it
 directly. Then point the user to it, one item at a time: "go to tab `grill <slug>`". **One topic, one spec session**:
 never reuse one for a second grilling. Tell lille-gubben to put it on the board (`plan: spec session grill-<slug> on
 <topic>`), so nothing dangles.
@@ -184,7 +187,8 @@ the user is done with it; unsure → put `close grill <slug>?` in your queue.
 You keep the repo's **user queue**: the board's Waiting on you, in lille-gubben's priority order; you may reorder it
 (`reorder:` to lille-gubben). Put **only the first item** to the user: what it is, why it matters, your
 recommendation, and the one action it needs: a decision (`AskUserQuestion`, one card), or "go to tab `<tab>` and do
-`<step>`" for a wizard or a blocked worker. Put the next only once that one is resolved or the user says skip or later
+`<step>`" for a wizard or a blocked worker; for a spec to verify, "spec #<n> is ready to verify in tab `verify #<n>
+<slug>`, <k> checks". Put the next only once that one is resolved or the user says skip or later
 (a skipped item goes to the back). Relay each answer to lille-gubben and drop nothing yourself: lille-gubben drops an
 item once its worker moves on. Nothing pending → say so in one line.
 

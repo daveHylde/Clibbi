@@ -371,3 +371,24 @@ test_implement_is_internal_to_implement_spec() {
   grep -q 'grill-me' "$f" "$g" && fail "a grill-me fallback is left"
   true
 }
+
+test_spec_prs_wait_for_the_users_verification_when_manual_or_needs_human() {
+  local g="$SKILLS/lille-gubben/SKILL.md" o="$SKILLS/spec-owner/SKILL.md" f="$SKILLS/herr-nilsson/SKILL.md"
+  local gf of; gf=$(tr '\n' ' ' <"$g" | tr -s ' '); of=$(tr '\n' ' ' <"$o" | tr -s ' ')
+  grep -q '^## Verification' "$g" || fail "lille-gubben has no Verification step"
+  grep -qF 'carries `needs-human`' <<<"$gf" || fail "needs-human does not force verification"
+  grep -qF 'in any merge mode, or when the merge mode is manual' <<<"$gf" || fail "manual mode does not verify"
+  grep -qF 'follow the `spin-up-local` skill' <<<"$gf" || fail "no local env for verification"
+  grep -qF -- '--label "verify #<n> <slug>"' "$g" || fail "no verify tab"
+  grep -qF 'ENV_FILE=/tmp/lille-gubben-<repo>-verify-<n>.result bash /tmp/lille-gubben-<repo>-verify-<n>.sh' "$g" || fail "wizard result not captured"
+  grep -qF 'from wizard verify-<n>: exit' "$g" || fail "wizard does not report to lille-gubben"
+  grep -qF -- '--remove-label needs-human' <<<"$gf" || fail "approval does not remove needs-human"
+  grep -qF 'follow `stop-local`' <<<"$gf" || fail "the local env is not stopped"
+  grep -qF '`VERDICT='"'"'reject'"'"'`: send `REASON` to the implementation session' <<<"$gf" || fail "rejects do not go back as fix work"
+  grep -qF '**Verification wizard**' <<<"$of" || fail "implementation sessions write no verify wizard"
+  grep -qF 'write_env VERDICT approve|reject' <<<"$of" || fail "the wizard records no verdict"
+  grep -qF 'visual checks first' <<<"$of" || fail "visual checks are not first"
+  grep -qF 'ready to verify in tab `verify #<n>' <<<"$(tr '\n' ' ' <"$f" | tr -s ' ')" || fail "herr-nilsson does not queue verification"
+  grep -qF -- '--add-label needs-human' "$SKILLS/spec-n-ticket/SKILL.md" || fail "spec sessions never apply needs-human"
+  grep -qF '| `needs-human` |' "$SKILLS/setup-matt-pocock-skills/triage-labels.md" || fail "needs-human missing from the label mapping"
+}

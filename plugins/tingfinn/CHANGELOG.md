@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.9.0 - 2026-12-19
+
+- A PR labelled `needs-human` is held for verification: `⏸`, state `held for verification`, owner `verification`
+  (never dangling). Open PRs now carry their labels.
+
 ## 0.8.0 - 2026-12-19
 
 - `--capacity <capacity.sh>` shows lille-gubben's capacity line (heavy slots, CPU pressure, free memory, verdict) as
