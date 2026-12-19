@@ -23,13 +23,13 @@ and reads it back with `tingfinn snapshot`; herr-nilsson starts it; you can also
   once that one stops. After an early exit it restarts 30 s later; after its own 12 h stop it stays stopped. Killing
   the train by hand therefore only restarts it. Three refusals in a row (exit 2, such as `gh` failing) end it. Its
   output goes to `train.log` in its state dir. Quitting the dashboard stops it.
+- `--capacity <path>/capacity.sh` (lille-gubben's, beside its skill): runs it with the GitHub refresh and shows its
+  line first on the board, `capacity: <line>`, dim on `go`, red on `hold`; `snapshot` prints it as its second line.
+  Without the flag there is no capacity line.
 - `--remind <duration>` (default `2h`; `0` turns it off): while something waits on you, tingfinn re-pings you
   (`herdr notification show … --sound request`) about the **top** waiting item only, the one herr-nilsson is taking
   you through, naming herr-nilsson's pane as the place to go; at that interval since the item was raised or last
   pinged, and never more than one notification a minute. A new top item starts its own interval.
-- `--capacity <path>/capacity.sh` (lille-gubben's, beside its skill): runs it with the GitHub refresh and shows its
-  line first on the board, `capacity: <line>`, dim on `go`, red on `hold`; `snapshot` prints it as its second line.
-  Without the flag there is no capacity line.
 
 ## Snapshot
 
@@ -37,7 +37,7 @@ and reads it back with `tingfinn snapshot`; herr-nilsson starts it; you can also
 "$("${XDG_CACHE_HOME:-$HOME/.cache}/tingfinn/plugin/build.sh")" snapshot --nilsson ~/.claude/herr-nilsson/<owner_repo>.nilsson.json
 ```
 
-Loads the board once (files, herdr, GitHub) and prints it as Markdown: the same sections and lines the screen
+Loads the board once (files, herdr, GitHub, capacity) and prints it as Markdown: the same sections and lines the screen
 shows, one `##` heading per section, without colour or scrolling, then exits. Takes `--repo` and `--nilsson` like
 the screen. lille-gubben runs it at the start of every Drive pass and whenever it needs the overview.
 
@@ -48,7 +48,7 @@ merge state, the merge train's `status.json` (from `/pb:merge-train`) and the `n
 nilsson JSON: the merge mode, what waits on you, each worker's issue and next step, who owns each PR, and the
 plan.
 
-Under the merge mode line, sections: **Waiting on you**, **Tabs**, **Open PRs**, **Plan ahead**, **Merge train**,
+Under the capacity line (with `--capacity`) and the merge mode line, sections: **Waiting on you**, **Tabs**, **Open PRs**, **Plan ahead**, **Merge train**,
 **Needs triage · herr-nilsson puts these to you** (herr-nilsson's input): the `needs-triage` issues no kid holds. Issues that are not ready for an agent are
 herr-nilsson's to take you through; `ready-for-agent` ones are lille-gubben's.
 
@@ -57,8 +57,9 @@ herr-nilsson's to take you through; `ready-for-agent` ones are lille-gubben's.
   PR, with its ask and next step below.
 - **Open PRs**: one line each, cut to fit, `#n title (author) · states`, led by a coloured mark for the most pressing
   state: `◌` draft, `✘` conflicts or CI failing, `✎` changes requested or open threads, `⇶` queued, `◐` CI
-  running, `↓` behind main, `✔` ready. With the nilsson JSON loaded, each line ends with `owner <who>`: the worker
-  listing the PR, its `owners` entry, `waiting on you` (a waiting item names it) or `merge train` (queued). A PR
+  running, `↓` behind main, `✔` ready, `⏸` held for verification (labelled `needs-human`: a human verifies it in a verify
+  wizard before it merges, and the merge train pulls it if queued). With the nilsson JSON loaded, each line ends with `owner <who>`: the worker
+  listing the PR, its `owners` entry, `waiting on you` (a waiting item names it), `verification` (labelled `needs-human`) or `merge train` (queued). A PR
   with none of these is **dangling**: a red `!` and `dangling: no owner` first. Nothing should dangle;
   lille-gubben adopts or raises every one.
 
