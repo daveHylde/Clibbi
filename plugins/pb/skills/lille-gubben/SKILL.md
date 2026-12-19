@@ -264,12 +264,12 @@ its spec has it (`gh pr edit <pr> --add-label needs-human`).
 
    ```bash
    pane=$(herdr tab create --workspace <ws> --cwd <verify worktree> --label "verify #<n> <slug>" --no-focus | jq -r .result.root_pane.pane_id)
-   herdr pane run "$pane" "VERIFY_URLS='<urls>' ENV_FILE=/tmp/lille-gubben-<repo>-verify-<n>.result bash /tmp/lille-gubben-<repo>-verify-<n>.sh; <mail> send lille-gubben-<repo> \"from wizard verify-<n>: exit \$?\""
+   herdr pane run "$pane" "VERIFY_URLS='<urls>' ENV_FILE=~/.claude/herr-nilsson/<owner_repo>.wizards/verify-<n>.result bash ~/.claude/herr-nilsson/<owner_repo>.wizards/verify-<n>.sh; <mail> send lille-gubben-<repo> \"from wizard verify-<n>: exit \$?\""
    ```
 
 4. **The queue**: a waiting item (`tab` the verify tab, `pr` the PR, so it is owned), then mail herr-nilsson
    `from lille-gubben: waiting: verify spec #<n>, <k> checks ▶ verify #<n> <slug>`. herr-nilsson puts it to the user.
-5. **The outcome**, on `from wizard verify-<n>: exit <rc>`: read `/tmp/lille-gubben-<repo>-verify-<n>.result`.
+5. **The outcome**, on `from wizard verify-<n>: exit <rc>`: read `~/.claude/herr-nilsson/<owner_repo>.wizards/verify-<n>.result`.
    - `VERDICT='approve'`: the user's approval is the merge-mode yes. Remove the label from the spec issue and the PR
      (`gh issue edit <spec> --remove-label needs-human`, `gh pr edit <pr> --remove-label needs-human`), queue it
      (Merge train steps 3 and 4), follow `stop-local` in the verify worktree, close the tab, remove the worktree and
