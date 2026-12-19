@@ -53,7 +53,7 @@
     {
       "name": "tingfinn",
       "source": "./plugins/tingfinn",
-      "description": "herr-nilsson's dashboard: live agent tabs, open PRs, merge train and what waits on you, in a terminal (needs Go)"
+      "description": "the repo's work board beside herr-nilsson: agent tabs and subagents, open PRs and their owners, merge train and what waits on you, in a terminal or as a text snapshot (needs Go)"
     }
   ]
 }

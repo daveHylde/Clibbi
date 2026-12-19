@@ -26,7 +26,7 @@ to, and starts the train (step 2) if none runs. The branch is now the train's; n
 One train per repo, holding a lock in `~/.local/state/merge-train/<owner_repo>/`; a second start exits with "a train
 already runs". `enqueue` starts it in the background, logging to `train.log` there, with its pid in `pid`. Started by
 hand instead, `merge-train.sh --notify <name>` sends reports for PRs queued without a target to `<name>`; train
-options given to `enqueue` (`--hours`, `--interval`) pass on to the train it starts. herr-nilsson's dashboard (tingfinn `--train`)
+options given to `enqueue` (`--hours`, `--interval`) pass on to the train it starts. the tingfinn board (tingfinn `--train`)
 runs it as its child: it restarts the train if it dies early and stops it on quit.
 
 It keeps running while the queue is empty, for 12 hours (`--hours`). It runs while its lock is held
@@ -35,7 +35,7 @@ It keeps running while the queue is empty, for 12 hours (`--hours`). It runs whi
 ### status.json
 
 The train writes `status.json` in the state dir (atomically, via a temp file) at start, after each round and on exit.
-herr-nilsson's dashboard (tingfinn) shows it; `jq . <state dir>/status.json` reads it too. A file saying `running` whose `pid` is
+the tingfinn board (tingfinn) shows it; `jq . <state dir>/status.json` reads it too. A file saying `running` whose `pid` is
 gone means the train died.
 
 ```json
