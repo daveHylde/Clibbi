@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.26.0 - 2026-12-19
+
+- `herr-nilsson` does no work itself: code, triage, investigation, grilling, issue and PR writing and any lookup past
+  the ledger, issues, PR state and docs run in another session (the kid whose goal it serves, or one it starts in a tab
+  of its own; anything with a human in the loop is a session the user talks to in its tab; a subagent only
+  for a bounded, read-only fact it needs for a call, in the background). It keeps the overview, answers and unblocks kids, and decides everything short of an
+  executive decision, which goes to the user with its recommendation.
+
 ## 0.25.0 - 2026-12-19
 
 - `herr-nilsson`: takes `user about <what> (<row>)` from the dashboard's `M` as a message about that row.
