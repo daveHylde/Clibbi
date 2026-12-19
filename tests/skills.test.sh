@@ -103,7 +103,7 @@ test_herr_nilsson_owns_one_repo_and_its_merge_train() {
 test_herr_nilsson_gives_every_wait_on_the_user_a_place_to_act() {
   local f="$SKILLS/herr-nilsson/SKILL.md"
   grep -q '^## Waiting on you' "$f" || fail "herr-nilsson has no Waiting on you section"
-  grep -qF '`waiting`: oldest first. `tab` is the place to act' "$REPO/plugins/nilsson-dash/README.md" ||
+  grep -qF '`waiting`: oldest first. `tab` is the place to act' "$REPO/plugins/tingfinn/README.md" ||
     fail "dashboard waits name no place to act"
   grep -q 'with the `wizard` skill' "$f" || fail "manual tasks get no wizard"
   grep -qF -- "--label \"you: <task>\"" "$f" || fail "wizard does not get a tab of its own"
@@ -134,7 +134,7 @@ test_herr_nilsson_runs_the_train_as_the_dashboards_child() {
   grep -qF 'It runs because the' "$f" || fail "train check does not look at the dashboard pane"
   grep -q 'label merge-train' "$f" && fail "train still gets a tab of its own"
   grep -q 'hidden background job' "$f" && fail "old train rule still there"
-  grep -qF -- '--train' "$REPO/plugins/nilsson-dash/README.md" || fail "nilsson-dash README lacks --train"
+  grep -qF -- '--train' "$REPO/plugins/tingfinn/README.md" || fail "tingfinn README lacks --train"
 }
 
 test_herr_nilsson_holds_tab_one_and_kids_get_a_tab_each() {
@@ -149,22 +149,22 @@ test_herr_nilsson_keeps_lille_gubben_and_tingfinn_beside_it() {
   local f="$SKILLS/herr-nilsson/SKILL.md"
   local flat; flat=$(tr '\n' ' ' <"$f" | tr -s ' ')
   grep -qF 'The tab holds three panes and nothing else: herr-nilsson on the left' <<<"$flat" || fail "herr-nilsson's tab is not three panes"
-  grep -qF '**lille-gubben** (your worker, Lille-gubben) above **tingfinn** (the dashboard pane, running nilsson-dash)' <<<"$flat" || fail "lille-gubben is not above tingfinn"
+  grep -qF '**lille-gubben** (your worker, Lille-gubben) above **tingfinn** (the dashboard)' <<<"$flat" || fail "lille-gubben is not above tingfinn"
   grep -qF 'lg=$(herdr pane split "$HERDR_PANE_ID" --direction right --ratio 0.5' "$f" || fail "lille-gubben is not split off herr-nilsson half and half"
   grep -qF 'herdr pane rename "$lg" lille-gubben' "$f" || fail "lille-gubben's pane is not labelled"
   grep -qF 'ov=$(herdr pane split "$lg" --direction down --ratio 0.5' "$f" || fail "tingfinn is not split under lille-gubben"
   grep -qF 'herdr pane rename "$ov" tingfinn' "$f" || fail "the dashboard pane is not labelled tingfinn"
   grep -qF 'herdr pane rename "$ov" dashboard' "$f" && fail "the dashboard pane keeps its old label"
   grep -qF 'herdr agent start lille-gubben-<repo> --kind claude --pane "$lg"' <<<"$flat" || fail "lille-gubben is not started in its pane"
-  grep -qF 'A pane labelled `dashboard` running nilsson-dash (the old layout) counts as tingfinn missing' <<<"$flat" || fail "the old dashboard pane is not replaced"
+  grep -qF 'A pane labelled `dashboard`, or one running the old `nilsson-dash` (the old layout), counts as tingfinn missing' <<<"$flat" || fail "the old dashboard pane is not replaced"
   grep -qF 'lille-gubben or tingfinn missing' <<<"$flat" || fail "Drive does not restore lille-gubben and tingfinn"
   grep -qF 'Leave lille-gubben and tingfinn' <<<"$flat" || fail "Finish closes lille-gubben or tingfinn"
-  grep -qF '<dash> --nilsson ~/.claude/herr-nilsson/<owner_repo>.nilsson.json' "$f" || fail "dashboard pane does not run nilsson-dash"
-  grep -qF '/nilsson-dash/plugin/build.sh' "$f" || fail "herr-nilsson does not build nilsson-dash through its cache link"
-  grep -qF '/plugin install nilsson-dash@clibbi' "$f" || fail "no hint when nilsson-dash is not installed"
+  grep -qF '<dash> --nilsson ~/.claude/herr-nilsson/<owner_repo>.nilsson.json' "$f" || fail "tingfinn does not run on the dashboard JSON"
+  grep -qF '/tingfinn/plugin/build.sh' "$f" || fail "herr-nilsson does not build tingfinn through its cache link"
+  grep -qF '/plugin install tingfinn@clibbi' "$f" || fail "no hint when tingfinn is not installed"
   grep -q 'rewritten whole' "$f" || fail "herr-nilsson does not keep the dashboard JSON current"
-  local readme="$REPO/plugins/nilsson-dash/README.md"
-  grep -qF '## The nilsson JSON' "$readme" || fail "nilsson-dash README lacks the schema"
+  local readme="$REPO/plugins/tingfinn/README.md"
+  grep -qF '## The nilsson JSON' "$readme" || fail "tingfinn README lacks the schema"
   grep -qF '"end_goal"' "$readme" && fail "dashboard JSON still carries end_goal"
   for k in '"merge_mode"' '"waiting"' '"kids"' '"plan"'; do
     grep -qF "$k" "$readme" || fail "dashboard JSON schema lacks $k"

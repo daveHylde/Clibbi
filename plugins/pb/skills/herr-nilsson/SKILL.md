@@ -62,10 +62,11 @@ data, access, spending money) or changing scope, behaviour or risk beyond a goal
    when it exits, its output is your mail; handle it like a prompt, and start the wait again before you end the turn.
    Mail that lands while you work comes in through pb's Stop hook, which hands it to you instead of letting the turn
    end.
-2. **Dashboard build.** Run `"${XDG_CACHE_HOME:-$HOME/.cache}/nilsson-dash/plugin/build.sh"`: it builds the
+2. **Dashboard build.** Run `"${XDG_CACHE_HOME:-$HOME/.cache}/tingfinn/plugin/build.sh"`: it builds the
    dashboard when needed and prints the binary's path, `<dash>` below.
-   - Script missing → tell the user the `nilsson-dash` plugin is not installed or enabled
-     (`/plugin install nilsson-dash@clibbi`, then a new session; the old `nilson-dash@clibbi` is gone), and run
+   - Script missing → tell the user the `tingfinn` plugin is not installed or enabled
+     (`/plugin install tingfinn@clibbi`, then a new session; the old `nilsson-dash@clibbi` and `nilson-dash@clibbi` are
+     gone), and run
      without the dashboard: tingfinn stays an empty shell (Layout step 6), no dashboard JSON (The dashboard).
    - Script failing (it needs Go) → tell the user its error in one line and leave tingfinn an empty shell; keep
      writing the dashboard JSON.
@@ -85,15 +86,15 @@ data, access, spending money) or changing scope, behaviour or risk beyond a goal
 In the repo's workspace `<ws>`, herr-nilsson's pane sits in the **first tab**, labelled `herr-nilsson-<repo>` whatever
 herr-nilsson is doing. The tab holds three panes and nothing else: herr-nilsson on the left, the pane the user talks to
 you in; on the right, split top and bottom half and half, **lille-gubben** (your worker, Lille-gubben) above
-**tingfinn** (the dashboard pane, running nilsson-dash). Every other pane has a tab of its own. Set it up at start and
+**tingfinn** (the dashboard). Every other pane has a tab of its own. Set it up at start and
 restore it whenever a Drive scan finds it broken. Moving a pane keeps its process and its agent name; a move within `<ws>` keeps its pane ID too, so ledger
 addresses stay valid.
 
 1. **Into the workspace.** Herr Nilsson runs in another workspace → `herdr pane move "$HERDR_PANE_ID" --new-tab --workspace
    <ws> --label herr-nilsson-<repo> --no-focus`. The pane ID changes: herr-nilsson's pane is now `.result.move_result.pane.pane_id`.
 2. **Alone.** Herr Nilsson's tab holds panes other than lille-gubben and tingfinn → move each into a tab of its own:
-   `herdr pane move <pane> --new-tab --no-focus`. A pane labelled `dashboard` running nilsson-dash (the old layout)
-   counts as tingfinn missing: Layout step 6 replaces it.
+   `herdr pane move <pane> --new-tab --no-focus`. A pane labelled `dashboard`, or one running the old
+   `nilsson-dash` (the old layout), counts as tingfinn missing: Layout step 6 replaces it.
 3. **First.** herdr cannot reorder tabs and `--new-tab` appends at the end, so empty every tab ahead of herr-nilsson's
    (`herdr tab list --workspace <ws>` order). Close the tab your own `workspace create` made this session
    (`herdr tab close <tab>`); from any other, move each pane into a new tab of its own, keeping the label without its
@@ -104,7 +105,7 @@ addresses stay valid.
 5. **One pane per tab.** Any other tab in `<ws>` with more than one pane → move all but its first pane into tabs of
    their own. Ticket tabs are created that way.
 6. **lille-gubben and tingfinn.** Herr Nilsson's tab lacks the right column → split lille-gubben off herr-nilsson's
-   pane, tingfinn off lille-gubben's, and start nilsson-dash in tingfinn on the dashboard JSON (`<dash>` from Start
+   pane, tingfinn off lille-gubben's, and start the tingfinn program in that pane on the dashboard JSON (`<dash>` from Start
    step 2) with the merge train as its child (Merge train):
 
    ```bash
@@ -117,7 +118,7 @@ addresses stay valid.
 
    Then start lille-gubben in its pane and brief it (Lille-gubben): `herdr agent start lille-gubben-<repo> --kind
    claude --pane "$lg"`. Only lille-gubben there → split tingfinn off it (the `ov=` line on, with `"$lg"` its pane).
-   Only tingfinn there, or an old `dashboard` pane → quit it (`herdr pane send-keys <pane> q`, so its train stops
+   Only tingfinn there, or an old `dashboard` or `nilsson-dash` pane → quit it (`herdr pane send-keys <pane> q`, so its train stops
    cleanly; it restarts with the new tingfinn), close it (`herdr pane close <pane>`) and recreate both.
 
 ## Kids
@@ -189,12 +190,12 @@ and the run's end goal. Then one section per kid:
 
 ## The dashboard
 
-tingfinn runs nilsson-dash. It reads the live parts itself: the repo's herdr tabs on every machine,
+tingfinn is the dashboard. It reads the live parts itself: the repo's herdr tabs on every machine,
 every open PR with its state, the merge train's `status.json` and the `needs-triage` issues. You write only your judgement,
 to `~/.claude/herr-nilsson/<owner_repo>.nilsson.json`, rewritten whole (write a temp file, then `mv`) after every ledger
 write and every train report: `merge_mode`, `waiting` (Waiting on you), `kids` and `plan`. Read its
-schema in `${XDG_CACHE_HOME:-~/.cache}/nilsson-dash/plugin/README.md` (§ The nilsson JSON) before the first write of
-the session. nilsson-dash redraws when the file changes.
+schema in `${XDG_CACHE_HOME:-~/.cache}/tingfinn/plugin/README.md` (§ The nilsson JSON) before the first write of
+the session. tingfinn redraws when the file changes.
 
 From the dashboard the user can act; each action reaches you as mail in your inbox:
 

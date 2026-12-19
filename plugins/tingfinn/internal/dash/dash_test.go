@@ -14,8 +14,8 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/x/ansi"
 
-	"github.com/daveHylde/Clibbi/plugins/nilsson-dash/internal/gh"
-	"github.com/daveHylde/Clibbi/plugins/nilsson-dash/internal/nilsson"
+	"github.com/daveHylde/Clibbi/plugins/tingfinn/internal/gh"
+	"github.com/daveHylde/Clibbi/plugins/tingfinn/internal/nilsson"
 )
 
 type fakeHerdr struct {

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.5.0 - 2026-12-19
+
+- Renamed from `nilsson-dash` to `tingfinn`, after the pane it runs in beside herr-nilsson: plugin `tingfinn@clibbi`,
+  cache dir `${XDG_CACHE_HOME:-~/.cache}/tingfinn/`, binary `tingfinn`. Enable `tingfinn@clibbi` in place of
+  `nilsson-dash@clibbi`. The `--nilsson` flag and `<owner_repo>.nilsson.json` keep their names.
+
 ## 0.4.0 - 2026-12-19
 
 - `M` messages herr-nilsson about the selected row: the message starts `user about <what it is> (<the row as

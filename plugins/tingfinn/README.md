@@ -1,18 +1,18 @@
-# nilsson-dash
+# tingfinn
 
 `/pb:herr-nilsson`'s dashboard: one repo's agent sessions, open PRs, merge train and what waits on you, in one
-terminal screen beside herr-nilsson: in tingfinn, the bottom-right pane of herr-nilsson's tab, under its worker
+terminal screen beside herr-nilsson: the bottom-right pane of herr-nilsson's tab, under its worker
 lille-gubben. herr-nilsson starts it; you can also run it by hand.
 
 ## Run
 
 ```bash
-"$("${XDG_CACHE_HOME:-$HOME/.cache}/nilsson-dash/plugin/build.sh")" --nilsson ~/.claude/herr-nilsson/<owner_repo>.nilsson.json
+"$("${XDG_CACHE_HOME:-$HOME/.cache}/tingfinn/plugin/build.sh")" --nilsson ~/.claude/herr-nilsson/<owner_repo>.nilsson.json
 ```
 
-- `build.sh` builds the binary into `${XDG_CACHE_HOME:-~/.cache}/nilsson-dash/` when it is missing or older than the
+- `build.sh` builds the binary into `${XDG_CACHE_HOME:-~/.cache}/tingfinn/` when it is missing or older than the
   source, and prints its path. Needs Go, plus `gh` (signed in) and [herdr](https://herdr.dev) at run time.
-- The plugin's SessionStart hook keeps `${XDG_CACHE_HOME:-~/.cache}/nilsson-dash/plugin` linked to the installed
+- The plugin's SessionStart hook keeps `${XDG_CACHE_HOME:-~/.cache}/tingfinn/plugin` linked to the installed
   plugin, so that path survives plugin updates.
 - `--repo owner/name` picks the repo; default is the current directory's. `--nilsson` is optional: without it the
   dashboard shows only the live parts.
@@ -81,7 +81,7 @@ rewritten whole (temp file, then `mv`).
 }
 ```
 
-- `version` is 1; nilsson-dash refuses any other. Times are RFC 3339 (`date -u +%FT%TZ`).
+- `version` is 1; tingfinn refuses any other. Times are RFC 3339 (`date -u +%FT%TZ`).
 - `machine`: the herdr machine label, `""` on this machine.
 - `waiting`: oldest first. `tab` is the place to act: its label without herdr's `[N] ` prefix (`herr-nilsson-<repo>`
   for a decision asked in herr-nilsson's tab, the kid's tab, the `you: <task>` wizard tab).
