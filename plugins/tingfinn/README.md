@@ -37,7 +37,7 @@ merge state, the merge train's `status.json` (from `/pb:merge-train`) and the `n
 nilsson JSON: the merge mode, what waits on you, each worker's issue and next step, who owns each PR, and the plan.
 
 Under the merge mode line, sections: **Waiting on you**, **Tabs**, **Open PRs**, **Plan ahead**, **Merge train**,
-**Needs triage**.
+**Needs triage** (herr-nilsson's input: it puts these issues to you to make them ready for an agent).
 
 - **Tabs**: each tab with its agent's herdr state as a coloured mark, in herdr's colours: `●` working (yellow),
   `▲` blocked (red), `✔` done (cyan), `○` idle (green), `?` unknown (grey). A kid's line adds its issue, state and
@@ -56,20 +56,19 @@ The file is re-read on change; herdr and GitHub refresh on a timer, `r` now.
 |---|---|
 | `j` `k` / arrows, `ctrl+d` `ctrl+u`, `g` `G` | Move |
 | `enter` / `l` | Open the row's place: its herdr tab, else its PR or issue in the browser |
-| `e` | Enqueue the PR on the merge train: a work order to lille-gubben, `user: enqueue #N` |
+| `e` | Enqueue the PR on the merge train: sends `user: enqueue #N` to lille-gubben |
 | `x` | Dequeue the PR: turns auto-merge off, then sends `user: dequeued #N` to lille-gubben |
 | `a` | Answer the waiting item: sends `user answers ▶ <tab>: <what>` and your answer to herr-nilsson |
-| `m` | Message the selected kid |
-| `M` | Message herr-nilsson about the selected row: sends `user about <what it is> (<the row as shown>)`, then your message. It names the waiting item, PR, issue, kid or tab, so you need not retype which task you mean; with no row selected, your message goes as typed. herr-nilsson passes operational asks on to lille-gubben as you wrote them |
-| `t` | Set the merge mode: a work order to lille-gubben, `user: merge mode <mode>` |
-| `r`, `?`, `q` | Refresh, help, quit; with `--train`, quitting stops the train, asking first while PRs are queued (`ctrl+c` quits without asking) |
+| `M` | Message herr-nilsson about the selected row: sends `user about <what it is> (<the row as shown>)`, then your message. It names the waiting item, PR, issue, kid or tab, so you need not retype which task you mean; with no row selected, your message goes as typed |
+| `t` | Set the merge mode: sends `user: merge mode <mode>` to lille-gubben |
+| `r`, `?`, `q` | Refresh, help, quit; with `--train`, quitting stops the train, asking first while PRs are queued; `ctrl+c` quits without asking |
 
-You talk to herr-nilsson only; `e`, `x` and `t` are plain commands, so they go straight to lille-gubben, which tells
-herr-nilsson the outcome. Messages go to `herr-nilsson-<repo>` or `lille-gubben-<repo>` (lowercased) on this machine:
+Messages follow the org chart: you talk to herr-nilsson, your way in; `e`, `x` and `t` are plain commands, so they
+go straight to lille-gubben, head of operations, which tells herr-nilsson the outcome. Nothing on the board messages
+a kid or an implementation session directly: that is lille-gubben's channel. Messages go to `herr-nilsson-<repo>` or `lille-gubben-<repo>` (lowercased) on this machine:
 into its inbox
 (`${XDG_STATE_HOME:-~/.local/state}/herr-nilsson/mail/<name>/`, the one pb's `herr-nilsson/mail.sh` claims) when it has
-one, so nothing is typed into its input field, else through `herdr agent prompt`. Messages to a kid go through
-`herdr agent prompt`.
+one, so nothing is typed into its input field, else through `herdr agent prompt`.
 
 ## The nilsson JSON
 
@@ -89,6 +88,8 @@ lille-gubben, its only writer, writes `~/.claude/herr-nilsson/<owner_repo>.nilss
   "kids": [
     { "name": "kid-a", "machine": "", "issue": 5, "title": "Dashboard", "state": "working", "pr": 43,
       "asks": "what the issue asks", "next": "what the kid does next" },
+    { "name": "spec7-owner", "role": "implementation", "branch": "spec/7-x", "issue": 7, "state": "working", "pr": 48 },
+    { "name": "grill-dark-mode", "role": "spec", "state": "grilling" },
     { "name": "impl-7", "kind": "subagent", "id": "a1b2c3", "branch": "feat/x", "issue": 7, "state": "working" }
   ],
   "owners": { "45": "lille-gubben" },
@@ -101,9 +102,11 @@ lille-gubben, its only writer, writes `~/.claude/herr-nilsson/<owner_repo>.nilss
 - `waiting`: in the order herr-nilsson puts them to you, the one in front of you first (the one `--remind` pings
   about). `pr`: the PR the item holds, which it then owns. `tab` is the place to act: its label without herdr's `[N] ` prefix (`herr-nilsson-<repo>`
   for a decision asked in herr-nilsson's tab, the kid's tab, the `you: <task>` wizard tab).
-- `kids`: one per live worker; `name` is its herdr agent name (a subagent: its label), `state` its ledger state.
-  `kind` is `session` (default) or `subagent`, with the subagent's `id` to resume it; `branch` its branch. Omit
-  `issue`, `pr`, `asks`, `next` when unknown.
+- `kids`: one per live worker lille-gubben tracks; `name` is its herdr agent name (a subagent: its label), `state`
+  its ledger state. `role`: `spec` for a spec session (`grill-<slug>`, the user's own, herr-nilsson's) or
+  `implementation` for an implementation session (`spec<n>-owner`, with `issue` its spec and `pr` the spec PR); its
+  ticket subagents are its own business and not listed. Omit `role` for an adopted kid. `kind` is `session` (default) or `subagent`, with the
+  subagent's `id` to resume it; `branch` its branch. Omit `issue`, `pr`, `asks`, `next` when unknown.
 - `owners`: who owns each open PR without a kid holding it (`"merge-train"`, `"lille-gubben"`, a worker), keyed by
   the PR number as a string.
 - `plan`: in the order it will run.

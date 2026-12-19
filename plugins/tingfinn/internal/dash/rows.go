@@ -57,7 +57,7 @@ type ovRow struct {
 	sel     bool
 	key     string
 	tab     *nilsson.Tab     // place to act: enter focuses it
-	agent   string           // kid to message
+	agent   string           // the row's kid, named in M's reference
 	machine string           // the kid's machine
 	pr      int              // PR row
 	queued  bool             // the PR is queued: auto-merge on or in the train's queue
@@ -472,7 +472,7 @@ func (m *Model) ovRows(w int) []ovRow {
 		}
 	}
 	if len(tri) > 0 {
-		b.head("Needs triage")
+		b.head("Needs triage · herr-nilsson puts these to you")
 		for _, x := range tri {
 			b.item(ovRow{key: fmt.Sprintf("issue:%d", x.Number), issue: x.Number}, fmt.Sprintf("#%d %s", x.Number, x.Title))
 		}
@@ -628,6 +628,13 @@ func (m *Model) offTrainRows(b *ovBuilder) {
 
 func kidLine(k nilsson.Kid) string {
 	var parts []string
+	switch k.Role {
+	case "spec":
+		parts = append(parts, "spec session")
+	case "":
+	default:
+		parts = append(parts, k.Role)
+	}
 	if k.Issue != 0 {
 		parts = append(parts, strings.TrimSpace(fmt.Sprintf("#%d %s", k.Issue, k.Title)))
 	} else if k.Title != "" {
