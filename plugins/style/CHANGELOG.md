@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.11.0 - 2026-12-19
+
+- `worktree-changes` rule adds cleanup: finished work stops the subagents (idle teammates and background agents too, via TaskStop) and background processes it started, deletes its temp files and removes worktrees whose branch merged or was dropped; an unshipped branch's worktree stays.
+
+## 0.10.2 - 2026-12-19
+
+- Under pi (`AI_AGENT=pi`, passed through the claude-bridge to Claude Code and its hooks) the SessionStart hook prints nothing: Pibbi's core-rules already carry the same rules, so every pi session and subagent paid for both copies (~1,600 tokens).
+
 ## 0.10.1 - 2026-12-15
 
 - Retro notes with no issues to write to (outside a repo, issues off, no write access) are local files in `~/.retro-notes/<repo folder or global>/`, shared with Pibbi, instead of issues in `daveHylde/Clibbi`. Flush reads them and deletes one once built or dropped.

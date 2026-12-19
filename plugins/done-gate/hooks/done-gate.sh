@@ -2,7 +2,7 @@
 # Done gate: verification (the repo's deterministic check, judged by exit code; never an agent) and code review (LLM
 # reviewers, once per branch).
 #   done-gate.sh session (SessionStart): tells the model that a `TASK DONE` final line runs verification and a
-#     `CODE REVIEW` final line asks for code review.
+#     `CODE REVIEW` final line asks for code review. Silent under pi (AI_AGENT=pi): pi has its own verify gate.
 #   done-gate.sh start   (UserPromptSubmit): snapshot the repo's working tree once per task (the base).
 #   done-gate.sh stop    (Stop): on a `TASK DONE` final line, or while the task's check is failing, run the check on
 #     the task's changed code files (base snapshot vs now). Docs and lockfiles alone skip it and pass. A pass adds one
@@ -39,6 +39,7 @@ REVIEW_TIMEOUT=${DONE_GATE_REVIEW_TIMEOUT:-600} SMALL_LINES=50 SMALL_FILES=2 MAX
 block() { jq -nc --arg r "$1" '{decision: "block", reason: $r}'; exit 0; }
 
 if [ "$mode" = session ]; then
+  [ "${AI_AGENT-}" = pi ] && exit 0
   jq -nc '{hookSpecificOutput: {hookEventName: "SessionStart", additionalContext: "Done gate: when a coding task that changed files is completely finished (every requested change made, nothing left to ask the user), end your final message with a line `TASK DONE`. That runs verification: the repo'"'"'s check on the changed files. A failing check blocks you until it is fixed; it cannot be dismissed. Do not write it for read-only answers, partial progress, or when stopping to ask a question. `/verify` runs the check at any time without ending the task. When asked to review the work (`/code-review`, or before shipping), end with a line `CODE REVIEW` instead: the gate runs the check, then names the reviewers to launch, once per branch. When the branch lives in another worktree than your working directory, name it after the keyword: `CODE REVIEW <worktree path or branch>` (same for `TASK DONE`). The line holds one keyword, never both."}}'
   exit 0
 fi

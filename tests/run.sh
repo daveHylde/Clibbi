@@ -1,6 +1,6 @@
 #!/bin/bash
 # Runs the hook tests: every test_* function in tests/*.test.sh (or the files given), each in a
-# subshell with its own temp dir. Exits 1 if any test fails.
+# subshell with its own temp dir and AI_AGENT unset (the suite may run under pi). Exits 1 if any test fails.
 set -o pipefail
 files=(); for f in "$@"; do files+=("$(realpath "$f")"); done
 cd "$(dirname "$0")" || exit 1
@@ -14,7 +14,7 @@ for f in "${files[@]}"; do
   fi
   for t in $tests; do
     T=$(mktemp -d)
-    if (export TMPDIR="$T/tmp"; mkdir -p "$TMPDIR"; source "$f"; "$t"); then
+    if (unset AI_AGENT; export TMPDIR="$T/tmp"; mkdir -p "$TMPDIR"; source "$f"; "$t"); then
       echo "(pass) $f: $t"; pass=$((pass + 1))
     else
       echo "(FAIL) $f: $t"; failed=$((failed + 1))
