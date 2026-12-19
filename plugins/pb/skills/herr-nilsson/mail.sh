@@ -5,7 +5,8 @@
 #   mail.sh claim <name>         make <name>'s mailbox and record this pane ($HERDR_PANE_ID) as its reader
 #   mail.sh send <to> <text...>  deliver to <to>'s mailbox; without one, `herdr agent prompt <to> <text>`
 #   mail.sh take <name>          print and remove every waiting message, oldest first, a blank line between
-#   mail.sh wait <name>          block until mail arrives, then take it
+#   mail.sh wait <name> [secs]   block until mail arrives, then take it; with secs, give up after that many
+#                                seconds without mail and print nothing (a wake for periodic work)
 #   mail.sh stop-hook            Claude Code Stop hook: mail waiting for this pane's mailbox blocks the stop,
 #                                handing the messages to the session as the reason
 #   mail.sh role-reminder        Claude Code SessionStart hook (after compaction): for each herr-nilsson-* or
@@ -20,7 +21,7 @@ set -uo pipefail
 root="${XDG_STATE_HOME:-$HOME/.local/state}/herr-nilsson/mail"
 
 usage() {
-  sed -n '5,13p' "$0" | sed 's/^# \{0,1\}//' >&2
+  sed -n '5,14p' "$0" | sed 's/^# \{0,1\}//' >&2
   exit 2
 }
 
@@ -68,8 +69,13 @@ case "$cmd" in
     take "$1"
     ;;
   wait)
-    [ $# -eq 1 ] || usage
-    until has_mail "$1"; do sleep 1; done
+    [ $# -eq 1 ] || [ $# -eq 2 ] || usage
+    n=0
+    until has_mail "$1"; do
+      [ $# -eq 2 ] && [ "$n" -ge "$2" ] && exit 0
+      sleep 1
+      n=$((n + 1))
+    done
     take "$1"
     ;;
   stop-hook)
@@ -99,12 +105,12 @@ $msgs" '{decision: "block", reason: $r}'
       [ -f "$p" ] && [ "$(cat "$p" 2>/dev/null)" = "$HERDR_PANE_ID" ] || continue
       name=$(basename "$(dirname "$p")")
       case "$name" in
-        herr-nilsson-*) skill="$skills/herr-nilsson/SKILL.md" ;;
-        lille-gubben-*) skill="$skills/lille-gubben/SKILL.md" ;;
+        herr-nilsson-*) skill="$skills/herr-nilsson/SKILL.md" wake= ;;
+        lille-gubben-*) skill="$skills/lille-gubben/SKILL.md" wake=' 300' ;;
         *) continue ;;
       esac
-      printf 'Compacted: re-read `%s` (you are %s) and the ledger `~/.claude/herr-nilsson/%s.md`, then continue. The summary may have dropped your rules, worker IDs and addresses; the ledger on disk holds them. Keep exactly one `%s wait %s` running in the background.\n' \
-        "$skill" "$name" "$owner_repo" "$0" "$name"
+      printf 'Compacted: re-read `%s` (you are %s) and the ledger `~/.claude/herr-nilsson/%s.md`, then continue. The summary may have dropped your rules, worker IDs and addresses; the ledger on disk holds them. Keep exactly one `%s wait %s%s` running in the background.\n' \
+        "$skill" "$name" "$owner_repo" "$0" "$name" "$wake"
     done
     exit 0
     ;;
