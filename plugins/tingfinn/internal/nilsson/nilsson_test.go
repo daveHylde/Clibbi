@@ -217,3 +217,9 @@ func TestNilssonAgentIsLowercase(t *testing.T) {
 		t.Fatalf("NilssonAgent = %q, want herr-nilsson-clibbi (herdr names are lowercase)", got)
 	}
 }
+
+func TestLilleGubbenAgentIsLowercase(t *testing.T) {
+	if got := LilleGubbenAgent("daveHylde/Clibbi"); got != "lille-gubben-clibbi" {
+		t.Fatalf("LilleGubbenAgent = %q, want lille-gubben-clibbi", got)
+	}
+}

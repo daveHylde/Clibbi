@@ -190,6 +190,9 @@ test_herr_nilsson_delegates_to_lille_gubben_through_its_inbox() {
   grep -qF "<mail> send herr-nilsson-<repo> 'from lille-gubben: …'" <<<"$flat" || fail "lille-gubben does not report by mail"
   grep -qF 'ask them directly in your pane with `AskUserQuestion`' <<<"$flat" || fail "lille-gubben does not talk to the user directly"
   grep -qF 'Cleanup never closes it' <<<"$flat" || fail "Cleanup may close lille-gubben"
+  grep -qF "tingfinn's \`M\` mails lille-gubben \`user about <what> (<row>)\`" <<<"$flat" || fail "M on tingfinn does not reach lille-gubben"
+  grep -qF 'Do it, and tell herr-nilsson-<repo> by mail what you took on and what came of it' <<<"$flat" || fail "lille-gubben does not report user tasks to herr-nilsson"
+  grep -qF '| `N` | The same, to herr-nilsson' "$REPO/plugins/tingfinn/README.md" || fail "tingfinn README lacks N"
 }
 
 test_herr_nilsson_asks_the_merge_mode_every_session() {

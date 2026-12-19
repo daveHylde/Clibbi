@@ -50,7 +50,8 @@ The file is re-read on change; herdr and GitHub refresh on a timer, `r` now.
 | `x` | Dequeue the PR: turns auto-merge off, then sends `user: dequeued #N` |
 | `a` | Answer the waiting item: sends `user answers ▶ <tab>: <what>` and your answer |
 | `m` | Message the selected kid |
-| `M` | Message herr-nilsson about the selected row: sends `user about <what it is> (<the row as shown>)`, then your message. It names the waiting item, PR, issue, kid or tab, so you need not retype which task you mean; with no row selected, your message goes as typed |
+| `M` | Message lille-gubben, herr-nilsson's worker, about the selected row: sends `user about <what it is> (<the row as shown>)`, then your message. It names the waiting item, PR, issue, kid or tab, so you need not retype which task you mean; with no row selected, your message goes as typed. lille-gubben does the task and tells herr-nilsson |
+| `N` | The same, to herr-nilsson: for a call or a decision rather than a task |
 | `t` | Set the merge mode: sends `user: merge mode <mode>` |
 | `r`, `?`, `q` | Refresh, help, quit; with `--train`, quitting stops the train, asking first while PRs are queued (`ctrl+c` quits without asking) |
 

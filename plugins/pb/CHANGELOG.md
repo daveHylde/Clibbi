@@ -11,6 +11,8 @@
 - `herr-nilsson`: its dashboard program is `tingfinn` (was `nilsson-dash`): it builds
   `${XDG_CACHE_HOME:-~/.cache}/tingfinn/plugin/build.sh` and points to `tingfinn@clibbi` when that is missing. A pane
   still running `nilsson-dash` is quit and restarted as tingfinn.
+- `herr-nilsson`: tingfinn's `M` gives lille-gubben a task about the selected row straight from you; lille-gubben does
+  it and reports to herr-nilsson. `N` sends the row to herr-nilsson.
 
 ## 0.26.0 - 2026-12-19
 

@@ -5,6 +5,9 @@
 - Renamed from `nilsson-dash` to `tingfinn`, after the pane it runs in beside herr-nilsson: plugin `tingfinn@clibbi`,
   cache dir `${XDG_CACHE_HOME:-~/.cache}/tingfinn/`, binary `tingfinn`. Enable `tingfinn@clibbi` in place of
   `nilsson-dash@clibbi`. The `--nilsson` flag and `<owner_repo>.nilsson.json` keep their names.
+- `M` messages lille-gubben (`lille-gubben-<repo>`), herr-nilsson's worker, about the selected row, through its inbox
+  when claimed, else `herdr agent prompt`; the new `N` does the same to herr-nilsson. `e`, `x`, `a` and `t` still go to
+  herr-nilsson.
 
 ## 0.4.0 - 2026-12-19
 

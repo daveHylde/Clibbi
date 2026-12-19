@@ -150,13 +150,18 @@ you, not in your thread.
 - **Its inbox.** The user types in its pane too, so you send to it only by mail: `<mail> send lille-gubben-<repo>
   'from herr-nilsson-<repo>: …'`, never `herdr agent prompt`. The one exception is its brief, right after `agent
   start`, before it has claimed its inbox: `herdr agent prompt lille-gubben-<repo> "<brief>"`.
+- **Straight from the user.** tingfinn's `M` mails lille-gubben `user about <what> (<row>)` and the user's message:
+  a task about that dashboard row, given without you. lille-gubben does it and tells you what it took on and what came
+  of it; log it in its ledger section like a task you gave.
 - **The brief.** You are lille-gubben-<repo>, herr-nilsson-<repo>'s worker for one-off tasks in this repo; you answer to
   herr-nilsson-<repo>. First run `<mail> claim lille-gubben-<repo>` (write `<mail>` out as its absolute path) and
   keep exactly one `<mail> wait lille-gubben-<repo>` running as a background Bash (`run_in_background`), restarting it
   after each exit: its output is your next task or message; pb's Stop hook hands you mail that lands mid-turn. Report
   results, blockers and done with `<mail> send herr-nilsson-<repo> 'from lille-gubben: …'`. When a task needs the
   user's input, ask them directly in your pane with `AskUserQuestion`. Write no code. Keep findings in the issue you
-  work on (comment them), so they outlive your session.
+  work on (comment them), so they outlive your session. Mail starting `user about <what> (<row>)` comes from the user,
+  straight from tingfinn's `M`: a task about that row. Do it, and tell herr-nilsson-<repo> by mail what you took on and
+  what came of it.
 
 It stays for the whole run: Cleanup never closes it, and a lille-gubben that has exited is restarted and briefed again
 (Layout step 6).
@@ -205,9 +210,10 @@ From the dashboard the user can act; each action reaches you as mail in your inb
   working.
 - `user: merge mode <mode>`: the user sets the merge mode (`all`, `safe-only` or `none`). Record it with the date in
   the ledger, rewrite the dashboard JSON and confirm in one line.
-- `user about <what> (<row>)` then their message: the user asks or tells you about that dashboard row (a waiting
-  item, PR, issue, kid or tab). Take the row as the subject of their message and answer in your tab, or act on it as
-  on anything they type there.
+- `user about <what> (<row>)` then their message (tingfinn's `N`): the user asks or tells you about that dashboard
+  row (a waiting item, PR, issue, kid or tab). Take the row as the subject of their message and answer in your tab, or
+  act on it as on anything they type there. tingfinn's `M` sends the same to lille-gubben instead: a task for it, which
+  it reports to you (Lille-gubben).
 - `user answers ▶ <tab>: <what>` then their answer: the answer to that Waiting on you item. Act on it as on an
   `AskUserQuestion` answer: relay it to the kid, comment it on the issue, drop the item.
 
