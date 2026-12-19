@@ -212,14 +212,14 @@ func TestMachinesAndPrompt(t *testing.T) {
 	}
 }
 
-func TestNilssonAgentIsLowercase(t *testing.T) {
-	if got := NilssonAgent("daveHylde/Clibbi"); got != "herr-nilsson-clibbi" {
-		t.Fatalf("NilssonAgent = %q, want herr-nilsson-clibbi (herdr names are lowercase)", got)
+func TestLilleGubbenAgentIsLowercase(t *testing.T) {
+	if got := LilleGubbenAgent("daveHylde/Pibbi"); got != "lille-gubben-pibbi" {
+		t.Fatalf("LilleGubbenAgent = %q, want lille-gubben-pibbi", got)
 	}
 }
 
-func TestLilleGubbenAgentIsLowercase(t *testing.T) {
-	if got := LilleGubbenAgent("daveHylde/Clibbi"); got != "lille-gubben-clibbi" {
-		t.Fatalf("LilleGubbenAgent = %q, want lille-gubben-clibbi", got)
+func TestNilssonAgentIsLowercase(t *testing.T) {
+	if got := NilssonAgent("daveHylde/Pibbi"); got != "herr-nilsson-pibbi" {
+		t.Fatalf("NilssonAgent = %q, want herr-nilsson-pibbi (herdr names are lowercase)", got)
 	}
 }

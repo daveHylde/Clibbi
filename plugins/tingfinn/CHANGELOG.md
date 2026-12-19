@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.8.0 - 2026-12-19
+
+- `--capacity <capacity.sh>` shows lille-gubben's capacity line (heavy slots, CPU pressure, free memory, verdict) as
+  the board's first line, red on `hold`, and as `snapshot`'s second line; herr-nilsson starts tingfinn with it.
+- Same code as Pibbi's tingfinn: `snapshot` prints Markdown (one `##` heading per section); kids drop the subagent
+  fields (`kind`, `id`): ticket subagents are their implementation session's business; `owners` is keyed by PR number.
+
 ## 0.7.0 - 2026-12-19
 
 - `m` is gone: no key messages a kid or an implementation session directly; messages follow the org chart.

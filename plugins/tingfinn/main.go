@@ -1,6 +1,6 @@
-// Command tingfinn is the repo's work board beside herr-nilsson: one repo's
-// agent sessions, open PRs, merge train and what waits on you, live in one
-// terminal screen; `tingfinn snapshot` prints it once as text.
+// Command tingfinn is a repo's work board: its agent sessions and subagents,
+// open PRs and who owns them, merge train and what waits on you, live in one
+// terminal screen; `tingfinn snapshot` prints it once.
 package main
 
 import (
@@ -21,21 +21,26 @@ import (
 )
 
 func main() {
-	args, snapshot := os.Args[1:], false
-	if len(args) > 0 && args[0] == "snapshot" {
-		args, snapshot = args[1:], true
+	args := os.Args[1:]
+	snapshot := len(args) > 0 && args[0] == "snapshot"
+	if snapshot {
+		args = args[1:]
 	}
 	fs := flag.NewFlagSet("tingfinn", flag.ExitOnError)
 	fs.Usage = func() {
-		fmt.Fprintln(fs.Output(), "usage: tingfinn [snapshot] [flags]\n\nsnapshot prints the board once as plain text and exits.")
+		fmt.Fprintln(fs.Output(), "usage: tingfinn [snapshot] [flags]\n\nsnapshot prints the board once as Markdown and exits.")
 		fs.PrintDefaults()
 	}
 	repo := fs.String("repo", "", "repository as owner/name (default: the current directory's)")
-	path := fs.String("nilsson", "", "the board's curated JSON, written by lille-gubben (schema: README.md)")
-	fs.StringVar(path, "nilson", "", "old name of --nilsson, removed in the next release")
-	script := fs.String("train", "", "merge-train.sh to run as this dashboard's child, reporting to lille-gubben (run from the repo's checkout)")
-	remind := fs.Duration("remind", 2*time.Hour, "re-ping the user about the first waiting item this often while it waits (0 = never)")
-	fs.Parse(args)
+	path := fs.String("nilsson", "", "lille-gubben's board JSON (schema: README.md)")
+	oldPath := fs.String("nilson", "", "old name of --nilsson, accepted for one release")
+	script := fs.String("train", "", "merge-train.sh to run as this board's child, reporting to lille-gubben (run from the repo's checkout)")
+	capacity := fs.String("capacity", "", "lille-gubben's capacity.sh: show the machine's capacity line on the board")
+	remind := fs.Duration("remind", dash.DefaultRemind, "re-ping the user about the top waiting item this often; 0 = never")
+	_ = fs.Parse(args)
+	if *path == "" {
+		*path = *oldPath
+	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	name, err := gh.New(gh.ExecRunner{}, *repo).ResolveRepo(ctx)
@@ -47,14 +52,13 @@ func main() {
 		fmt.Fprintf(os.Stderr, "tingfinn: cannot resolve repository: %v\n(run inside a GitHub repo or pass --repo owner/name)\n", err)
 		os.Exit(1)
 	}
+	m := dash.New(gh.New(gh.ExecRunner{}, name), name, *path)
+	m.CapacityScript = *capacity
 	if snapshot {
-		fmt.Print(dash.Snapshot(gh.New(gh.ExecRunner{}, name), name, *path, nilsson.Herdr{Run: nilsson.ExecHerdr}))
+		fmt.Print(m.Snapshot())
 		return
 	}
-	m := dash.New(gh.New(gh.ExecRunner{}, name), name, *path)
-	if *remind > 0 {
-		m.Remind = &dash.Reminder{Every: *remind}
-	}
+	m.Remind = *remind
 	p := tea.NewProgram(m, tea.WithAltScreen())
 	stopTrain := func() {}
 	if *script != "" {

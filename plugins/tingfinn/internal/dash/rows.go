@@ -14,8 +14,8 @@ import (
 	"github.com/daveHylde/Clibbi/plugins/tingfinn/internal/nilsson"
 )
 
-// The dashboard: one repo at a glance. lille-gubben's board JSON (--nilsson)
-// gives what only it knows (merge mode, waiting on you, workers, owners, plan);
+// The board: one repo at a glance. lille-gubben's JSON (--nilsson) gives what
+// only it knows (merge mode, waiting on you, workers' next steps, PR owners, plan);
 // everything else is read live: herdr tabs, open PRs, the merge train's
 // status.json and needs-triage issues.
 
@@ -38,6 +38,9 @@ type ovState struct {
 	trainErr   string
 	trainStamp string
 
+	capLine, capErr  string // capacity.sh's line, or why it failed
+	capHold, busyCap bool
+
 	tabs     map[string][]nilsson.Tab // by machine label, "" = this machine
 	herdrErr map[string]string        // by machine label; "machines" = the machine list
 	prs      []gh.OpenPR
@@ -57,12 +60,13 @@ type ovRow struct {
 	sel     bool
 	key     string
 	tab     *nilsson.Tab     // place to act: enter focuses it
-	agent   string           // the row's kid, named in M's reference
+	agent   string           // kid to message
 	machine string           // the kid's machine
 	pr      int              // PR row
 	queued  bool             // the PR is queued: auto-merge on or in the train's queue
 	issue   int              // issue row
 	wait    *nilsson.Waiting // waiting-on-you row
+	head    bool             // a section header
 }
 
 // ovFiles re-reads the nilsson JSON and the train's status.json when their
@@ -153,6 +157,9 @@ func (m *Model) ovLoad(local, slow bool) tea.Cmd {
 			})
 		})
 	}
+	if slow {
+		cmds = append(cmds, m.capacityLoad())
+	}
 	if slow && !m.ov.busyGH {
 		m.ov.busyGH = true
 		cmds = append(cmds, func() tea.Msg {
@@ -202,6 +209,33 @@ func (m *Model) ovSetErr(key string, err error) {
 	m.ov.herdrErr[key] = oneLine(err.Error())
 }
 
+// prOwner names who holds open PR n in lille-gubben's JSON: the kid (an
+// implementation session) listing it, its owners entry, a waiting item about it, or the merge
+// train when it is queued. "" when nobody does: the PR dangles.
+func (m *Model) prOwner(n int, queued bool) string {
+	d := m.ov.doc
+	if d == nil {
+		return ""
+	}
+	for _, k := range d.Kids {
+		if k.PR == n {
+			return k.Name
+		}
+	}
+	if o := d.Owners[n]; o != "" {
+		return o
+	}
+	for _, w := range d.Waiting {
+		if w.PR == n {
+			return "waiting on you"
+		}
+	}
+	if queued {
+		return "merge train"
+	}
+	return ""
+}
+
 // onTrain reports whether PR n is in the merge train's queue, running or not.
 func (m *Model) onTrain(n int) bool {
 	t := m.ov.train
@@ -225,7 +259,7 @@ func (b *ovBuilder) head(s string) {
 	if len(b.rows) > 0 {
 		b.rows = append(b.rows, ovRow{lines: []string{""}, key: "gap:" + s})
 	}
-	b.rows = append(b.rows, ovRow{lines: []string{titleSt.Render(s)}, key: "head:" + s})
+	b.rows = append(b.rows, ovRow{lines: []string{titleSt.Render(s)}, key: "head:" + s, head: true})
 }
 
 // item adds a selectable entry: text wrapped, then each note wrapped and
@@ -304,6 +338,9 @@ func (m *Model) ovRows(w int) []ovRow {
 		return nil
 	}
 
+	// 0. Capacity
+	m.capacityRows(b)
+
 	// 1. Merge mode
 	switch {
 	case m.ov.path == "":
@@ -319,8 +356,8 @@ func (m *Model) ovRows(w int) []ovRow {
 		b.line("mode", mode, dim)
 	}
 
-	// 2. Waiting on you: the curated items, then what herdr shows live that it
-	// has not listed yet (blocked agents, open wizard tabs).
+	// 2. Waiting on you: lille-gubben's items, top first, then what herdr shows
+	// live that it has not listed yet (blocked agents, open wizard tabs).
 	var waiting []nilsson.Waiting
 	if d != nil {
 		waiting = d.Waiting
@@ -413,9 +450,6 @@ func (m *Model) ovRows(w int) []ovRow {
 			}
 			nTabs++
 			text := k.Name + " (no tab"
-			if k.Kind == "subagent" {
-				text = k.Name + " (subagent"
-			}
 			if k.Machine != "" {
 				text += " on " + k.Machine
 			}
@@ -436,14 +470,15 @@ func (m *Model) ovRows(w int) []ovRow {
 	case len(m.ov.prs) == 0:
 		b.line("prs-none", "no open PRs", dim)
 	}
-	owned := m.prOwners()
 	for _, p := range m.ov.prs {
 		queued := p.AutoMerge || m.onTrain(p.Number)
 		g, states := prGlyph(p, queued), prStates(p, queued)
-		if owner, ok := owned[p.Number]; ok {
+		switch owner := m.prOwner(p.Number, queued); {
+		case d == nil:
+		case owner == "":
+			g, states = glyph{"!", errSt}, append([]string{"dangling: no owner"}, states...)
+		default:
 			states = append(states, "owner "+owner)
-		} else if d != nil && !queued {
-			g, states = danglingGlyph, append([]string{"dangling: no owner"}, states...)
 		}
 		b.oneLine(ovRow{key: fmt.Sprintf("pr:%d", p.Number), pr: p.Number, queued: queued}, g,
 			fmt.Sprintf("#%d %s (%s) · %s", p.Number, p.Title, p.Author, strings.Join(states, ", ")))
@@ -478,40 +513,6 @@ func (m *Model) ovRows(w int) []ovRow {
 		}
 	}
 	return b.rows
-}
-
-// danglingGlyph marks an open PR nobody owns.
-var danglingGlyph = glyph{"!", errSt}
-
-// prOwners maps each PR the curated layer gives an owner to that owner: the
-// owners map, a kid holding the PR, a waiting item holding it. A queued PR
-// belongs to the merge train. No JSON, no owners: nothing is called dangling.
-func (m *Model) prOwners() map[int]string {
-	out := map[int]string{}
-	d := m.ov.doc
-	if d == nil {
-		return out
-	}
-	for _, w := range d.Waiting {
-		if w.PR != 0 {
-			out[w.PR] = "you (waiting)"
-		}
-	}
-	for _, k := range d.Kids {
-		if k.PR != 0 {
-			out[k.PR] = k.Name
-		}
-	}
-	for n, o := range d.Owners {
-		var pr int
-		if _, err := fmt.Sscanf(strings.TrimPrefix(n, "#"), "%d", &pr); err == nil && pr != 0 && o != "" {
-			out[pr] = o
-		}
-	}
-	for k, v := range out {
-		out[k] = clean1(v)
-	}
-	return out
 }
 
 type liveWait struct {
@@ -628,12 +629,8 @@ func (m *Model) offTrainRows(b *ovBuilder) {
 
 func kidLine(k nilsson.Kid) string {
 	var parts []string
-	switch k.Role {
-	case "spec":
+	if k.Role == "spec" {
 		parts = append(parts, "spec session")
-	case "":
-	default:
-		parts = append(parts, k.Role)
 	}
 	if k.Issue != 0 {
 		parts = append(parts, strings.TrimSpace(fmt.Sprintf("#%d %s", k.Issue, k.Title)))

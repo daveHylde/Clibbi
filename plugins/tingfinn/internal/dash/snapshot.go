@@ -6,35 +6,40 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/x/ansi"
 
-	"github.com/daveHylde/Clibbi/plugins/tingfinn/internal/gh"
 	"github.com/daveHylde/Clibbi/plugins/tingfinn/internal/nilsson"
 )
 
-// snapshotWidth is wide enough that no row is cut or wrapped.
-const snapshotWidth = 1000
+// snapshotWidth is wide enough that a snapshot line is never cut.
+const snapshotWidth = 400
 
-// Snapshot loads the board once, synchronously, and returns it as plain text:
-// the same sections and rows the TUI shows, without colour or the frame.
-func Snapshot(c *gh.Client, repo, path string, h nilsson.Herdr) string {
-	m := New(c, repo, path)
-	m.herdr = h
-	m.ov.trainPath = nilsson.TrainPath(repo)
+// Snapshot loads the board once, files, herdr and GitHub, and returns it as
+// plain Markdown: the same sections and lines the screen shows, without
+// colour, selection or scrolling. lille-gubben reads it for the overview.
+func (m *Model) Snapshot() string {
+	m.ov.trainPath = nilsson.TrainPath(m.repo)
 	m.ovFiles(true)
 	runSync(m, m.ovLoad(true, true))
-	lines := []string{"tingfinn · " + repo}
-	if path != "" {
-		lines[0] += " · " + m.nilssonAgent()
+	title := "# tingfinn · " + m.repo
+	if m.ov.path != "" {
+		title += " · " + m.nilssonAgent()
 	}
+	out := []string{title}
 	for _, r := range m.ovRows(snapshotWidth) {
-		for _, l := range r.lines {
-			lines = append(lines, strings.TrimRight(ansi.Strip(l), " "))
+		switch {
+		case r.head:
+			out = append(out, "", "## "+ansi.Strip(r.lines[0]))
+		case strings.HasPrefix(r.key, "gap:"):
+		default:
+			for _, l := range r.lines {
+				out = append(out, strings.TrimRight(ansi.Strip(l), " "))
+			}
 		}
 	}
-	return strings.Join(lines, "\n") + "\n"
+	return strings.Join(out, "\n") + "\n"
 }
 
-// runSync runs cmd and everything it leads to on this goroutine, applying the
-// loads' results to m.
+// runSync runs cmd and what it returns to completion on this goroutine,
+// applying each load's result to m.
 func runSync(m *Model, cmd tea.Cmd) {
 	if cmd == nil {
 		return
