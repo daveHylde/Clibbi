@@ -90,7 +90,7 @@ and the files they `@import`. Disable the plugin to turn it off.
 
 Retro notes: `/style:retro note` (bare `/retro note` when unambiguous; `/retro` alone is the `pb` retro skill)
 first prints the session's friction summary from the usage-stats file (gate verdicts, tool errors, commands
-failing 3+ times, compactions, handoffs), then opens one `retro-note` issue per retro-worthy item in the current repo (with no issues to write to, e.g. outside a repo, a local file under `~/.retro-notes/`), or
+failing 3+ times, compactions, handoffs), then opens one `needs-triage` issue (its body starting `**Kind:**`) per retro-worthy item in the current repo (with no issues to write to, e.g. outside a repo, a local file under `~/.retro-notes/`), or
 comments and bumps `Seen` on an open note with the same title (an open issue on the same snag gets the evidence instead). Notes are shared with Pibbi on Pi and written to be
 public: no session ids, local paths, secrets, raw commands or another repo's private data. Only you run `/style:retro` (or `flush`): it grills you on
 the current repo's open notes and repeated done-gate findings and lands one PR; `/style:retro all` does it for every open note under you and your orgs; built notes close through the PR's `Fixes` lines. The opt-in `retro-notes` rule, which

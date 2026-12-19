@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.12.0 - 2026-12-19
+
+- Retro notes are `needs-triage` issues, the Matt Pocock triage flow's label, told from other untriaged issues by a body starting `**Kind:**`; the `retro-note` label is gone. Issues carry only the triage flow's labels.
+
 ## 0.11.0 - 2026-12-19
 
 - `worktree-changes` rule adds cleanup: finished work stops the subagents (idle teammates and background agents too, via TaskStop) and background processes it started, deletes its temp files and removes worktrees whose branch merged or was dropped; an unshipped branch's worktree stays.
