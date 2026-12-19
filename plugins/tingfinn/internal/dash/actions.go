@@ -29,19 +29,19 @@ type confirmAct struct {
 const mergeModeCurrent = " (current)"
 
 var actions = []action{
-	{key: "e", hint: "enqueue", label: "Enqueue the PR on the merge train (asks herr-nilsson)",
+	{key: "e", hint: "enqueue", label: "Enqueue the PR on the merge train (a work order to lille-gubben)",
 		when: func(r ovRow) bool { return r.pr != 0 && !r.queued },
 		run: func(m *Model, r ovRow) tea.Cmd {
-			agent, tell := m.nilssonTeller()
+			agent, tell := m.gubbenTeller()
 			m.ask(confirmAct{prompt: fmt.Sprintf("Ask %s to queue #%d?", agent, r.pr),
 				busy: "asking " + agent, done: fmt.Sprintf("asked %s to queue #%d", agent, r.pr),
 				run: func(cx context.Context) error { return tell(cx, fmt.Sprintf("user: enqueue #%d", r.pr)) }})
 			return nil
 		}},
-	{key: "x", hint: "dequeue", label: "Dequeue the PR (auto-merge off), then tell herr-nilsson",
+	{key: "x", hint: "dequeue", label: "Dequeue the PR (auto-merge off), then tell lille-gubben",
 		when: func(r ovRow) bool { return r.pr != 0 && r.queued },
 		run: func(m *Model, r ovRow) tea.Cmd {
-			agent, tell := m.nilssonTeller()
+			agent, tell := m.gubbenTeller()
 			m.ask(confirmAct{prompt: fmt.Sprintf("Pull #%d off the train (auto-merge off)?", r.pr),
 				busy: "dequeuing", done: fmt.Sprintf("dequeued #%d; told %s", r.pr, agent),
 				run: func(cx context.Context) error {
@@ -74,13 +74,11 @@ var actions = []action{
 					run: func(cx context.Context) error { return m.herdr.Prompt(cx, r.machine, r.agent, body) }})
 			})
 		}},
-	{key: "M", hint: "message lille-gubben", label: "Message lille-gubben about the selected row (it names the row)", noRow: true,
-		run: func(m *Model, _ ovRow) tea.Cmd { return m.aboutRow(m.gubbenTeller) }},
-	{key: "N", hint: "message herr-nilsson", label: "Message herr-nilsson about the selected row (it names the row)", noRow: true,
+	{key: "M", hint: "message herr-nilsson", label: "Message herr-nilsson about the selected row (it names the row)", noRow: true,
 		run: func(m *Model, _ ovRow) tea.Cmd { return m.aboutRow(m.nilssonTeller) }},
-	{key: "t", hint: "merge mode", label: "Set the merge mode (tells herr-nilsson)", noRow: true,
+	{key: "t", hint: "merge mode", label: "Set the merge mode (a work order to lille-gubben)", noRow: true,
 		run: func(m *Model, _ ovRow) tea.Cmd {
-			agent, tell := m.nilssonTeller()
+			agent, tell := m.gubbenTeller()
 			cur := ""
 			if m.ov.doc != nil {
 				cur = m.ov.doc.MergeMode.Mode
@@ -127,7 +125,7 @@ func (m *Model) aboutRow(teller func() (string, func(context.Context, string) er
 	})
 }
 
-// rowRef names the row a message to lille-gubben or herr-nilsson is about: what it is (a
+// rowRef names the row a message to herr-nilsson is about: what it is (a
 // waiting item, PR, issue, kid or tab, with its machine) and the row as shown.
 // "" for a row that is none of these.
 func rowRef(r ovRow) string {

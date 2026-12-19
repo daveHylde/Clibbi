@@ -14,8 +14,8 @@ import (
 	"github.com/daveHylde/Clibbi/plugins/tingfinn/internal/nilsson"
 )
 
-// The dashboard: one repo at a glance. herr-nilsson's JSON (--nilsson) gives
-// what only it knows (merge mode, waiting on you, kids' next steps, plan);
+// The dashboard: one repo at a glance. lille-gubben's board JSON (--nilsson)
+// gives what only it knows (merge mode, waiting on you, workers, owners, plan);
 // everything else is read live: herdr tabs, open PRs, the merge train's
 // status.json and needs-triage issues.
 
@@ -319,7 +319,7 @@ func (m *Model) ovRows(w int) []ovRow {
 		b.line("mode", mode, dim)
 	}
 
-	// 2. Waiting on you: herr-nilsson's items, then what herdr shows live that it
+	// 2. Waiting on you: the curated items, then what herdr shows live that it
 	// has not listed yet (blocked agents, open wizard tabs).
 	var waiting []nilsson.Waiting
 	if d != nil {
@@ -338,7 +338,7 @@ func (m *Model) ovRows(w int) []ovRow {
 				place = lw.wait.Machine + " " + place
 			}
 			b.item(ovRow{key: "live-wait:" + lw.wait.Machine + ":" + lw.tab.ID, tab: lw.tab, wait: &lw.wait, machine: lw.wait.Machine},
-				"▶ "+place+": "+lw.wait.What, "live from herdr; herr-nilsson has not listed it yet")
+				"▶ "+place+": "+lw.wait.What, "live from herdr; lille-gubben has not listed it yet")
 		}
 		for i := range waiting {
 			wt := waiting[i]
@@ -413,6 +413,9 @@ func (m *Model) ovRows(w int) []ovRow {
 			}
 			nTabs++
 			text := k.Name + " (no tab"
+			if k.Kind == "subagent" {
+				text = k.Name + " (subagent"
+			}
 			if k.Machine != "" {
 				text += " on " + k.Machine
 			}
@@ -433,10 +436,17 @@ func (m *Model) ovRows(w int) []ovRow {
 	case len(m.ov.prs) == 0:
 		b.line("prs-none", "no open PRs", dim)
 	}
+	owned := m.prOwners()
 	for _, p := range m.ov.prs {
 		queued := p.AutoMerge || m.onTrain(p.Number)
-		b.oneLine(ovRow{key: fmt.Sprintf("pr:%d", p.Number), pr: p.Number, queued: queued}, prGlyph(p, queued),
-			fmt.Sprintf("#%d %s (%s) · %s", p.Number, p.Title, p.Author, strings.Join(prStates(p, queued), ", ")))
+		g, states := prGlyph(p, queued), prStates(p, queued)
+		if owner, ok := owned[p.Number]; ok {
+			states = append(states, "owner "+owner)
+		} else if d != nil && !queued {
+			g, states = danglingGlyph, append([]string{"dangling: no owner"}, states...)
+		}
+		b.oneLine(ovRow{key: fmt.Sprintf("pr:%d", p.Number), pr: p.Number, queued: queued}, g,
+			fmt.Sprintf("#%d %s (%s) · %s", p.Number, p.Title, p.Author, strings.Join(states, ", ")))
 	}
 
 	// 5. Plan ahead
@@ -468,6 +478,40 @@ func (m *Model) ovRows(w int) []ovRow {
 		}
 	}
 	return b.rows
+}
+
+// danglingGlyph marks an open PR nobody owns.
+var danglingGlyph = glyph{"!", errSt}
+
+// prOwners maps each PR the curated layer gives an owner to that owner: the
+// owners map, a kid holding the PR, a waiting item holding it. A queued PR
+// belongs to the merge train. No JSON, no owners: nothing is called dangling.
+func (m *Model) prOwners() map[int]string {
+	out := map[int]string{}
+	d := m.ov.doc
+	if d == nil {
+		return out
+	}
+	for _, w := range d.Waiting {
+		if w.PR != 0 {
+			out[w.PR] = "you (waiting)"
+		}
+	}
+	for _, k := range d.Kids {
+		if k.PR != 0 {
+			out[k.PR] = k.Name
+		}
+	}
+	for n, o := range d.Owners {
+		var pr int
+		if _, err := fmt.Sscanf(strings.TrimPrefix(n, "#"), "%d", &pr); err == nil && pr != 0 && o != "" {
+			out[pr] = o
+		}
+	}
+	for k, v := range out {
+		out[k] = clean1(v)
+	}
+	return out
 }
 
 type liveWait struct {
@@ -512,7 +556,7 @@ func (m *Model) liveWaiting(listed []nilsson.Waiting) []liveWait {
 	return out
 }
 
-// isWizardTab reports whether label is a tab herr-nilsson opened for the user's
+// isWizardTab reports whether label is a tab lille-gubben opened for the user's
 // own steps ("wizard: <slug>" or "you: <task>").
 func isWizardTab(label string) bool {
 	l := strings.ToLower(label)

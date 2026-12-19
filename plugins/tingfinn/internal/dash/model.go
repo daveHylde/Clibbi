@@ -50,9 +50,11 @@ type Model struct {
 
 	// RunsTrain: this dashboard runs the merge train, so quitting stops it.
 	RunsTrain bool
+	// Remind re-pings the user about the first waiting item; nil = never.
+	Remind *Reminder
 }
 
-// New returns the dashboard for repo ("owner/name") reading herr-nilsson's JSON
+// New returns the dashboard for repo ("owner/name") reading lille-gubben's board JSON
 // at path ("" = none).
 func New(c *gh.Client, repo, path string) *Model {
 	return &Model{c: c, repo: repo, herdr: nilsson.Herdr{Run: nilsson.ExecHerdr}, ov: ovState{path: path}, w: 80, h: 24, cur: -1}
@@ -98,7 +100,7 @@ func (m *Model) ovOnTick() tea.Cmd {
 	m.ov.ticks++
 	m.ovFiles(false)
 	m.ovRebuild() // relative times move
-	return tea.Batch(m.ovTickCmd(), m.ovLoad(m.ov.ticks%ovLocalEvery == 0, m.ov.ticks%ovSlowEvery == 0))
+	return tea.Batch(m.ovTickCmd(), m.ovLoad(m.ov.ticks%ovLocalEvery == 0, m.ov.ticks%ovSlowEvery == 0), m.remindCmd())
 }
 
 // nilssonAgent is herr-nilsson's agent name, from the JSON's repo when it names one.
@@ -121,7 +123,7 @@ func (m *Model) nilssonTeller() (string, func(context.Context, string) error) {
 	return m.teller(m.nilssonAgent())
 }
 
-// gubbenTeller is nilssonTeller for lille-gubben, herr-nilsson's worker.
+// gubbenTeller is nilssonTeller for lille-gubben, head of operations.
 func (m *Model) gubbenTeller() (string, func(context.Context, string) error) {
 	return m.teller(m.agentFor(nilsson.LilleGubbenAgent))
 }

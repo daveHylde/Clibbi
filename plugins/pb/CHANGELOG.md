@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.28.0 - 2026-12-19
+
+- New `/pb:lille-gubben`, head of operations for one repo: herr-nilsson starts it in the pane beside it. It does the
+  intake ("is anyone on it?"), dispatches every task (a background subagent in its own worktree for a ticket, at most 3
+  at once, or a session in a tab of its own for work that must outlive it or runs long), roll-calls and answers the
+  workers, runs the merge train (`--notify lille-gubben-<repo>`; queued PRs move over on start), cleans up, and is the
+  only writer of the ledger and the board JSON, recording every subagent's ID, branch and PR at spawn. It never asks,
+  pings or notifies you: it escalates to herr-nilsson (`decide: …` with its recommendation) and mails it new waiting
+  items. Each Drive pass starts from `tingfinn snapshot` and makes sure nothing dangles: every open PR, worktree and
+  tab has an owner. On start it takes over a run from the ledger, reconciling it with live agents, PRs, worktrees and
+  the train.
+- `herr-nilsson` is your PA and the one agent you talk to: it passes your asks to lille-gubben verbatim, answers its
+  escalations, and takes you through what waits on you one item at a time, with its recommendation, pinging you only
+  when the queue goes from empty to non-empty. Roll call, the merge train, Drive, ticket tabs, wizards and Cleanup moved
+  to lille-gubben.
+- After a compaction, a session holding a `herr-nilsson-*` or `lille-gubben-*` inbox is told to re-read its skill and
+  the ledger (`mail.sh role-reminder`, a `SessionStart` hook on `compact`).
+
 ## 0.27.0 - 2026-12-19
 
 - `herr-nilsson`: its tab is three panes: herr-nilsson on the left, the pane you talk to; on the right, half and half,

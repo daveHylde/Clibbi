@@ -2,6 +2,9 @@
   "hooks": {
     "Stop": [
       { "hooks": [ { "type": "command", "command": "bash \"${CLAUDE_PLUGIN_ROOT}/skills/herr-nilsson/mail.sh\" stop-hook", "timeout": 10 } ] }
+    ],
+    "SessionStart": [
+      { "matcher": "compact", "hooks": [ { "type": "command", "command": "bash \"${CLAUDE_PLUGIN_ROOT}/skills/herr-nilsson/mail.sh\" role-reminder", "timeout": 10 } ] }
     ]
   }
 }

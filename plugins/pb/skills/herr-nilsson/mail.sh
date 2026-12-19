@@ -8,6 +8,9 @@
 #   mail.sh wait <name>          block until mail arrives, then take it
 #   mail.sh stop-hook            Claude Code Stop hook: mail waiting for this pane's mailbox blocks the stop,
 #                                handing the messages to the session as the reason
+#   mail.sh role-reminder        Claude Code SessionStart hook (after compaction): for each herr-nilsson-* or
+#                                lille-gubben-* mailbox this pane claimed, tell the session to re-read its skill
+#                                and the ledger, since the summary may have dropped them
 #
 # A mailbox is ${XDG_STATE_HOME:-~/.local/state}/herr-nilsson/mail/<name>/ with `pane`, `tmp/`, `new/`, `cur/`.
 # A message is written to tmp/ and moved into new/; take moves it to cur/ before reading it, so two readers never
@@ -17,7 +20,7 @@ set -uo pipefail
 root="${XDG_STATE_HOME:-$HOME/.local/state}/herr-nilsson/mail"
 
 usage() {
-  sed -n '5,10p' "$0" | sed 's/^# \{0,1\}//' >&2
+  sed -n '5,13p' "$0" | sed 's/^# \{0,1\}//' >&2
   exit 2
 }
 
@@ -81,6 +84,27 @@ case "$cmd" in
       jq -n --arg r "Mail for $name (it arrived while you worked; handle it, then make sure \`mail.sh wait $name\` runs in the background):
 $msgs" '{decision: "block", reason: $r}'
       exit 0
+    done
+    exit 0
+    ;;
+  role-reminder)
+    input=$(cat)
+    [ -n "${HERDR_PANE_ID-}" ] && [ -d "$root" ] || exit 0
+    cwd=$(jq -r '.cwd // empty' <<<"$input" 2>/dev/null)
+    url=$(git -C "${cwd:-.}" remote get-url origin 2>/dev/null)
+    owner_repo=$(sed -E 's#\.git$##; s#^.*[:/]([^/:]+)/([^/]+)$#\1_\2#' <<<"$url")
+    [ -n "$url" ] && [ "$owner_repo" != "$url" ] || owner_repo='<owner_repo>'
+    skills=$(cd "$(dirname "$0")/.." && pwd)
+    for p in "$root"/*/pane; do
+      [ -f "$p" ] && [ "$(cat "$p" 2>/dev/null)" = "$HERDR_PANE_ID" ] || continue
+      name=$(basename "$(dirname "$p")")
+      case "$name" in
+        herr-nilsson-*) skill="$skills/herr-nilsson/SKILL.md" ;;
+        lille-gubben-*) skill="$skills/lille-gubben/SKILL.md" ;;
+        *) continue ;;
+      esac
+      printf 'Compacted: re-read `%s` (you are %s) and the ledger `~/.claude/herr-nilsson/%s.md`, then continue. The summary may have dropped your rules, worker IDs and addresses; the ledger on disk holds them. Keep exactly one `%s wait %s` running in the background.\n' \
+        "$skill" "$name" "$owner_repo" "$0" "$name"
     done
     exit 0
     ;;
