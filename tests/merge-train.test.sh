@@ -14,6 +14,7 @@ echo "$*" >>"$T/gh.log"
 q=. f=""
 args=("$@")
 for i in "${!args[@]}"; do [ "${args[$i]}" = -q ] && q=${args[$((i + 1))]}; done
+[ "$1 $2" = "pr list" ] && [ -f "$T/gh/fail-list" ] && exit 1
 case "$1 $2" in
   "repo view") f=repo.json ;;
   "pr list") f=prs.json ;;
@@ -77,6 +78,19 @@ test_a_conflicting_pr_is_pulled() {
   grep -q 'conflicts with main' "$T/herdr.log" || fail "conflict not reported"
 }
 
+test_a_needs_human_pr_is_held_for_verification() {
+  setup_train
+  echo "[$(pr 9 CLEAN | jq -c '.labels = [{"name":"needs-human"}]'), $(pr 12 BEHIND)]" >"$T/gh/prs.json"
+  checks 9 pass; checks 12 pass
+  run_train
+  grep -qx 'pr merge 9 --disable-auto' "$T/gh.log" || fail "did not pull needs-human #9: $(cat "$T/gh.log")"
+  grep -qF 'pulled #9 from the train: it is labelled needs-human: a human verifies it first. Auto-merge is off; queue it again once approved.' "$T/herdr.log" ||
+    fail "hold not reported: $(cat "$T/herdr.log")"
+  grep -qx 'pr update-branch 12' "$T/gh.log" || fail "the train stopped for the held PR"
+  grep -q 'disable-auto' <<<"$(grep -v 'merge 9' "$T/gh.log")" && fail "pulled another PR"
+  true
+}
+
 test_a_green_but_blocked_pr_is_pulled_after_three_rounds() {
   setup_train
   echo "[$(pr 9 BLOCKED)]" >"$T/gh/prs.json"
@@ -96,6 +110,16 @@ test_reports_a_merge() {
   echo '{"state":"MERGED"}' >"$T/gh/view-9.json"
   run_train
   grep -q 'agent prompt overseer .*merged #9' "$T/herdr.log" || fail "merge not reported: $(cat "$T/herdr.log")"
+}
+
+test_reports_into_a_claimed_herr_nilsson_inbox_not_the_pane() {
+  setup_train
+  XDG_STATE_HOME="$T/state" HERDR_PANE_ID=w1:p1 "$REPO/plugins/pb/skills/herr-nilsson/mail.sh" claim overseer
+  echo "[$(pr 9 DIRTY)]" >"$T/gh/prs.json"
+  run_train
+  grep -q 'agent prompt overseer' "$T/herdr.log" 2>/dev/null && fail "report typed into the pane"
+  OUT=$(XDG_STATE_HOME="$T/state" "$REPO/plugins/pb/skills/herr-nilsson/mail.sh" take overseer)
+  expect_contains "$OUT" "from merge-train (o/r): pulled #9"
 }
 
 test_keeps_a_report_the_busy_overseer_refused_for_the_next_round() {
@@ -181,4 +205,39 @@ test_a_pr_that_merges_on_enqueue_is_still_reported() {
   echo '[]' >"$T/gh/prs.json"
   run_train
   grep -q '^agent prompt kid9 .*merged #9' "$T/herdr.log" || fail "merge not reported: $(cat "$T/herdr.log" 2>/dev/null)"
+}
+
+# status.json: the train's state for herr-nilsson's dashboard (tingfinn).
+status() { jq -c "$1" "$T/state/merge-train/o_r/status.json"; }
+
+test_writes_status_json_in_landing_order() {
+  setup_train
+  echo "[$(pr 12 BEHIND), $(pr 11 CLEAN), $(pr 9 BLOCKED)]" >"$T/gh/prs.json"
+  checks 9 pass pending; checks 11 pass
+  run_train
+  expect_eq "$(status '[.queue[] | [.pr, .merge_state, .ci, .notify]]')" \
+    '[[9,"BLOCKED","running","overseer"],[11,"CLEAN","passing","overseer"],[12,"BEHIND","","overseer"]]'
+  expect_eq "$(status '[.version, .repo, .next, .running]')" '[1,"o/r",9,false]'
+}
+
+test_status_json_records_pulls_and_merges() {
+  setup_train
+  echo "[$(pr 9 DIRTY), $(pr 12 CLEAN)]" >"$T/gh/prs.json"
+  checks 12 pass
+  run_train
+  expect_eq "$(status '[.queue[].pr, .last_pulled.pr, .last_pulled.reason]')" '[12,9,"it conflicts with main"]'
+  echo '[]' >"$T/gh/prs.json"
+  echo '{"state":"MERGED"}' >"$T/gh/view-12.json"
+  run_train
+  expect_eq "$(status '[.queue, .next, .last_merged.pr, .last_pulled.pr]')" '[[],0,12,9]'
+}
+
+test_status_json_keeps_the_last_queue_when_the_list_fails() {
+  setup_train
+  echo "[$(pr 11 CLEAN)]" >"$T/gh/prs.json"
+  checks 11 pass
+  run_train
+  touch "$T/gh/fail-list"
+  run_train
+  expect_eq "$(status '[.queue[].pr, .next, .running]')" '[11,11,false]'
 }

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.1 - 2026-12-19
+
+- Under pi (`AI_AGENT=pi`) the SessionStart hook prints nothing: pi has its own verify gate (Pibbi `task_done`).
+
 ## 0.9.0 - 2026-12-17
 
 - Background reviewers: a launch stub (`Async agent launched … agentId: <id>`) no longer reads as a report with no

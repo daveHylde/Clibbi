@@ -30,10 +30,31 @@ test_injects_every_rule_under_10000_chars() {
   [ "${#CTX}" -lt 10000 ] || fail "context is ${#CTX} chars"
 }
 
+# Under pi (AI_AGENT=pi, inherited through the claude-bridge) Pibbi's core-rules carry the same rules.
+test_prints_nothing_under_pi() {
+  AI_AGENT=pi rules
+  expect_empty "$OUT"
+}
+
+test_injects_the_rules_under_another_agent() {
+  for a in claude-code claude-code_2-1-353_agent pi-mono PI; do
+    AI_AGENT=$a rules
+    for t in "${TITLES[@]}"; do expect_contains "$CTX" "## $t"; done
+  done
+}
+
 test_includes_the_pre_edit_orientation_rule() {
   rules
   expect_contains "$CTX" "orientation before an edit (references, consumers"
   expect_contains "$CTX" "one Explore call with a combined brief"
+}
+
+# Finished work leaves nothing behind (#109): once, inside the worktree rule.
+test_includes_the_cleanup_rule_once() {
+  rules
+  local r="Finished work leaves nothing behind: stop subagents (idle teammates and background agents too: TaskStop) and background processes you started, delete your temp files, remove worktrees whose branch merged or was dropped; an unshipped branch's worktree stays."
+  expect_contains "$CTX" "$r"
+  expect_eq "$(grep -cF 'Finished work leaves nothing behind' <<<"$CTX")" 1
 }
 
 test_skips_a_rule_the_user_claude_md_has() {

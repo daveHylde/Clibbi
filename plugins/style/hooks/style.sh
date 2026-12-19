@@ -4,6 +4,9 @@
 # rules/*.md, every CLAUDE.md / CLAUDE.local.md / .claude/CLAUDE.md / .claude/rules/*.md / AGENTS.md
 # from cwd up to /, and the files those @import. Matching ignores case, backticks and runs of whitespace.
 # An opt-in rule ("optIn": ENV_VAR) ships only when that variable is 1, e.g. from settings.json "env".
+# Under pi (AI_AGENT=pi, which the claude-bridge passes to Claude Code and its hooks) it prints nothing:
+# Pibbi's core-rules already put the same rules in pi's system prompt.
+[ "${AI_AGENT-}" = pi ] && exit 0
 input=$(cat)
 event=$(jq -r '.hook_event_name // "SessionStart"' <<<"$input")
 cwd=$(jq -r '.cwd // empty' <<<"$input"); cwd=$(realpath -m "${cwd:-$PWD}")

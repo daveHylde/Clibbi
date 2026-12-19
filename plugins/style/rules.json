@@ -10,7 +10,8 @@
       "Change repos only in a worktree on its own branch, even a one-line fix; the primary checkout stays clean. Read-only work may happen anywhere.",
       "Use the repo's worktree tool (e.g. `wt`), never raw `git worktree` around it, and work at the path it reports. No git repo or no such tool: stop and ask.",
       "A repo a loaded context file exempts (live config such as dotfiles) is changed as that file says.",
-      "After a merge to main, if the repo installs a local binary, rebuild it from the main checkout."
+      "After a merge to main, if the repo installs a local binary, rebuild it from the main checkout.",
+      "Finished work leaves nothing behind: stop subagents (idle teammates and background agents too: TaskStop) and background processes you started, delete your temp files, remove worktrees whose branch merged or was dropped; an unshipped branch's worktree stays."
     ]
   },
   {

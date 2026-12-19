@@ -1,5 +1,146 @@
 # Changelog
 
+## 0.32.0 - 2026-12-19
+
+- lille-gubben mails herr-nilsson only what needs it or you: `decide:`, `waiting:` steps for you, one `done:`
+  summary per finished spec or goal (everything routine that happened for it), incidents and risks, `idle` when
+  nothing waits on you, and answers to asks. Routine merges, starts, cleanups, installs and relays stay on the board.
+- herr-nilsson tells you only what has CEO value; when nothing waits on you it offers triage items (needs-triage,
+  ready-for-human, stale ready-for-agent) in one question card.
+
+## 0.31.1 - 2026-12-19
+
+- The verify wizard and its result file live in `~/.claude/herr-nilsson/<owner_repo>.wizards/`, next to the board's
+  other wizards, not in `/tmp`: a reboot no longer loses a wizard you have not run yet.
+
+## 0.31.0 - 2026-12-19
+
+- Verification before a spec merges: a spec PR whose spec or PR is labelled `needs-human` (any merge mode), or any
+  spec PR in manual mode (`none`, or one `safe-only` asks about), waits for you. The implementation session writes a
+  verify wizard from the acceptance criteria and the diff (what changed, where to look, what to see, visual checks
+  first, then approve or reject); lille-gubben spins the PR head up locally (`spin-up-local`, capacity-aware), opens
+  it in tab `verify #<n> <slug>` with the env's URLs, and herr-nilsson puts it in your queue. Approve → the
+  `needs-human` label comes off the issue and PR, the PR goes on the train, the env stops; reject → your reason goes
+  back to the implementation session as fix work, then a fresh round.
+- New flag label `needs-human` ("agents implement; a human verifies before merge", not `ready-for-human`): in the
+  triage-labels mapping; spec sessions ask whether a spec needs it (`spec-n-ticket` step 3).
+- `merge-train`: a queued PR labelled `needs-human` is pulled (`it is labelled needs-human: a human verifies it
+  first`), so it never lands unverified.
+
+## 0.30.0 - 2026-12-19
+
+- No fixed concurrency caps: lille-gubben's "at most 2 implementation sessions" and spec-owner's "at most 2 ticket
+  agents" are gone. New `lille-gubben/capacity.sh` prints the machine's headroom in one line (heavy slots and line,
+  recent heavy waits, CPU pressure, free memory, agents.slice) and a verdict, exit 0 `go` / 1 `hold`; thresholds
+  `CAPACITY_PSI_MAX`, `CAPACITY_MEM_MIN_GB`, `CAPACITY_WAIT_MAX_S`. lille-gubben starts the next approved spec or
+  standalone ticket while it says `go` and queues the rest on the board's plan with the reason; implementation
+  sessions start each ticket subagent the same way.
+- lille-gubben keeps nothing stuck, stale or idle: its inbox wait (`mail.sh wait <name> 300`, new optional timeout)
+  wakes it every 5 minutes for a Drive pass that nudges idle or silent sessions, restarts dead ones, answers what
+  blocks them, starts ready approved work and cleans up finished work. herr-nilsson starts tingfinn with
+  `--capacity`.
+- `/implement` is internal to `/implement-spec`: only an implementation session starts it, handing one ticket to its
+  ticket subagent. Everything lille-gubben implements goes through `/implement-spec`; a lone ticket is a one-ticket
+  spec. Spec sessions always start on `/pb:grill-with-docs`.
+
+## 0.29.0 - 2026-12-19
+
+- Messages follow an org chart: you ↔ herr-nilsson ↔ lille-gubben ↔ implementation sessions ↔ their ticket
+  subagents, plus you ↔ your spec sessions, which report to herr-nilsson. You may still talk to lille-gubben in its
+  pane (it tells herr-nilsson in one line). Nobody skips a level; only herr-nilsson notifies you.
+- `herr-nilsson` starts a **spec session** of your own per topic (tab `grill <slug>`, agent `grill-<slug>`, on
+  `/pb:grill-with-docs` then `/pb:spec-n-ticket`), never grills or writes specs itself, forwards its `spec #<n>
+  ready` to lille-gubben and closes the tab when you are done. It owns every open issue not ready for an agent and
+  takes you through them one at a time until what you want done is ready-for-agent (label names from
+  `docs/agents/triage-labels.md`).
+- `lille-gubben` implements specs: it owns ready-for-agent issues, asks (through herr-nilsson) before starting a spec,
+  picks up a standalone ready-for-agent ticket without asking, and hands each to an implementation session
+  (`spec<n>-owner`, tab `spec #<n> <slug>`, `/implement-spec <n> subagents`; at most 2 at once). It no longer runs
+  implementer subagents itself.
+- `spec-owner`: a session started by lille-gubben runs in subagents mode without the ask card, never addresses you,
+  reports `ready #<pr>`, `stuck: …` and `decide: …` to lille-gubben by mail, and escalates its tickets' questions one
+  level up. `spec-n-ticket` notes that a spec session reports its spec as its kickoff says.
+
+## 0.28.0 - 2026-12-19
+
+- New `/pb:lille-gubben`, head of operations for one repo: herr-nilsson starts it in the pane beside it. It does the
+  intake ("is anyone on it?"), dispatches every task (a background subagent in its own worktree for a ticket, at most 3
+  at once, or a session in a tab of its own for work that must outlive it or runs long), roll-calls and answers the
+  workers, runs the merge train (`--notify lille-gubben-<repo>`; queued PRs move over on start), cleans up, and is the
+  only writer of the ledger and the board JSON, recording every subagent's ID, branch and PR at spawn. It never asks,
+  pings or notifies you: it escalates to herr-nilsson (`decide: …` with its recommendation) and mails it new waiting
+  items. Each Drive pass starts from `tingfinn snapshot` and makes sure nothing dangles: every open PR, worktree and
+  tab has an owner. On start it takes over a run from the ledger, reconciling it with live agents, PRs, worktrees and
+  the train.
+- `herr-nilsson` is your PA and the one agent you talk to: it passes your asks to lille-gubben verbatim, answers its
+  escalations, and takes you through what waits on you one item at a time, with its recommendation, pinging you only
+  when the queue goes from empty to non-empty. Roll call, the merge train, Drive, ticket tabs, wizards and Cleanup moved
+  to lille-gubben.
+- After a compaction, a session holding a `herr-nilsson-*` or `lille-gubben-*` inbox is told to re-read its skill and
+  the ledger (`mail.sh role-reminder`, a `SessionStart` hook on `compact`).
+
+## 0.27.0 - 2026-12-19
+
+- `herr-nilsson`: its tab is three panes: herr-nilsson on the left, the pane you talk to; on the right, half and half,
+  **lille-gubben** above **tingfinn** (the dashboard pane, until now labelled `dashboard`). lille-gubben
+  (`lille-gubben-<repo>`) is herr-nilsson's standing worker and the default session for delegated one-off work
+  (triage, research, investigation, grilling, issues): you can talk to it in its pane, it writes no code, takes mail
+  through its own inbox (`mail.sh claim lille-gubben-<repo>`) and reports to herr-nilsson by mail. It is no kid: no
+  roll call. Code, long or parallel work still get a tab of their own. An old `dashboard` pane is replaced on start.
+- `herr-nilsson`: its dashboard program is `tingfinn` (was `nilsson-dash`): it builds
+  `${XDG_CACHE_HOME:-~/.cache}/tingfinn/plugin/build.sh` and points to `tingfinn@clibbi` when that is missing. A pane
+  still running `nilsson-dash` is quit and restarted as tingfinn.
+- `herr-nilsson`: tingfinn's `M` gives lille-gubben a task about the selected row straight from you; lille-gubben does
+  it and reports to herr-nilsson. `N` sends the row to herr-nilsson.
+
+## 0.26.0 - 2026-12-19
+
+- `herr-nilsson` does no work itself: code, triage, investigation, grilling, issue and PR writing and any lookup past
+  the ledger, issues, PR state and docs run in another session (the kid whose goal it serves, or one it starts in a tab
+  of its own; anything with a human in the loop is a session the user talks to in its tab; a subagent only
+  for a bounded, read-only fact it needs for a call, in the background). It keeps the overview, answers and unblocks kids, and decides everything short of an
+  executive decision, which goes to the user with its recommendation.
+
+## 0.25.0 - 2026-12-19
+
+- `herr-nilsson`: takes `user about <what> (<row>)` from the dashboard's `M` as a message about that row.
+- `hr-nilson` is now `herr-nilsson` (`/pb:herr-nilsson`, agent `herr-nilsson-<repo>`, ledger
+  `~/.claude/herr-nilsson/`). On start it moves the old ledger, dashboard JSON and wizards over, re-points PRs queued
+  under `hr-nilson-<repo>` or `daddy-<repo>`, and refuses while an agent under any of those names runs. Its dashboard
+  plugin is now `nilsson-dash@clibbi`.
+- `herr-nilsson` has an inbox (`skills/herr-nilsson/mail.sh`): kids, the merge train, wizards and the dashboard send
+  to it with `mail.sh send` instead of `herdr agent prompt`, which typed into its pane and got mixed into whatever the
+  user was writing there. herr-nilsson reads mail through a background `mail.sh wait`, and a new pb Stop hook hands it
+  mail that lands mid-turn. `merge-train.sh` reports into a claimed inbox, else through herdr as before.
+- `herr-nilsson`: cleans up after finished work. The roll call asks kids to `wt remove -D`, report `cleaned #N` and
+  exit once merged; a new Cleanup step re-prompts a lingering session, removes a leftover local worktree when its PR
+  is merged or closed and it is clean (else puts it on Waiting on you), closes the kid's, ticket's or wizard's tab and
+  deletes their files. Drive flags leftovers; Finish waits for Cleanup.
+
+## 0.24.1 - 2026-12-18
+
+- `hr-nilson`: restarts the dashboard whenever its train is not running, not only after the 12 h stop.
+
+## 0.24.0 - 2026-12-18
+
+- `hr-nilson`: the merge train runs as the dashboard's child (nilson-dash 0.3.0 `--train`), no longer in a tab of its
+  own; "make sure the train runs" checks the dashboard pane. Without a dashboard, `enqueue` starts the train as before.
+
+## 0.23.1 - 2026-12-18
+
+- `hr-nilson`: the dashboard JSON drops `end_goal` (nilson-dash 0.2.0 no longer shows it); the ledger keeps the end goal.
+
+## 0.23.0 - 2026-12-18
+
+- `hr-nilson`: the overview pane is now a dashboard, the new `nilson-dash` plugin, which reads tabs, open PRs, the
+  merge train and needs-triage live; hr-nilson writes only its judgement (end goal, merge mode, waiting on you, each
+  kid's next step, the plan) to `~/.claude/hr-nilson/<owner_repo>.nilson.json`. From the dashboard the user enqueues
+  and dequeues PRs, answers waiting items, messages kids and sets the merge mode; hr-nilson handles the resulting
+  `user: …` prompts. `overview.md` and `overview.sh` are gone; the dashboard needs the `nilson-dash` plugin and Go.
+- `merge-train`: the train writes `status.json` in its state dir at start, after each round and on exit: running,
+  the queue in landing order with each PR's merge state, CI and report target, the next to land, the last merged and
+  pulled.
+
 ## 0.22.0 - 2026-12-18
 
 - `daddy` is renamed `hr-nilson` (`/pb:hr-nilson`): its agent name and tab label are `hr-nilson-<repo>`, its ledger and

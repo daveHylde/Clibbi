@@ -21,5 +21,15 @@ Run `/to-tickets` on the spec from step 1, the same way: the `Skill` tool, or, i
 to type `/to-tickets` and follow it.
 
 
+## 3. Needs a human to verify?
+
+Ask the user once (`AskUserQuestion`) whether the spec needs human verification before it merges: recommend yes for
+any UI or visual change and any user-facing behaviour. On yes, label the spec issue `needs-human` (the flag's label in
+`docs/agents/triage-labels.md`, else `needs-human`; create it when missing, as `setup-matt-pocock-skills`'
+`triage-labels.md` shows): `gh issue edit <spec> --add-label needs-human`. Its PR then waits for the user's approval in
+a verification wizard, whatever the merge mode.
+
 Done when the spec and its tickets are published. Close with the spec link and one line per ticket link, then stop:
-no code and no implementation kickoff or handoff; the user starts implementation in a session of their own.
+no code and no implementation kickoff or handoff. A spec session herr-nilsson started reports the spec as its kickoff
+says (`spec #<n> ready <url>` to herr-nilsson, which hands it to lille-gubben to implement); otherwise the user starts
+implementation in a session of their own.

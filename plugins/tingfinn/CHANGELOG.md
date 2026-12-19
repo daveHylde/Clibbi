@@ -1,0 +1,85 @@
+# Changelog
+
+## 0.9.0 - 2026-12-19
+
+- A PR labelled `needs-human` is held for verification: `⏸`, state `held for verification`, owner `verification`
+  (never dangling). Open PRs now carry their labels.
+
+## 0.8.0 - 2026-12-19
+
+- `--capacity <capacity.sh>` shows lille-gubben's capacity line (heavy slots, CPU pressure, free memory, verdict) as
+  the board's first line, red on `hold`, and as `snapshot`'s second line; herr-nilsson starts tingfinn with it.
+- Same code as Pibbi's tingfinn: `snapshot` prints Markdown (one `##` heading per section); kids drop the subagent
+  fields (`kind`, `id`): ticket subagents are their implementation session's business; `owners` is keyed by PR number.
+
+## 0.7.0 - 2026-12-19
+
+- `m` is gone: no key messages a kid or an implementation session directly; messages follow the org chart.
+- Kids carry a `role` (`spec` for your spec sessions, `implementation` for spec owners), shown on their line.
+- Needs triage is marked as herr-nilsson's input.
+
+## 0.6.0 - 2026-12-19
+
+- You talk to herr-nilsson only: `M` and `a` go to herr-nilsson; `N` is gone. `e`, `x` and `t` are work orders to
+  lille-gubben, head of operations, and the train `--train` runs reports to `lille-gubben-<repo>`.
+- `tingfinn snapshot` prints the board once as plain text (the screen's sections and rows) and exits.
+- Open PRs show their owner; one with no owner (no kid, `owners` entry or waiting item holds it, and the train does not)
+  is **dangling**: a red `!`.
+- `--remind <duration>` (default `2h`, `0` off) re-pings you about the first waiting item while it waits, pointing to
+  herr-nilsson's pane; never per item, never twice within a minute.
+- The nilsson JSON, now written by lille-gubben, gains `owners`, `waiting[].pr` and, for subagent workers,
+  `kids[].kind`, `id` and `branch`.
+
+## 0.5.0 - 2026-12-19
+
+- Renamed from `nilsson-dash` to `tingfinn`, after the pane it runs in beside herr-nilsson: plugin `tingfinn@clibbi`,
+  cache dir `${XDG_CACHE_HOME:-~/.cache}/tingfinn/`, binary `tingfinn`. Enable `tingfinn@clibbi` in place of
+  `nilsson-dash@clibbi`. The `--nilsson` flag and `<owner_repo>.nilsson.json` keep their names.
+- `M` messages lille-gubben (`lille-gubben-<repo>`), herr-nilsson's worker, about the selected row, through its inbox
+  when claimed, else `herdr agent prompt`; the new `N` does the same to herr-nilsson. `e`, `x`, `a` and `t` still go to
+  herr-nilsson.
+
+## 0.4.0 - 2026-12-19
+
+- `M` messages herr-nilsson about the selected row: the message starts `user about <what it is> (<the row as
+  shown>)`, naming the waiting item, PR, issue, kid or tab, so you need not retype which task you mean.
+- Renamed from `nilson-dash`, for herr-nilsson (was hr-nilson): plugin `nilsson-dash@clibbi`, cache dir
+  `${XDG_CACHE_HOME:-~/.cache}/nilsson-dash/`, flag `--nilsson` and `<owner_repo>.nilsson.json`. `--nilson` still works
+  for this release. Enable `nilsson-dash@clibbi` in place of `nilson-dash@clibbi`.
+- Messages to herr-nilsson (enqueue, dequeue, answer, merge mode, `M`) go into its inbox when it has claimed one,
+  so they never type into its input field while the user writes there; without an inbox they go through herdr as
+  before.
+
+## 0.3.1 - 2026-12-18
+
+- A lock wait after a refused start reports "another merge train runs" again.
+
+## 0.3.0 - 2026-12-18
+
+- `--train <merge-train.sh>` runs the repo's merge train as the dashboard's child: started with it (or once another
+  train holding the lock stops), restarted after an early exit but not after its 12 h stop (3 refusals in a row end it), stopped on quit. `q` asks
+  first while the train has PRs queued. Its exits show on the status line; its output goes to `train.log`.
+
+## 0.2.0 - 2026-12-18
+
+- Tabs lead with each agent's herdr state as a coloured mark in herdr's colours: working, blocked, done, idle,
+  unknown.
+- Open PRs are one line each, cut to fit, `#n title (author) · states`, led by a coloured mark for the most pressing state; the
+  `next:` line below each PR is gone.
+- Fix: the keys that message hr-nilson resolve its name before the message goes out, no longer reading the
+  dashboard's state from another goroutine.
+- The end-goal line under the header is gone, and `end_goal` leaves the nilson JSON; the merge mode line stays.
+
+## 0.1.1 - 2026-12-18
+
+- Fix: the merge train no longer shows "stopped" while it runs on btrfs. The lock is found by its inode in
+  `/proc/locks` (btrfs reports another device there than `stat` does), confirmed by the holder's open files.
+
+## 0.1.0 - 2026-12-18
+
+- First release: `/pb:hr-nilson`'s dashboard as its own terminal UI (Go, built on first use by `build.sh`).
+  Shows what waits on you, the repo's herdr tabs on every machine, open PRs with their merge-train state, the plan,
+  `needs-triage` issues and the merge train. Keys enqueue and dequeue PRs, answer waiting items, message a kid or
+  hr-nilson and set the merge mode; enter opens the row's tab, PR or issue.
+- A SessionStart hook links the plugin to `${XDG_CACHE_HOME:-~/.cache}/nilson-dash/plugin`, where hr-nilson finds
+  `build.sh`.

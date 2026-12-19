@@ -20,6 +20,13 @@ jobs:
           for p in plugins/*/; do claude plugin validate "$p"; done
       - name: Hook tests
         run: tests/run.sh
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: plugins/tingfinn/go.mod
+          cache-dependency-path: plugins/tingfinn/go.sum
+      - name: tingfinn tests
+        working-directory: plugins/tingfinn
+        run: go vet ./... && go test ./...
       - name: Mod tests
         run: claude plugin test plugins/sitrep
       - name: No private names or emails
