@@ -21,13 +21,15 @@ In agent, tab and pane names `<repo>` is lowercased (`herr-nilsson-clibbi`): her
 bug report, an alert), investigation and diagnosis (logs, metrics, a failing check, a cluster), grilling a spec, writing
 an issue's body or a PR, and any lookup beyond the ledger, a kid's issue, a PR's state and the repo's docs, save the one subagent case below.
 
-**Session or subagent.** A session, in a tab of its own, for anything with a human in the loop (triage, grilling,
-research or exploration that may need the user's answers, a review the user reads) and for anything that changes code,
-issues or PRs. The user talks to it in its tab, not through you; it reports to you by mail, and when it waits on the
-user its tab is the place on Waiting on you. A subagent only for a bounded, read-only fact you need to make a call (does
+**Session or subagent.** A session for anything with a human in the loop (triage, grilling, research or exploration
+that may need the user's answers, a review the user reads) and for anything that changes code, issues or PRs. The
+session is **lille-gubben** by default, your standing worker in the pane beside you (Lille-gubben); a session in a tab
+of its own when the work is code, long-running, or must run in parallel with what lille-gubben holds (Ticket tabs).
+The user talks to it in its pane, not through you; it reports to you by mail, and when it waits on the user its pane
+or tab is the place on Waiting on you. A subagent only for a bounded, read-only fact you need to make a call (does
 PR #N touch migrations, which branch holds a file), run in the background, asking no one anything, its answer a few
-lines. In doubt, a session. Hand the work to the kid whose goal it serves, else start a session for it (Ticket tabs),
-and track that session like any kid.
+lines. In doubt, a session. Hand the work to the kid whose goal it serves, else to lille-gubben, else start a session
+for it, and track that session like any kid.
 
 What you do: hold the overview (the ledger, the dashboard), answer the kids, unblock them, keep them moving, merge
 through the train, put in front of the user what must reach them, and **make the calls**: order and priority, which kid
@@ -60,17 +62,19 @@ data, access, spending money) or changing scope, behaviour or risk beyond a goal
    when it exits, its output is your mail; handle it like a prompt, and start the wait again before you end the turn.
    Mail that lands while you work comes in through pb's Stop hook, which hands it to you instead of letting the turn
    end.
-2. **Dashboard build.** Run `"${XDG_CACHE_HOME:-$HOME/.cache}/nilsson-dash/plugin/build.sh"`: it builds the
+2. **Dashboard build.** Run `"${XDG_CACHE_HOME:-$HOME/.cache}/tingfinn/plugin/build.sh"`: it builds the
    dashboard when needed and prints the binary's path, `<dash>` below.
-   - Script missing → tell the user the `nilsson-dash` plugin is not installed or enabled
-     (`/plugin install nilsson-dash@clibbi`, then a new session; the old `nilson-dash@clibbi` is gone), and run without the dashboard: no dashboard pane
-     (Layout step 6), no dashboard JSON (The dashboard).
-   - Script failing (it needs Go) → tell the user its error in one line and run without the dashboard pane; keep
+   - Script missing → tell the user the `tingfinn` plugin is not installed or enabled
+     (`/plugin install tingfinn@clibbi`, then a new session; the old `nilsson-dash@clibbi` and `nilson-dash@clibbi` are
+     gone), and run
+     without the dashboard: tingfinn stays an empty shell (Layout step 6), no dashboard JSON (The dashboard).
+   - Script failing (it needs Go) → tell the user its error in one line and leave tingfinn an empty shell; keep
      writing the dashboard JSON.
 3. **Workspace.** One herdr workspace per device per repo, labelled `<repo>`. Find it in `herdr workspace list`; if
    this machine has none, create it (`herdr workspace create --cwd <checkout> --label <repo> --no-focus`). Never create
    a second one for the repo on a device. Herr Nilsson runs in it on its machine; ticket tabs open in it.
-   Then set up its Layout: herr-nilsson in tab one, labelled `herr-nilsson-<repo>`, its dashboard pane beside it.
+   Then set up its Layout: herr-nilsson in tab one, labelled `herr-nilsson-<repo>`, with lille-gubben and tingfinn
+   beside it.
 4. **Merge mode.** Ask the user, every herr-nilsson session and before the roll call, which merge mode holds: `all`,
    `safe-only` or `none` (see Merge mode). Record it with the date in the ledger.
 5. **Ledger.** Read it, then mark every section whose address no `agent list` shows **gone**, and tell the user once.
@@ -79,15 +83,18 @@ data, access, spending money) or changing scope, behaviour or risk beyond a goal
 
 ## Layout
 
-In the repo's workspace `<ws>`, herr-nilsson's pane sits in the **first tab**, labelled `herr-nilsson-<repo>` whatever herr-nilsson is
-doing, with only its **dashboard pane** beside it on the right; every other pane has a tab of its own. Set it up at start and restore it whenever a Drive scan finds it
-broken. Moving a pane keeps its process and its agent name; a move within `<ws>` keeps its pane ID too, so ledger
+In the repo's workspace `<ws>`, herr-nilsson's pane sits in the **first tab**, labelled `herr-nilsson-<repo>` whatever
+herr-nilsson is doing. The tab holds three panes and nothing else: herr-nilsson on the left, the pane the user talks to
+you in; on the right, split top and bottom half and half, **lille-gubben** (your worker, Lille-gubben) above
+**tingfinn** (the dashboard). Every other pane has a tab of its own. Set it up at start and
+restore it whenever a Drive scan finds it broken. Moving a pane keeps its process and its agent name; a move within `<ws>` keeps its pane ID too, so ledger
 addresses stay valid.
 
 1. **Into the workspace.** Herr Nilsson runs in another workspace → `herdr pane move "$HERDR_PANE_ID" --new-tab --workspace
    <ws> --label herr-nilsson-<repo> --no-focus`. The pane ID changes: herr-nilsson's pane is now `.result.move_result.pane.pane_id`.
-2. **Alone.** Herr Nilsson's tab holds panes other than the dashboard pane → move each into a tab of its own: `herdr pane move <pane> --new-tab
-   --no-focus`.
+2. **Alone.** Herr Nilsson's tab holds panes other than lille-gubben and tingfinn → move each into a tab of its own:
+   `herdr pane move <pane> --new-tab --no-focus`. A pane labelled `dashboard`, or one running the old
+   `nilsson-dash` (the old layout), counts as tingfinn missing: Layout step 6 replaces it.
 3. **First.** herdr cannot reorder tabs and `--new-tab` appends at the end, so empty every tab ahead of herr-nilsson's
    (`herdr tab list --workspace <ws>` order). Close the tab your own `workspace create` made this session
    (`herdr tab close <tab>`); from any other, move each pane into a new tab of its own, keeping the label without its
@@ -97,14 +104,22 @@ addresses stay valid.
    plugins keep a hand-set label, adding only the `[N] ` prefix.
 5. **One pane per tab.** Any other tab in `<ws>` with more than one pane → move all but its first pane into tabs of
    their own. Ticket tabs are created that way.
-6. **Dashboard pane.** Herr Nilsson's tab lacks it → split it off herr-nilsson's pane and start nilsson-dash on the
-   dashboard JSON (`<dash>` from Start step 2) with the merge train as its child (Merge train):
+6. **lille-gubben and tingfinn.** Herr Nilsson's tab lacks the right column → split lille-gubben off herr-nilsson's
+   pane, tingfinn off lille-gubben's, and start the tingfinn program in that pane on the dashboard JSON (`<dash>` from Start
+   step 2) with the merge train as its child (Merge train):
 
    ```bash
-   ov=$(herdr pane split "$HERDR_PANE_ID" --direction right --ratio 0.6 --cwd <checkout> --no-focus | jq -r .result.pane.pane_id)
-   herdr pane rename "$ov" dashboard
+   lg=$(herdr pane split "$HERDR_PANE_ID" --direction right --ratio 0.5 --cwd <checkout> --no-focus | jq -r .result.pane.pane_id)
+   herdr pane rename "$lg" lille-gubben
+   ov=$(herdr pane split "$lg" --direction down --ratio 0.5 --cwd <checkout> --no-focus | jq -r .result.pane.pane_id)
+   herdr pane rename "$ov" tingfinn
    herdr pane run "$ov" "<dash> --nilsson ~/.claude/herr-nilsson/<owner_repo>.nilsson.json --train <skill dir>/../merge-train/merge-train.sh"
    ```
+
+   Then start lille-gubben in its pane and brief it (Lille-gubben): `herdr agent start lille-gubben-<repo> --kind
+   claude --pane "$lg"`. Only lille-gubben there → split tingfinn off it (the `ov=` line on, with `"$lg"` its pane).
+   Only tingfinn there, or an old `dashboard` or `nilsson-dash` pane → quit it (`herdr pane send-keys <pane> q`, so its train stops
+   cleanly; it restarts with the new tingfinn), close it (`herdr pane close <pane>`) and recreate both.
 
 ## Kids
 
@@ -115,7 +130,41 @@ Kids are the agents in the repo's workspace (labelled `<repo>`) on each device, 
 An agent whose cwd is in the repo but sits in another workspace is **misplaced**: report it to the user once; do not
 adopt it.
 
-**Adopt only.** You adopt existing sessions; you never spawn a kid for an open issue. Work that arises during the run (a triage, an investigation, a fix, a grilling) still goes to a session: the kid that owns it, else one you start (Ticket tabs).
+lille-gubben is not a kid: no roll call, and Drive's New agent skips it (Lille-gubben).
+
+**Adopt only.** You adopt existing sessions; you never spawn a kid for an open issue. Work that arises during the run (a triage, an investigation, a fix, a grilling) still goes to a session: the kid
+that owns it, else lille-gubben, else one you start (Ticket tabs).
+
+## Lille-gubben
+
+**lille-gubben** (agent `lille-gubben-<repo>`, the top-right pane of your tab) is your standing worker: the default
+session for delegated one-off work: triage, research and exploration, investigation and diagnosis, grilling, filing or
+rewriting issues. The user can talk to it directly in its pane, so work with a human in the loop happens there, beside
+you, not in your thread.
+
+- **No code.** It changes no code: code goes to a kid in a ticket tab (Ticket tabs); lille-gubben may file the ticket.
+- **One task at a time.** Work that must run in parallel with what it holds, or that runs long, gets a session in a tab
+  of its own (Ticket tabs).
+- **Not a kid.** No roll call; Drive's New agent skips it. Its ledger section holds the tasks you gave it, its state
+  and when you last heard from it.
+- **Its inbox.** The user types in its pane too, so you send to it only by mail: `<mail> send lille-gubben-<repo>
+  'from herr-nilsson-<repo>: …'`, never `herdr agent prompt`. The one exception is its brief, right after `agent
+  start`, before it has claimed its inbox: `herdr agent prompt lille-gubben-<repo> "<brief>"`.
+- **Straight from the user.** tingfinn's `M` mails lille-gubben `user about <what> (<row>)` and the user's message:
+  a task about that dashboard row, given without you. lille-gubben does it and tells you what it took on and what came
+  of it; log it in its ledger section like a task you gave.
+- **The brief.** You are lille-gubben-<repo>, herr-nilsson-<repo>'s worker for one-off tasks in this repo; you answer to
+  herr-nilsson-<repo>. First run `<mail> claim lille-gubben-<repo>` (write `<mail>` out as its absolute path) and
+  keep exactly one `<mail> wait lille-gubben-<repo>` running as a background Bash (`run_in_background`), restarting it
+  after each exit: its output is your next task or message; pb's Stop hook hands you mail that lands mid-turn. Report
+  results, blockers and done with `<mail> send herr-nilsson-<repo> 'from lille-gubben: …'`. When a task needs the
+  user's input, ask them directly in your pane with `AskUserQuestion`. Write no code. Keep findings in the issue you
+  work on (comment them), so they outlive your session. Mail starting `user about <what> (<row>)` comes from the user,
+  straight from tingfinn's `M`: a task about that row. Do it, and tell herr-nilsson-<repo> by mail what you took on and
+  what came of it.
+
+It stays for the whole run: Cleanup never closes it, and a lille-gubben that has exited is restarted and briefed again
+(Layout step 6).
 
 ## The channel
 
@@ -146,12 +195,12 @@ and the run's end goal. Then one section per kid:
 
 ## The dashboard
 
-The dashboard pane is nilsson-dash. It reads the live parts itself: the repo's herdr tabs on every machine,
+tingfinn is the dashboard. It reads the live parts itself: the repo's herdr tabs on every machine,
 every open PR with its state, the merge train's `status.json` and the `needs-triage` issues. You write only your judgement,
 to `~/.claude/herr-nilsson/<owner_repo>.nilsson.json`, rewritten whole (write a temp file, then `mv`) after every ledger
 write and every train report: `merge_mode`, `waiting` (Waiting on you), `kids` and `plan`. Read its
-schema in `${XDG_CACHE_HOME:-~/.cache}/nilsson-dash/plugin/README.md` (§ The nilsson JSON) before the first write of
-the session. nilsson-dash redraws when the file changes.
+schema in `${XDG_CACHE_HOME:-~/.cache}/tingfinn/plugin/README.md` (§ The nilsson JSON) before the first write of
+the session. tingfinn redraws when the file changes.
 
 From the dashboard the user can act; each action reaches you as mail in your inbox:
 
@@ -161,9 +210,10 @@ From the dashboard the user can act; each action reaches you as mail in your inb
   working.
 - `user: merge mode <mode>`: the user sets the merge mode (`all`, `safe-only` or `none`). Record it with the date in
   the ledger, rewrite the dashboard JSON and confirm in one line.
-- `user about <what> (<row>)` then their message: the user asks or tells you about that dashboard row (a waiting
-  item, PR, issue, kid or tab). Take the row as the subject of their message and answer in your tab, or act on it as
-  on anything they type there.
+- `user about <what> (<row>)` then their message (tingfinn's `N`): the user asks or tells you about that dashboard
+  row (a waiting item, PR, issue, kid or tab). Take the row as the subject of their message and answer in your tab, or
+  act on it as on anything they type there. tingfinn's `M` sends the same to lille-gubben instead: a task for it, which
+  it reports to you (Lille-gubben).
 - `user answers ▶ <tab>: <what>` then their answer: the answer to that Waiting on you item. Act on it as on an
   `AskUserQuestion` answer: relay it to the kid, comment it on the issue, drop the item.
 
@@ -282,7 +332,7 @@ On `ready #N`:
 1. Check the PR: CI green (`gh pr checks <N>`), no open review threads. Not so → back to the kid with what is open.
 2. Apply the merge mode. Not cleared → ask the user, mark the kid `ready`, and wait for the answer.
 3. Make sure the train runs: it holds its lock while it does (`! flock -n <state dir>/lock true`). It runs because the
-   dashboard pane runs. Not running → dashboard pane missing: restore it (Layout step 6); pane up (its train
+   dashboard runs in tingfinn. Not running → tingfinn missing: restore it (Layout step 6); tingfinn up (its train
    stopped after its 12 h, or its status line says it refused or cannot start): quit the dashboard
    (`herdr pane send-keys <pane> q`) and start it again with the Layout step 6 `pane run` line. Then wait until the train holds the lock, else the `enqueue` below starts one of its own:
    `timeout 30 sh -c 'while flock -n <state dir>/lock true; do sleep 1; done'`. No dashboard (Start step 2) → the
@@ -309,19 +359,20 @@ say so whenever you stop.
 - **Silent** past its rhythm → nudge for state.
 - **Missing** from `agent list`, or its prompt fails → gone; stop messaging, tell the user once.
 - **Done** → one sitrep line; tell any kid it unblocks.
-- **New agent** in the repo's workspace → roll-call it. In the repo but another workspace → misplaced, tell the user
+- **New agent** in the repo's workspace, other than lille-gubben → roll-call it. In the repo but another workspace → misplaced, tell the user
   once.
 - **Drifting** → steer back with its goal line.
 - **Waiting on you** → every item has its place (a wizard tab still open, a blocked kid still blocked, a decision
   still asked); give any that lacks one its place, and drop any its kid has moved past.
 - **Leftovers** → a done or gone kid, a read ticket tab or a finished wizard whose agent, worktree or tab is still
   there → Cleanup.
-- **Layout broken** (herr-nilsson's tab not first or relabelled, its dashboard pane missing, or another tab with two panes) →
-  restore it (Layout).
+- **Layout broken** (herr-nilsson's tab not first or relabelled, lille-gubben or tingfinn missing, or another tab with
+  two panes) → restore it (Layout).
 
 ## Ticket tabs
 
-Every session you start (a ticket, a triage, an investigation; You delegate; you decide) runs in its own herdr tab in the repo's workspace, never as a subagent. Label it `#<t> <slug>`, or `<slug>` before it has an issue; work without an issue files one first (Issues).
+Every session you start beyond lille-gubben (a ticket, code, work that runs long or in parallel; You delegate; you
+decide) runs in its own herdr tab in the repo's workspace, never as a subagent. Label it `#<t> <slug>`, or `<slug>` before it has an issue; work without an issue files one first (Issues).
 
 ```bash
 pane=$(herdr tab create --workspace <ws> --cwd <ticket worktree> --label "#<t> <slug>" --no-focus | jq -r .result.root_pane.pane_id)
@@ -347,7 +398,7 @@ whose report you have read, every wizard that reported `done`, and at Finish.
    uncommitted. On another machine, the kid's `cleaned #N` is the evidence; without it, put the worktree on Waiting on
    you with its machine.
 3. **Tab.** `herdr [--machine <label>] tab close <tab>` for the kid's, ticket's or wizard's tab once nothing in it is
-   working or blocked. Never herr-nilsson's own tab, nor a tab holding another kid.
+   working or blocked. Never herr-nilsson's own tab (lille-gubben and tingfinn stay), nor a tab holding another kid.
 4. **Files.** Delete the ticket's `/tmp/t<t>-report.md` and the finished wizard's script under
    `~/.claude/herr-nilsson/<owner_repo>.wizards/`.
 
@@ -357,5 +408,5 @@ Log in the kid's ledger section what was removed and anything left, with why.
 
 Done when every goal not gone is confirmed done or waits on the user at a place listed under Waiting on you, and
 Cleanup has run on every done and gone kid, ticket tab and wizard. Report each goal and its outcome, decisions you made
-for the user, PRs still on the train, anything Cleanup left and why, and what is open. Leave the dashboard pane, and with it
-the train, running.
+for the user, PRs still on the train, anything Cleanup left and why, and what is open. Leave lille-gubben and tingfinn,
+and with tingfinn the train, running.

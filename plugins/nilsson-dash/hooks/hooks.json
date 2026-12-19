@@ -1,7 +1,0 @@
-{
-  "hooks": {
-    "SessionStart": [
-      { "hooks": [ { "type": "command", "command": "mkdir -p \"${XDG_CACHE_HOME:-$HOME/.cache}/nilsson-dash\" && ln -sfn \"${CLAUDE_PLUGIN_ROOT}\" \"${XDG_CACHE_HOME:-$HOME/.cache}/nilsson-dash/plugin\"" } ] }
-    ]
-  }
-}

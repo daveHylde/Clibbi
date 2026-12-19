@@ -91,8 +91,8 @@ test_herr_nilsson_owns_one_repo_and_its_merge_train() {
   local flat; flat=$(tr '\n' ' ' <"$f" | tr -s ' ')
   grep -qF '**You do no work yourself**' <<<"$flat" || fail "herr-nilsson does work itself"
   grep -qF '**Every piece of work happens in another session, never in yours.**' <<<"$flat" || fail "herr-nilsson does not delegate all work"
-  grep -qF 'A session, in a tab of its own, for anything with a human in the loop' <<<"$flat" || fail "herr-nilsson keeps human-in-the-loop work in its own thread"
-  grep -qF 'The user talks to it in its tab, not through you' <<<"$flat" || fail "delegated sessions talk to the user through herr-nilsson"
+  grep -qF 'A session for anything with a human in the loop' <<<"$flat" || fail "herr-nilsson keeps human-in-the-loop work in its own thread"
+  grep -qF 'The user talks to it in its pane, not through you' <<<"$flat" || fail "delegated sessions talk to the user through herr-nilsson"
   grep -qF 'A subagent only for a bounded, read-only fact you need to make a call' <<<"$flat" || fail "herr-nilsson's subagent use is unbounded"
   grep -qF 'Only **executive decisions** go to the user' <<<"$flat" || fail "herr-nilsson hands the user calls it can make"
   grep -qF 'never dig yourself' <<<"$flat" || fail "herr-nilsson digs for facts itself"
@@ -103,7 +103,7 @@ test_herr_nilsson_owns_one_repo_and_its_merge_train() {
 test_herr_nilsson_gives_every_wait_on_the_user_a_place_to_act() {
   local f="$SKILLS/herr-nilsson/SKILL.md"
   grep -q '^## Waiting on you' "$f" || fail "herr-nilsson has no Waiting on you section"
-  grep -qF '`waiting`: oldest first. `tab` is the place to act' "$REPO/plugins/nilsson-dash/README.md" ||
+  grep -qF '`waiting`: oldest first. `tab` is the place to act' "$REPO/plugins/tingfinn/README.md" ||
     fail "dashboard waits name no place to act"
   grep -q 'with the `wizard` skill' "$f" || fail "manual tasks get no wizard"
   grep -qF -- "--label \"you: <task>\"" "$f" || fail "wizard does not get a tab of its own"
@@ -134,26 +134,37 @@ test_herr_nilsson_runs_the_train_as_the_dashboards_child() {
   grep -qF 'It runs because the' "$f" || fail "train check does not look at the dashboard pane"
   grep -q 'label merge-train' "$f" && fail "train still gets a tab of its own"
   grep -q 'hidden background job' "$f" && fail "old train rule still there"
-  grep -qF -- '--train' "$REPO/plugins/nilsson-dash/README.md" || fail "nilsson-dash README lacks --train"
+  grep -qF -- '--train' "$REPO/plugins/tingfinn/README.md" || fail "tingfinn README lacks --train"
 }
 
 test_herr_nilsson_holds_tab_one_and_kids_get_a_tab_each() {
   local f="$SKILLS/herr-nilsson/SKILL.md"
-  grep -qF 'sits in the **first tab**, labelled `herr-nilsson-<repo>` whatever herr-nilsson' "$f" || fail "herr-nilsson does not hold tab one"
+  grep -qF 'sits in the **first tab**, labelled `herr-nilsson-<repo>` whatever herr-nilsson' <<<"$(tr '\n' ' ' <"$f" | tr -s ' ')" || fail "herr-nilsson does not hold tab one"
   grep -qF "herdr tab rename <herr-nilsson's tab> herr-nilsson-<repo>" "$f" || fail "herr-nilsson does not label its tab"
-  grep -q 'every other pane has a tab of its own' "$f" || fail "kids may share a tab"
+  grep -q 'Every other pane has a tab of its own' "$f" || fail "kids may share a tab"
   grep -q 'Layout broken' "$f" || fail "Drive does not restore the layout"
 }
 
-test_herr_nilsson_keeps_a_dashboard_pane_beside_it() {
+test_herr_nilsson_keeps_lille_gubben_and_tingfinn_beside_it() {
   local f="$SKILLS/herr-nilsson/SKILL.md"
-  grep -qF 'with only its **dashboard pane** beside it on the right' "$f" || fail "herr-nilsson's tab has no dashboard pane"
-  grep -qF '<dash> --nilsson ~/.claude/herr-nilsson/<owner_repo>.nilsson.json' "$f" || fail "dashboard pane does not run nilsson-dash"
-  grep -qF '/nilsson-dash/plugin/build.sh' "$f" || fail "herr-nilsson does not build nilsson-dash through its cache link"
-  grep -qF '/plugin install nilsson-dash@clibbi' "$f" || fail "no hint when nilsson-dash is not installed"
+  local flat; flat=$(tr '\n' ' ' <"$f" | tr -s ' ')
+  grep -qF 'The tab holds three panes and nothing else: herr-nilsson on the left' <<<"$flat" || fail "herr-nilsson's tab is not three panes"
+  grep -qF '**lille-gubben** (your worker, Lille-gubben) above **tingfinn** (the dashboard)' <<<"$flat" || fail "lille-gubben is not above tingfinn"
+  grep -qF 'lg=$(herdr pane split "$HERDR_PANE_ID" --direction right --ratio 0.5' "$f" || fail "lille-gubben is not split off herr-nilsson half and half"
+  grep -qF 'herdr pane rename "$lg" lille-gubben' "$f" || fail "lille-gubben's pane is not labelled"
+  grep -qF 'ov=$(herdr pane split "$lg" --direction down --ratio 0.5' "$f" || fail "tingfinn is not split under lille-gubben"
+  grep -qF 'herdr pane rename "$ov" tingfinn' "$f" || fail "the dashboard pane is not labelled tingfinn"
+  grep -qF 'herdr pane rename "$ov" dashboard' "$f" && fail "the dashboard pane keeps its old label"
+  grep -qF 'herdr agent start lille-gubben-<repo> --kind claude --pane "$lg"' <<<"$flat" || fail "lille-gubben is not started in its pane"
+  grep -qF 'A pane labelled `dashboard`, or one running the old `nilsson-dash` (the old layout), counts as tingfinn missing' <<<"$flat" || fail "the old dashboard pane is not replaced"
+  grep -qF 'lille-gubben or tingfinn missing' <<<"$flat" || fail "Drive does not restore lille-gubben and tingfinn"
+  grep -qF 'Leave lille-gubben and tingfinn' <<<"$flat" || fail "Finish closes lille-gubben or tingfinn"
+  grep -qF '<dash> --nilsson ~/.claude/herr-nilsson/<owner_repo>.nilsson.json' "$f" || fail "tingfinn does not run on the dashboard JSON"
+  grep -qF '/tingfinn/plugin/build.sh' "$f" || fail "herr-nilsson does not build tingfinn through its cache link"
+  grep -qF '/plugin install tingfinn@clibbi' "$f" || fail "no hint when tingfinn is not installed"
   grep -q 'rewritten whole' "$f" || fail "herr-nilsson does not keep the dashboard JSON current"
-  local readme="$REPO/plugins/nilsson-dash/README.md"
-  grep -qF '## The nilsson JSON' "$readme" || fail "nilsson-dash README lacks the schema"
+  local readme="$REPO/plugins/tingfinn/README.md"
+  grep -qF '## The nilsson JSON' "$readme" || fail "tingfinn README lacks the schema"
   grep -qF '"end_goal"' "$readme" && fail "dashboard JSON still carries end_goal"
   for k in '"merge_mode"' '"waiting"' '"kids"' '"plan"'; do
     grep -qF "$k" "$readme" || fail "dashboard JSON schema lacks $k"
@@ -162,6 +173,26 @@ test_herr_nilsson_keeps_a_dashboard_pane_beside_it() {
     grep -qF "$m" "$f" || fail "no handling of dashboard message $m"
   done
   [ ! -e "$SKILLS/herr-nilsson/overview.sh" ] || fail "overview.sh is retired"
+}
+
+test_herr_nilsson_delegates_to_lille_gubben_through_its_inbox() {
+  local f="$SKILLS/herr-nilsson/SKILL.md"
+  local flat; flat=$(tr '\n' ' ' <"$f" | tr -s ' ')
+  grep -qF '## Lille-gubben' "$f" || fail "no Lille-gubben section"
+  grep -qF '**lille-gubben** (agent `lille-gubben-<repo>`' <<<"$flat" || fail "lille-gubben's agent name is not lille-gubben-<repo>"
+  grep -qF 'The session is **lille-gubben** by default' <<<"$flat" || fail "lille-gubben is not the default session"
+  grep -qF 'It changes no code: code goes to a kid in a ticket tab' <<<"$flat" || fail "lille-gubben writes code"
+  grep -qF 'lille-gubben is not a kid: no roll call' <<<"$flat" || fail "lille-gubben is roll-called as a kid"
+  grep -qF 'other than lille-gubben → roll-call it' <<<"$flat" || fail "Drive roll-calls lille-gubben"
+  grep -qF '<mail> send lille-gubben-<repo>' <<<"$flat" || fail "herr-nilsson does not mail lille-gubben"
+  grep -qF '<mail> claim lille-gubben-<repo>' <<<"$flat" || fail "lille-gubben does not claim its inbox"
+  grep -qF '<mail> wait lille-gubben-<repo>' <<<"$flat" || fail "lille-gubben keeps no wait running"
+  grep -qF "<mail> send herr-nilsson-<repo> 'from lille-gubben: …'" <<<"$flat" || fail "lille-gubben does not report by mail"
+  grep -qF 'ask them directly in your pane with `AskUserQuestion`' <<<"$flat" || fail "lille-gubben does not talk to the user directly"
+  grep -qF 'Cleanup never closes it' <<<"$flat" || fail "Cleanup may close lille-gubben"
+  grep -qF "tingfinn's \`M\` mails lille-gubben \`user about <what> (<row>)\`" <<<"$flat" || fail "M on tingfinn does not reach lille-gubben"
+  grep -qF 'Do it, and tell herr-nilsson-<repo> by mail what you took on and what came of it' <<<"$flat" || fail "lille-gubben does not report user tasks to herr-nilsson"
+  grep -qF '| `N` | The same, to herr-nilsson' "$REPO/plugins/tingfinn/README.md" || fail "tingfinn README lacks N"
 }
 
 test_herr_nilsson_asks_the_merge_mode_every_session() {

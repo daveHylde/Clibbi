@@ -14,8 +14,8 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/x/ansi"
 
-	"github.com/daveHylde/Clibbi/plugins/nilsson-dash/internal/gh"
-	"github.com/daveHylde/Clibbi/plugins/nilsson-dash/internal/nilsson"
+	"github.com/daveHylde/Clibbi/plugins/tingfinn/internal/gh"
+	"github.com/daveHylde/Clibbi/plugins/tingfinn/internal/nilsson"
 )
 
 type fakeHerdr struct {
@@ -333,62 +333,82 @@ func TestDashLiveWaiting(t *testing.T) {
 	}
 }
 
-func TestDashMessageGoesToAClaimedInboxNotThePane(t *testing.T) {
-	m, _, h := overviewTest(t)
-	box := filepath.Join(os.Getenv("XDG_STATE_HOME"), "herr-nilsson", "mail", "herr-nilsson-r")
+// claimBox makes name's mailbox, claimed by a pane, as mail.sh claim does.
+func claimBox(t *testing.T, name string) string {
+	t.Helper()
+	box := filepath.Join(os.Getenv("XDG_STATE_HOME"), "herr-nilsson", "mail", name)
 	if err := os.MkdirAll(box, 0o755); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(box, "pane"), []byte("w1:p1\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	m.cur = -1
-	key(t, m, "M")
-	key(t, m, "hello")
-	key(t, m, "ctrl+s")
-	if h.has("agent prompt herr-nilsson-r hello") {
-		t.Errorf("M typed into herr-nilsson's pane: %v", h.calls)
-	}
+	return box
+}
+
+// inboxHolds fails unless box holds exactly one message, want.
+func inboxHolds(t *testing.T, box, want string) {
+	t.Helper()
 	got, _ := filepath.Glob(filepath.Join(box, "new", "*.msg"))
 	if len(got) != 1 {
-		t.Fatalf("inbox holds %v, want one message", got)
+		t.Fatalf("inbox %s holds %v, want one message", filepath.Base(box), got)
 	}
-	if b, _ := os.ReadFile(got[0]); string(b) != "hello" {
-		t.Errorf("message = %q", b)
-	}
-}
-
-func TestDashMessageHerrNilsson(t *testing.T) {
-	m, _, h := overviewTest(t)
-	m.cur = -1 // no row selected: the message goes as typed
-	key(t, m, "M")
-	key(t, m, "hello")
-	key(t, m, "ctrl+s")
-	if !h.has("agent prompt herr-nilsson-r hello") {
-		t.Errorf("M did not reach herr-nilsson: %v", h.calls)
+	if b, _ := os.ReadFile(got[0]); string(b) != want {
+		t.Errorf("message = %q, want %q", b, want)
 	}
 }
 
-// M names the selected row, so herr-nilsson knows which task the user asks
+// M goes to lille-gubben and N to herr-nilsson, each into its claimed inbox:
+// nothing is typed into a pane the user may be writing in.
+func TestDashMessageGoesToAClaimedInboxNotThePane(t *testing.T) {
+	for _, c := range []struct{ key, agent string }{{"M", "lille-gubben-r"}, {"N", "herr-nilsson-r"}} {
+		m, _, h := overviewTest(t)
+		box := claimBox(t, c.agent)
+		m.cur = -1
+		key(t, m, c.key)
+		key(t, m, "hello")
+		key(t, m, "ctrl+s")
+		if h.has("agent prompt " + c.agent) {
+			t.Errorf("%s typed into %s's pane: %v", c.key, c.agent, h.calls)
+		}
+		inboxHolds(t, box, "hello")
+	}
+}
+
+// Without a claimed inbox, M and N fall back to herdr agent prompt.
+func TestDashMessageFallsBackToHerdr(t *testing.T) {
+	for _, c := range []struct{ key, agent string }{{"M", "lille-gubben-r"}, {"N", "herr-nilsson-r"}} {
+		m, _, h := overviewTest(t)
+		m.cur = -1 // no row selected: the message goes as typed
+		key(t, m, c.key)
+		key(t, m, "hello")
+		key(t, m, "ctrl+s")
+		if !h.has("agent prompt " + c.agent + " hello") {
+			t.Errorf("%s did not reach %s: %v", c.key, c.agent, h.calls)
+		}
+	}
+}
+
+// M and N name the selected row, so the agent knows which task the user asks
 // about without the user retyping it.
-func TestDashMessageHerrNilssonAboutRow(t *testing.T) {
+func TestDashMessageAboutRow(t *testing.T) {
 	m, _, h := overviewTest(t)
 	selectRow(t, m, "#43 Fix bug")
 	key(t, m, "M")
-	if s := screenText(m); !strings.Contains(s, "Message herr-nilsson-r about PR #43") {
+	if s := screenText(m); !strings.Contains(s, "Message lille-gubben-r about PR #43") {
 		t.Errorf("compose title does not name the row:\n%s", s)
 	}
 	key(t, m, "why red?")
 	key(t, m, "ctrl+s")
-	if !h.has("agent prompt herr-nilsson-r user about PR #43 (✘ #43 Fix bug (bob) · CI failing, 1 open threads)\n\nwhy red?") {
-		t.Errorf("M on a PR row did not send the PR's reference: %v", h.calls)
+	if !h.has("agent prompt lille-gubben-r user about PR #43 (✘ #43 Fix bug (bob) · CI failing, 1 open threads)\n\nwhy red?") {
+		t.Errorf("M on a PR row did not send the PR's reference to lille-gubben: %v", h.calls)
 	}
 	selectRow(t, m, "approve the schema")
-	key(t, m, "M")
+	key(t, m, "N")
 	key(t, m, "which schema?")
 	key(t, m, "ctrl+s")
 	if !h.has("agent prompt herr-nilsson-r user about waiting item ▶ kid-a (▶ [2] kid-a: approve the schema") {
-		t.Errorf("M on a waiting item did not send its reference: %v", h.calls)
+		t.Errorf("N on a waiting item did not send its reference to herr-nilsson: %v", h.calls)
 	}
 }
 

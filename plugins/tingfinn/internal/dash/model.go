@@ -1,4 +1,4 @@
-// Package dash is nilsson-dash's one screen: the dashboard rows, their keys and
+// Package dash is tingfinn's one screen: the dashboard rows, their keys and
 // the modals they open.
 package dash
 
@@ -13,8 +13,8 @@ import (
 	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/x/ansi"
 
-	"github.com/daveHylde/Clibbi/plugins/nilsson-dash/internal/gh"
-	"github.com/daveHylde/Clibbi/plugins/nilsson-dash/internal/nilsson"
+	"github.com/daveHylde/Clibbi/plugins/tingfinn/internal/gh"
+	"github.com/daveHylde/Clibbi/plugins/tingfinn/internal/nilsson"
 )
 
 var (
@@ -102,12 +102,15 @@ func (m *Model) ovOnTick() tea.Cmd {
 }
 
 // nilssonAgent is herr-nilsson's agent name, from the JSON's repo when it names one.
-func (m *Model) nilssonAgent() string {
+func (m *Model) nilssonAgent() string { return m.agentFor(nilsson.NilssonAgent) }
+
+// agentFor is the agent name name(repo) gives for the dashboard's repo.
+func (m *Model) agentFor(name func(string) string) string {
 	repo := m.repo
 	if m.ov.doc != nil && m.ov.doc.Repo != "" {
 		repo = m.ov.doc.Repo
 	}
-	return clean1(nilsson.NilssonAgent(repo))
+	return clean1(name(repo))
 }
 
 // nilssonTeller is herr-nilsson's name now and a func that sends text to it on
@@ -115,7 +118,16 @@ func (m *Model) nilssonAgent() string {
 // its input field, else through herdr. The func runs in a command, off the
 // model, so it reads nothing the UI changes.
 func (m *Model) nilssonTeller() (string, func(context.Context, string) error) {
-	agent, h := m.nilssonAgent(), m.herdr
+	return m.teller(m.nilssonAgent())
+}
+
+// gubbenTeller is nilssonTeller for lille-gubben, herr-nilsson's worker.
+func (m *Model) gubbenTeller() (string, func(context.Context, string) error) {
+	return m.teller(m.agentFor(nilsson.LilleGubbenAgent))
+}
+
+func (m *Model) teller(agent string) (string, func(context.Context, string) error) {
+	h := m.herdr
 	return agent, func(cx context.Context, text string) error {
 		if ok, err := nilsson.Send(agent, text); ok || err != nil {
 			return err
@@ -314,7 +326,7 @@ func (m *Model) ovEnter() tea.Cmd {
 
 // View draws the screen: the rows in a pane, the status line, any modal over them.
 func (m *Model) View() string {
-	title := "nilsson-dash · " + m.repo
+	title := "tingfinn · " + m.repo
 	if m.ov.path != "" {
 		title += " · " + m.nilssonAgent()
 	}

@@ -1,17 +1,18 @@
-# nilsson-dash
+# tingfinn
 
 `/pb:herr-nilsson`'s dashboard: one repo's agent sessions, open PRs, merge train and what waits on you, in one
-terminal screen beside herr-nilsson. herr-nilsson starts it; you can also run it by hand.
+terminal screen beside herr-nilsson: the bottom-right pane of herr-nilsson's tab, under its worker
+lille-gubben. herr-nilsson starts it; you can also run it by hand.
 
 ## Run
 
 ```bash
-"$("${XDG_CACHE_HOME:-$HOME/.cache}/nilsson-dash/plugin/build.sh")" --nilsson ~/.claude/herr-nilsson/<owner_repo>.nilsson.json
+"$("${XDG_CACHE_HOME:-$HOME/.cache}/tingfinn/plugin/build.sh")" --nilsson ~/.claude/herr-nilsson/<owner_repo>.nilsson.json
 ```
 
-- `build.sh` builds the binary into `${XDG_CACHE_HOME:-~/.cache}/nilsson-dash/` when it is missing or older than the
+- `build.sh` builds the binary into `${XDG_CACHE_HOME:-~/.cache}/tingfinn/` when it is missing or older than the
   source, and prints its path. Needs Go, plus `gh` (signed in) and [herdr](https://herdr.dev) at run time.
-- The plugin's SessionStart hook keeps `${XDG_CACHE_HOME:-~/.cache}/nilsson-dash/plugin` linked to the installed
+- The plugin's SessionStart hook keeps `${XDG_CACHE_HOME:-~/.cache}/tingfinn/plugin` linked to the installed
   plugin, so that path survives plugin updates.
 - `--repo owner/name` picks the repo; default is the current directory's. `--nilsson` is optional: without it the
   dashboard shows only the live parts.
@@ -49,7 +50,8 @@ The file is re-read on change; herdr and GitHub refresh on a timer, `r` now.
 | `x` | Dequeue the PR: turns auto-merge off, then sends `user: dequeued #N` |
 | `a` | Answer the waiting item: sends `user answers ▶ <tab>: <what>` and your answer |
 | `m` | Message the selected kid |
-| `M` | Message herr-nilsson about the selected row: sends `user about <what it is> (<the row as shown>)`, then your message. It names the waiting item, PR, issue, kid or tab, so you need not retype which task you mean; with no row selected, your message goes as typed |
+| `M` | Message lille-gubben, herr-nilsson's worker, about the selected row: sends `user about <what it is> (<the row as shown>)`, then your message. It names the waiting item, PR, issue, kid or tab, so you need not retype which task you mean; with no row selected, your message goes as typed. lille-gubben does the task and tells herr-nilsson |
+| `N` | The same, to herr-nilsson: for a call or a decision rather than a task |
 | `t` | Set the merge mode: sends `user: merge mode <mode>` |
 | `r`, `?`, `q` | Refresh, help, quit; with `--train`, quitting stops the train, asking first while PRs are queued (`ctrl+c` quits without asking) |
 
@@ -80,7 +82,7 @@ rewritten whole (temp file, then `mv`).
 }
 ```
 
-- `version` is 1; nilsson-dash refuses any other. Times are RFC 3339 (`date -u +%FT%TZ`).
+- `version` is 1; tingfinn refuses any other. Times are RFC 3339 (`date -u +%FT%TZ`).
 - `machine`: the herdr machine label, `""` on this machine.
 - `waiting`: oldest first. `tab` is the place to act: its label without herdr's `[N] ` prefix (`herr-nilsson-<repo>`
   for a decision asked in herr-nilsson's tab, the kid's tab, the `you: <task>` wizard tab).
