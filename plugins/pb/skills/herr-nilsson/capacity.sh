@@ -20,7 +20,7 @@
 # part is shown but its ceiling skipped.
 #
 # Where it reads (override for tests): CAPACITY_PROC (/proc: pressure/cpu, meminfo, locks), CAPACITY_HEAVY_DIR
-# (${XDG_RUNTIME_DIR}/heavy: slot.N and queue, flocked by `heavy`), CAPACITY_HEAVY_LOG
+# (/run/heavy when it exists, else ${XDG_RUNTIME_DIR}/heavy: slot.N and queue, flocked by `heavy`), CAPACITY_HEAVY_LOG
 # (${XDG_STATE_HOME:-~/.local/state}/heavy/jobs.log), HEAVY_SLOTS (2), CAPACITY_CGROUP (the user's agents.slice),
 # CAPACITY_ORDERS (the orders file), CAPACITY_AGENTS (a file standing in for `herdr agent list` output), CAPACITY_NOW (epoch seconds, default now),
 # CAPACITY_USAGE (~/.claude/usage-window.json: {"used_percentage": 0-100, "resets_at": epoch
@@ -33,7 +33,7 @@ ticket=0
 
 uid=$(id -u)
 proc=${CAPACITY_PROC:-/proc}
-hdir=${CAPACITY_HEAVY_DIR:-${XDG_RUNTIME_DIR:-/run/user/$uid}/heavy}
+hdir=${CAPACITY_HEAVY_DIR:-$([ -e /run/heavy ] && echo /run/heavy || echo "${XDG_RUNTIME_DIR:-/run/user/$uid}/heavy")}
 hlog=${CAPACITY_HEAVY_LOG:-${XDG_STATE_HOME:-$HOME/.local/state}/heavy/jobs.log}
 slots=${HEAVY_SLOTS:-2}
 cgroup=${CAPACITY_CGROUP:-/sys/fs/cgroup/user.slice/user-$uid.slice/user@$uid.service/agents.slice}
