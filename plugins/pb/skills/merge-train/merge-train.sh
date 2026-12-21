@@ -12,10 +12,12 @@
 #   - conflicts with main (DIRTY);
 #   - stays BLOCKED with no check failing or running for 3 rounds (review or threads open);
 #   - is labelled needs-human: a human verifies it in a verify wizard first, then the label comes off.
-# Reports (pulled, merged) go to the target enqueue recorded for the PR, else to the train's --notify:
-# into its herr-nilsson inbox when it has one (../herr-nilsson/mail.sh), else through `herdr agent prompt`;
-# one that fails (agent busy with its user) is retried next round.
-# Without a target they are only logged.
+# Reports (pulled #N, merged #N) go to the PR's owner, read from the board files in
+# ~/.claude/herr-nilsson/<owner_repo>.{sessions,decisions}.json: the sessions file's kid with that pr, then its
+# owners, then the decisions file's adopted session with that pr (its inbox when it has claimed one, else its agent
+# name); else to the target enqueue recorded for the PR, else to the train's --notify, else to
+# herr-nilsson-<repo>. They are sent through ../herr-nilsson/mail.sh: into the receiver's inbox when it has claimed
+# one, else through `herdr agent prompt`; one that fails (agent busy with its user) is retried next round.
 # The train writes its state to status.json in the state dir at start, after each round and on exit
 # (schema in SKILL.md); the tingfinn board (tingfinn) reads it.
 set -uo pipefail
@@ -98,19 +100,36 @@ write_status() { # write_status true|false: the queue in landing order, atomical
 trap 'write_status false; rm -f "$state/pid"' EXIT
 write_status true
 
-report() { # report N MESSAGE: to the target recorded for PR N, else to --notify
+nilsson="herr-nilsson-${repo#*/}" nilsson=${nilsson,,}
+board="$HOME/.claude/herr-nilsson/${repo//\//_}"
+mailroot="${XDG_STATE_HOME:-$HOME/.local/state}/herr-nilsson/mail"
+owner() { # owner N: the session that owns PR N on the board, else its enqueue target, else --notify, else herr-nilsson
+  local who name box
+  who=$(jq -rn --argjson pr "$1" --slurpfile s <(cat "$board.sessions.json" 2>/dev/null) \
+    --slurpfile d <(cat "$board.decisions.json" 2>/dev/null) '
+    def box: "\(.name // "")\n\(.inbox // "")";
+    first(($s[0].kids[]? | select(.pr == $pr) | box), ($s[0].owners[($pr | tostring)]? // empty),
+      ($d[0].adopted[]? | select(.pr == $pr) | box)) // ""' 2>/dev/null)
+  { read -r name; read -r box; } <<<"$who"
+  # Its inbox when it has claimed one, else its agent name (mail.sh then prompts the agent), as tingfinn's tellerAt.
+  [ -n "${box:-}" ] && [ -f "$mailroot/$box/pane" ] && name=$box
+  [ "${name:-}" = herr-nilsson ] && name=$nilsson
+  [ -n "${name:-}" ] || name=$(awk -v n="$1" '$1 == n {print $2}' "$state/targets" | tail -1)
+  echo "${name:-${notify:-$nilsson}}"
+}
+
+report() { # report N MESSAGE: log it and queue it for PR N's owner
   local to
   log "$2"
-  to=$(awk -v n="$1" '$1 == n {print $2}' "$state/targets" | tail -1)
-  to=${to:-$notify}
-  [ -n "$to" ] && printf '%s\t%s\n' "$to" "from merge-train ($repo): $2" >>"$state/outbox"
+  to=$(owner "$1")
+  printf '%s\t%s\n' "$to" "from merge-train ($repo): $2" >>"$state/outbox"
 }
 
 flush_outbox() {
   [ -s "$state/outbox" ] || return 0
   local to msg rest=()
   while IFS=$'\t' read -r to msg; do
-    [ -n "$msg" ] || continue # a line from before per-PR targets
+    [ -n "$msg" ] || { msg=$to to=${notify:-$nilsson}; } # a line an older train queued, without its receiver
     "$mail" send "$to" "$msg" >/dev/null 2>&1 || rest+=("$to"$'\t'"$msg")
   done <"$state/outbox"
   if [ ${#rest[@]} -gt 0 ]; then printf '%s\n' "${rest[@]}" >"$state/outbox"; else : >"$state/outbox"; fi

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.7.1 - 2026-12-21
+
+- Handoff compaction and auto-handoff keep a `started by [the dispatcher for] herr-nilsson-<repo>` kickoff line verbatim.
+
 ## 0.7.0 - 2026-12-15
 
 - `/to-tickets` no longer triggers the implementation kickoff: the `after-to-tickets` hook is gone, and `auto-handoff` runs only when the user asks to implement published tickets.

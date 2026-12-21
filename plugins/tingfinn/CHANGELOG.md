@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.0.0 - 2026-12-21
+
+- **Breaking:** `--nilsson` is gone; the board is two files split by writer: `--decisions` (herr-nilsson's goal, merge
+  mode, waiting, upcoming, plan, adopted sessions; `t` rewrites only its merge mode) and `--sessions` (the
+  dispatcher's sessions, owners).
+- `--dispatch <dispatch.sh>` runs herr-nilsson's dispatcher as a supervised child beside `--train`'s train.
+- `e`, `x` and `t` act in code, no model: `e` runs the merge train's `ready-gate.sh --yes <N>` and shows its outcome
+  line, `x` turns auto-merge off, `t` writes the merge mode. `M` and `a` go to herr-nilsson.
+- `--capacity` now points at herr-nilsson's `capacity.sh`.
+
 ## 0.9.0 - 2026-12-19
 
 - A PR labelled `needs-human` is held for verification: `⏸`, state `held for verification`, owner `verification`

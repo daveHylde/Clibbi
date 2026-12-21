@@ -11,4 +11,6 @@ Sections:
 6. Suggested skills: which skills the next agent should load (e.g. tdd, diagnosing-bugs, code-review).
 Reference existing artifacts (specs, plans, ADRs, issues, commits, diffs) by path or URL instead of copying them.
 Keep exact error messages, commands and identifiers verbatim. Redact secrets and credentials.
+A kickoff line saying `started by herr-nilsson-<repo>` or `started by the dispatcher for herr-nilsson-<repo>` stays
+verbatim in Goal: it names who this session reports to.
 EOF

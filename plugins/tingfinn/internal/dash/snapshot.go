@@ -13,18 +13,20 @@ import (
 const snapshotWidth = 400
 
 // Snapshot loads the board once, files, herdr and GitHub, and returns it as
-// plain Markdown: the same sections and lines the screen shows, without
-// colour, selection or scrolling. lille-gubben reads it for the overview.
+// plain Markdown, without colour, selection or scrolling: the screen's sections,
+// with the capacity and merge mode lines, each kid's state and next step and
+// the merge train section where the screen has its dashboard and short tab
+// lines. herr-nilsson reads it for the overview.
 func (m *Model) Snapshot() string {
 	m.ov.trainPath = nilsson.TrainPath(m.repo)
 	m.ovFiles(true)
 	runSync(m, m.ovLoad(true, true))
 	title := "# tingfinn · " + m.repo
-	if m.ov.path != "" {
+	if m.hasBoard() {
 		title += " · " + m.nilssonAgent()
 	}
 	out := []string{title}
-	for _, r := range m.ovRows(snapshotWidth) {
+	for _, r := range m.ovRows(snapshotWidth, true) {
 		switch {
 		case r.head:
 			out = append(out, "", "## "+ansi.Strip(r.lines[0]))

@@ -1,17 +1,21 @@
 #!/bin/bash
-# herr-nilsson's inbox: messages to it land in a mail folder instead of being typed into its pane, so they never
-# mix into what the user is writing there (`herdr agent prompt` types into the pane's input field).
+# Any herdr agent session's inbox: its messages land in a mail folder, never typed into its pane.
+# `herdr agent prompt` types into the target's input field, so a message arriving while the user writes there
+# would be sent along with their half-written text. The reader picks mail up without touching the editor: pb's
+# Stop hook (stop-hook) or a background `wait`.
 #
-#   mail.sh claim <name>         make <name>'s mailbox and record this pane ($HERDR_PANE_ID) as its reader
-#   mail.sh send <to> <text...>  deliver to <to>'s mailbox; without one, `herdr agent prompt <to> <text>`
+#   mail.sh claim <name>         make <name>'s mailbox (any herdr agent name) and record this pane ($HERDR_PANE_ID)
+#                                as its reader
+#   mail.sh send <to> <text...>  deliver to <to>'s mailbox; without one, `herdr agent prompt <to> <text>` (exit 3,
+#                                `agent_blocked`, when <to> shows an open selection dialog: never answered)
 #   mail.sh take <name>          print and remove every waiting message, oldest first, a blank line between
 #   mail.sh wait <name> [secs]   block until mail arrives, then take it; with secs, give up after that many
 #                                seconds without mail and print nothing (a wake for periodic work)
-#   mail.sh stop-hook            Claude Code Stop hook: mail waiting for this pane's mailbox blocks the stop,
-#                                handing the messages to the session as the reason
-#   mail.sh role-reminder        Claude Code SessionStart hook (after compaction): for each herr-nilsson-* or
-#                                lille-gubben-* mailbox this pane claimed, tell the session to re-read its skill
-#                                and the ledger, since the summary may have dropped them
+#   mail.sh stop-hook            Claude Code Stop hook: mail waiting in any mailbox this pane reads blocks the
+#                                stop, handing the messages to the session as the reason
+#   mail.sh role-reminder        Claude Code SessionStart hook (after compaction): for each herr-nilsson-* mailbox
+#                                this pane claimed, tell the session to re-read its skill and the ledger, since the
+#                                summary may have dropped them
 #
 # A mailbox is ${XDG_STATE_HOME:-~/.local/state}/herr-nilsson/mail/<name>/ with `pane`, `tmp/`, `new/`, `cur/`.
 # A message is written to tmp/ and moved into new/; take moves it to cur/ before reading it, so two readers never
@@ -21,7 +25,7 @@ set -uo pipefail
 root="${XDG_STATE_HOME:-$HOME/.local/state}/herr-nilsson/mail"
 
 usage() {
-  sed -n '5,14p' "$0" | sed 's/^# \{0,1\}//' >&2
+  sed -n '7,18p' "$0" | sed 's/^# \{0,1\}//' >&2
   exit 2
 }
 
@@ -47,6 +51,8 @@ case "$cmd" in
   claim)
     [ $# -eq 1 ] || usage
     [ -n "${HERDR_PANE_ID-}" ] || { echo "mail.sh claim: HERDR_PANE_ID is not set (run inside herdr)" >&2; exit 1; }
+    # A herdr agent name, or a ci-watch box (ci-<pane ID>, its upper case kept): one plain folder.
+    [[ $1 =~ ^[A-Za-z0-9][A-Za-z0-9_-]*$ ]] || { echo "mail.sh claim: '$1' is not a valid mailbox name" >&2; exit 2; }
     mkdir -p "$root/$1/tmp" "$root/$1/new" "$root/$1/cur" || exit 1
     printf '%s\n' "$HERDR_PANE_ID" >"$root/$1/pane"
     ;;
@@ -61,6 +67,12 @@ case "$cmd" in
       f="$(date +%s%N).$$.$RANDOM.msg"
       printf '%s' "$text" >"$box/tmp/$f" && mv "$box/tmp/$f" "$box/new/$f"
       exit
+    fi
+    # A prompt typed into an open selection dialog answers it as free text; refuse instead, as `agent_blocked`.
+    if herdr agent read "$to" --source visible 2>/dev/null | tail -n 15 | grep -Eq 'to navigate|Enter to select|enter to confirm'; then
+      echo "agent_blocked: $to has a selection dialog open; not sent" >&2
+      echo agent_blocked
+      exit 3
     fi
     herdr agent prompt "$to" "$text"
     ;;
@@ -81,16 +93,17 @@ case "$cmd" in
   stop-hook)
     cat >/dev/null
     [ -n "${HERDR_PANE_ID-}" ] && [ -d "$root" ] || exit 0
+    all=""
     for p in "$root"/*/pane; do
       [ -f "$p" ] && [ "$(cat "$p" 2>/dev/null)" = "$HERDR_PANE_ID" ] || continue
       name=$(basename "$(dirname "$p")")
       has_mail "$name" || continue
       msgs=$(take "$name")
       [ -n "$msgs" ] || continue
-      jq -n --arg r "Mail for $name (it arrived while you worked; handle it, then make sure \`mail.sh wait $name\` runs in the background):
-$msgs" '{decision: "block", reason: $r}'
-      exit 0
+      all="${all:+$all$'\n\n'}Mail for $name (it arrived while you worked; handle it, then make sure \`mail.sh wait $name\` runs in the background):
+$msgs"
     done
+    [ -n "$all" ] && jq -n --arg r "$all" '{decision: "block", reason: $r}'
     exit 0
     ;;
   role-reminder)
@@ -105,12 +118,11 @@ $msgs" '{decision: "block", reason: $r}'
       [ -f "$p" ] && [ "$(cat "$p" 2>/dev/null)" = "$HERDR_PANE_ID" ] || continue
       name=$(basename "$(dirname "$p")")
       case "$name" in
-        herr-nilsson-*) skill="$skills/herr-nilsson/SKILL.md" wake= ;;
-        lille-gubben-*) skill="$skills/lille-gubben/SKILL.md" wake=' 300' ;;
+        herr-nilsson-*) skill="$skills/herr-nilsson/SKILL.md" ;;
         *) continue ;;
       esac
-      printf 'Compacted: re-read `%s` (you are %s) and the ledger `~/.claude/herr-nilsson/%s.md`, then continue. The summary may have dropped your rules, worker IDs and addresses; the ledger on disk holds them. Keep exactly one `%s wait %s%s` running in the background.\n' \
-        "$skill" "$name" "$owner_repo" "$0" "$name" "$wake"
+      printf 'Compacted: re-read `%s` (you are %s) and the ledger `~/.claude/herr-nilsson/%s.md`, then continue. The summary may have dropped your rules, worker IDs and addresses; the ledger on disk holds them. Keep exactly one `%s wait %s` running in the background.\n' \
+        "$skill" "$name" "$owner_repo" "$0" "$name"
     done
     exit 0
     ;;

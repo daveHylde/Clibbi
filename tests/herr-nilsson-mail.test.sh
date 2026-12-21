@@ -33,10 +33,29 @@ from kid: two words"
 test_send_without_an_inbox_falls_back_to_herdr_prompt() {
   setup_mail
   "$MAIL" send kid9 "from herr-nilsson-r: hi" || fail "fallback failed"
-  expect_eq "$(cat "$T/herdr.log")" "agent prompt kid9 from herr-nilsson-r: hi"
+  expect_eq "$(grep -v '^agent read' "$T/herdr.log")" "agent prompt kid9 from herr-nilsson-r: hi"
   printf '#!/bin/bash\nexit 3\n' >"$T/bin/herdr"
   "$MAIL" send kid9 hi && fail "a failed prompt reported success"
   true
+}
+
+test_send_never_types_into_an_open_selection_dialog() {
+  setup_mail
+  printf '#!/bin/bash\necho "$*" >>"$T/herdr.log"\n[ "$2" = read ] && printf "Pick one\\n> yes\\n  no\\nEnter to select · ↑/↓ to navigate\\n"\nexit 0\n' >"$T/bin/herdr"
+  OUT=$("$MAIL" send kid9 "from herr-nilsson-r: hi" 2>/dev/null)
+  expect_eq "$?" 3
+  expect_eq "$OUT" "agent_blocked"
+  grep -q '^agent prompt' "$T/herdr.log" && fail "typed into a selection dialog: $(cat "$T/herdr.log")"
+  true
+}
+
+test_claim_refuses_a_name_that_is_no_plain_folder() {
+  setup_mail
+  for bad in ../x "a/b" "-x" "a b" ""; do
+    HERDR_PANE_ID=w1:p1 "$MAIL" claim "$bad" 2>/dev/null
+    [ $? -eq 2 ] || fail "claimed [$bad]"
+  done
+  HERDR_PANE_ID=w1:p1 "$MAIL" claim ci-w1_P3 || fail "refused a ci-watch box"
 }
 
 test_wait_returns_once_mail_arrives() {
@@ -73,22 +92,22 @@ test_stop_hook_is_silent_outside_herdr_and_without_mail() {
 
 test_stop_hook_delivers_to_any_claimed_mailbox_of_its_pane() {
   setup_mail
-  HERDR_PANE_ID=w1:p3 "$MAIL" claim lille-gubben-r
-  "$MAIL" send lille-gubben-r "from herr-nilsson-r: triage #12"
-  [ -f "$T/herdr.log" ] && fail "send typed into lille-gubben's pane: $(cat "$T/herdr.log")"
+  HERDR_PANE_ID=w1:p3 "$MAIL" claim spec4-owner
+  "$MAIL" send spec4-owner "from herr-nilsson-r: triage #12"
+  [ -f "$T/herdr.log" ] && fail "send typed into spec4-owner's pane: $(cat "$T/herdr.log")"
   HERDR_PANE_ID=w1:p3 run_hook pb Stop <<<'{"hook_event_name":"Stop"}'
   expect_eq "$CODE" 0
   expect_eq "$(jq -r .decision <<<"$OUT")" block
-  expect_contains "$(jq -r .reason <<<"$OUT")" "Mail for lille-gubben-r"
+  expect_contains "$(jq -r .reason <<<"$OUT")" "Mail for spec4-owner"
   expect_contains "$(jq -r .reason <<<"$OUT")" "from herr-nilsson-r: triage #12"
 }
 
 test_mail_sent_while_no_reader_runs_is_delivered_after_the_next_claim() {
   setup_mail
-  HERDR_PANE_ID=w1:p1 "$MAIL" claim lille-gubben-r
-  "$MAIL" send lille-gubben-r "from herr-nilsson-r: while you were away"
-  HERDR_PANE_ID=w1:p9 "$MAIL" claim lille-gubben-r
-  expect_eq "$("$MAIL" take lille-gubben-r)" "from herr-nilsson-r: while you were away"
+  HERDR_PANE_ID=w1:p1 "$MAIL" claim spec4-owner
+  "$MAIL" send spec4-owner "from herr-nilsson-r: while you were away"
+  HERDR_PANE_ID=w1:p9 "$MAIL" claim spec4-owner
+  expect_eq "$("$MAIL" take spec4-owner)" "from herr-nilsson-r: while you were away"
 }
 
 test_role_reminder_after_compaction_names_skill_and_ledger_per_role() {
@@ -96,17 +115,14 @@ test_role_reminder_after_compaction_names_skill_and_ledger_per_role() {
   git init -q "$T/repo" && git -C "$T/repo" remote add origin https://github.com/o/r.git
   HERDR_PANE_ID=w1:p1 "$MAIL" claim herr-nilsson-r
   HERDR_PANE_ID=w1:p1 "$MAIL" claim kid-x
-  HERDR_PANE_ID=w1:p2 "$MAIL" claim lille-gubben-r
+  HERDR_PANE_ID=w1:p2 "$MAIL" claim spec4-owner
   local in="{\"hook_event_name\":\"SessionStart\",\"source\":\"compact\",\"cwd\":\"$T/repo\"}" out
   out=$(HERDR_PANE_ID=w1:p1 "$MAIL" role-reminder <<<"$in")
   expect_contains "$out" "skills/herr-nilsson/SKILL.md\` (you are herr-nilsson-r)"
   expect_contains "$out" "the ledger \`~/.claude/herr-nilsson/o_r.md\`"
   expect_contains "$out" "wait herr-nilsson-r"
-  case "$out" in *kid-x*|*lille-gubben*) fail "reminded about a mailbox that is no role or not this pane's: $out" ;; esac
-  out=$(HERDR_PANE_ID=w1:p2 "$MAIL" role-reminder <<<"$in")
-  expect_contains "$out" "skills/lille-gubben/SKILL.md\` (you are lille-gubben-r)"
-  expect_contains "$out" "wait lille-gubben-r 300\`"
-  [ -f "$REPO/plugins/pb/skills/lille-gubben/SKILL.md" ] || fail "the reminder names a skill that does not exist"
+  case "$out" in *kid-x*|*spec4-owner*) fail "reminded about a mailbox that is no role or not this pane's: $out" ;; esac
+  expect_empty "$(HERDR_PANE_ID=w1:p2 "$MAIL" role-reminder <<<"$in")"
   expect_empty "$(HERDR_PANE_ID=w1:p3 "$MAIL" role-reminder <<<"$in")"
   expect_empty "$(unset HERDR_PANE_ID; "$MAIL" role-reminder <<<"$in")"
 }
@@ -118,10 +134,10 @@ test_pb_runs_the_role_reminder_on_compaction() {
 
 test_wait_with_seconds_gives_up_silently_without_mail() {
   setup_mail
-  HERDR_PANE_ID=w1:p1 "$MAIL" claim lille-gubben-r
+  HERDR_PANE_ID=w1:p1 "$MAIL" claim spec4-owner
   local out
-  out=$(timeout 10 "$MAIL" wait lille-gubben-r 1) || fail "wait with a timeout did not exit 0"
+  out=$(timeout 10 "$MAIL" wait spec4-owner 1) || fail "wait with a timeout did not exit 0"
   expect_empty "$out"
-  "$MAIL" send lille-gubben-r "from herr-nilsson-r: go"
-  expect_eq "$(timeout 10 "$MAIL" wait lille-gubben-r 5)" "from herr-nilsson-r: go"
+  "$MAIL" send spec4-owner "from herr-nilsson-r: go"
+  expect_eq "$(timeout 10 "$MAIL" wait spec4-owner 5)" "from herr-nilsson-r: go"
 }

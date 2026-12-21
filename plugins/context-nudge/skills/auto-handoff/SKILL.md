@@ -15,7 +15,7 @@ Handing off is only for the move from planning to implementation, and only when 
    5. Next step: the single concrete next action, plus open user decisions.
    6. Suggested skills for the next session.
 
-   Reference specs, plans, issues, commits and diffs by path or URL instead of copying them. Keep exact errors, commands and identifiers verbatim. Redact secrets and personal data.
+   Reference specs, plans, issues, commits and diffs by path or URL instead of copying them. Keep exact errors, commands and identifiers verbatim. Redact secrets and personal data. A session reporting to herr-nilsson (its kickoff says `started by herr-nilsson-<repo>` or `started by the dispatcher for herr-nilsson-<repo>`) keeps that kickoff line verbatim in Goal and in the next kickoff, so the next session still knows its report target.
 3. **Switch.** Run `bash ${CLAUDE_PLUGIN_ROOT}/hooks/handoff-switch.sh here "<kickoff>"` and end your response; write nothing after the tool result. Once the turn ends, the script runs `/clear` in this herdr pane (the new session loads the newest handoff document for this project written in the last hour) and submits the kickoff, with no input from the user.
    If it reports that it is not inside herdr, end your response with one line: run `/clear`, then `<kickoff>`. Nothing after it.
 

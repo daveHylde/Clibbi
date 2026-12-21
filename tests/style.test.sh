@@ -6,7 +6,7 @@ TITLES=(
   "Wait only on processes you started"
   "Route all user input through the ask-user tool"
   "Report in sitrep style"
-  "Dispatch subagents with no model override"
+  "Dispatch subagents on the least capable tier that fits"
   "Main thread writes; subagents read and review"
   "One slice per session"
   "Manual steps go in ready-for-human issues"
@@ -154,7 +154,7 @@ test_retro_command_has_note_and_flush() {
   expect_contains "$c" "plus every local note under \`~/.retro-notes/\`"
   ! grep -q 'daveHylde/Clibbi' "$RETRO_CMD" || fail "retro still falls back to Clibbi's repo"
   expect_contains "$c" "gh label create needs-triage -R <repo>"
-  expect_contains "$c" "A note gets no other label: issues carry only the triage flow's labels"
+  expect_contains "$c" "A note gets no other label and no Priority: issues carry only the triage flow's labels"
   expect_contains "$c" "Notes are public. Write every note as a proper issue anyone may read, whatever the repo's visibility: never a
   session id, transcript, log or home path, hostname, username, token, secret, raw command line"
   expect_contains "$c" "nor another repo's private code or data"

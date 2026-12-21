@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.0 - 2026-12-21
+
+- Writes the five-hour window (`used_percentage`, `resets_at`) to `~/.claude/usage-window.json` (`CAPACITY_USAGE`
+  overrides) for herr-nilsson's `capacity.sh`.
+
 ## 0.2.0 - 2026-12-07
 
 - Context gauge reads against the 150k autoCompactWindow: yellow at 100k, red at 125k.

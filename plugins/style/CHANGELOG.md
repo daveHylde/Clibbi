@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.13.0 - 2026-12-21
+
+- `subagent-dispatch` dispatches on the least capable tier that fits: haiku for cheap lookups, sonnet for tickets,
+  no override for hard work.
+- `main-thread-writes`: a design still being shaped is finished in main, then built once by a fresh agent.
+- Waits name the usage limit as a reason to stop polling; retro notes get no Priority.
+
 ## 0.12.0 - 2026-12-19
 
 - Retro notes are `needs-triage` issues, the Matt Pocock triage flow's label, told from other untriaged issues by a body starting `**Kind:**`; the `retro-note` label is gone. Issues carry only the triage flow's labels.
