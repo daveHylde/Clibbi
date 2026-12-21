@@ -1,6 +1,7 @@
-# pb lille-gubben capacity.sh: one line and a go/hold verdict from heavy's line, CPU pressure and free memory.
+# pb herr-nilsson capacity.sh: one line and a go/hold verdict from heavy's line, CPU pressure, free memory,
+# implementation sessions, the 5-hour usage window and a pause in the standing orders.
 
-CAP="$REPO/plugins/pb/skills/lille-gubben/capacity.sh"
+CAP="$REPO/plugins/pb/skills/herr-nilsson/capacity.sh"
 
 # fake_machine: a /proc with locks, cpu pressure and meminfo, heavy's dir and log, an agents.slice cgroup.
 fake_machine() {
@@ -13,6 +14,11 @@ fake_machine() {
   : >"$T/jobs.log"
   export CAPACITY_PROC="$T/proc" CAPACITY_HEAVY_DIR="$T/heavy" CAPACITY_HEAVY_LOG="$T/jobs.log" CAPACITY_CGROUP="$T/cg"
   export CAPACITY_NOW=$(date -d '2026-12-19 12:00:00' +%s) HEAVY_SLOTS=2
+  export CAPACITY_AGENTS="$T/agents.json" CAPACITY_USAGE="$T/usage.json" CAPACITY_ORDERS="$T/orders.md"
+}
+
+agents() { # agents NAME...: herdr agent list output naming these agents
+  jq -n '{result: {agents: ($ARGS.positional | map({name: .}))}}' --args "$@" >"$T/agents.json"
 }
 
 lock() { # lock FILE [waiter]: an flock on FILE's inode in the fake /proc/locks
@@ -47,8 +53,39 @@ test_capacity_thresholds_come_from_env() {
   "$CAP" >/dev/null || fail "defaults hold at psi 30"
 }
 
+test_capacity_holds_at_the_session_ceiling_except_for_a_ticket() {
+  fake_machine
+  agents herr-nilsson-r spec1-owner spec2-owner spec3-owner
+  OUT=$("$CAP") && fail "exit 0 at 3/3 sessions"
+  expect_contains "$OUT" "sessions 3/3 · verdict: hold (sessions 3/3)"
+  OUT=$("$CAP" --ticket) || fail "--ticket held on the session ceiling: $OUT"
+  expect_contains "$OUT" "sessions 3/3 · verdict: go"
+  CAPACITY_SESSIONS_MAX=4 "$CAP" >/dev/null || fail "CAPACITY_SESSIONS_MAX ignored"
+}
+
+test_capacity_holds_within_the_usage_reserve_even_for_a_ticket() {
+  fake_machine
+  jq -n --argjson r $((CAPACITY_NOW + 3600)) '{used_percentage: 70.4, resets_at: $r}' >"$CAPACITY_USAGE"
+  OUT=$("$CAP" --ticket) && fail "exit 0 at 70% used"
+  expect_contains "$OUT" "usage window 70% · verdict: hold (usage window 70%, reserve 30%)"
+  CAPACITY_RESERVE_PCT=20 "$CAP" >/dev/null || fail "CAPACITY_RESERVE_PCT ignored"
+  jq -n --argjson r $((CAPACITY_NOW - 60)) '{used_percentage: 99, resets_at: $r}' >"$CAPACITY_USAGE"
+  OUT=$("$CAP") || fail "a past window still held: $OUT"
+  [[ $OUT != *"usage window"* ]] || fail "a past window shown: $OUT"
+}
+
+test_capacity_holds_on_a_pause_in_the_standing_orders() {
+  fake_machine
+  printf '# orders\n- pause: release freeze\n' >"$CAPACITY_ORDERS"
+  OUT=$("$CAP" --ticket) && fail "exit 0 while paused"
+  expect_contains "$OUT" "verdict: hold (paused)"
+  printf '# orders\n- merge mode: auto\n' >"$CAPACITY_ORDERS"
+  "$CAP" >/dev/null || fail "held without a pause line"
+}
+
 test_capacity_never_fails_when_it_cannot_read_a_signal() {
   export CAPACITY_PROC="$T/none" CAPACITY_HEAVY_DIR="$T/none" CAPACITY_HEAVY_LOG="$T/none" CAPACITY_CGROUP="$T/none"
+  export CAPACITY_AGENTS="$T/none" CAPACITY_USAGE="$T/none" CAPACITY_ORDERS="$T/none"
   OUT=$("$CAP" 2>&1) || fail "failed without signals"
   expect_eq "$OUT" "verdict: go"
 }

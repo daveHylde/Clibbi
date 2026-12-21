@@ -11,12 +11,15 @@ The counterpart of the `spin-up-local` skill. **Data is kept**: volumes, databas
 
 The **state dir** is the one `spin-up-local` uses: `${XDG_STATE_HOME:-$HOME/.local/state}/spin-up-local/<repo>/<branch>` for the current checkout's branch. The user may name another branch, or "all" (every branch dir under the repo).
 
-For each `<svc>.pid` there, stop its process group and wait for it to exit:
+For each `<svc>.pid` there (`<repo>` and `<branch>` as `spin-up-local` names them), stop its process group and wait
+for it to exit:
 
 ```bash
-pgid=$(cat "$f"); kill -- -"$pgid" 2>/dev/null
-timeout 30 bash -c "while kill -0 -- -$pgid 2>/dev/null; do sleep 1; done" || kill -9 -- -"$pgid"
-rm -f "$f"
+for f in "${XDG_STATE_HOME:-$HOME/.local/state}"/spin-up-local/<repo>/<branch>/*.pid; do
+  pgid=$(cat "$f"); kill -- -"$pgid" 2>/dev/null
+  timeout 30 bash -c "while kill -0 -- -$pgid 2>/dev/null; do sleep 1; done" || kill -9 -- -"$pgid"
+  rm -f "$f"
+done
 ```
 
 Then confirm the service's port is free (`ss -ltnp 'sport = :<port>'`); report a service stopped only then. A port still held is either a run recorded with the wrong group id (its process sits in this checkout, started by this recipe: stop that process's own group, `ps -o pgid= <pid>`) or someone else's: report that one and leave it running. Only processes from this branch's run are yours.

@@ -40,6 +40,8 @@ For a PR, the same states read against the attached code: `ready-for-agent` mean
 
 Every triaged issue should carry exactly one category role and one state role. If state roles conflict, flag it and ask the maintainer before doing anything else.
 
+**Category as issue type.** Where the repo's issue-tracker doc maps a category role to an issue type (an Issue types table, such as `bug` → `Bug`, `enhancement` → `Feature`), that role is the type: set it with `gh issue edit <n> --type <type>` and apply no category label. A type the doc gives work with no category role (such as `Task` for a chore) is that work's category. A role without a mapped type stays a label.
+
 These are canonical role names. The actual label strings used in the issue tracker may differ. The mapping should have been provided to you. If not, tell the user to run `/setup-matt-pocock-skills`.
 
 State transitions: an unlabeled issue normally goes to `needs-triage` first; from there it moves to `needs-info`, `ready-for-agent`, `ready-for-human`, or `wontfix`. `needs-info` returns to `needs-triage` once the reporter replies. The maintainer can override at any time; flag transitions that look unusual and ask before proceeding.

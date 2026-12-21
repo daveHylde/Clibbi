@@ -1,1 +1,1 @@
-{ "name": "context-nudge", "version": "0.7.0", "description": "Handoff-style compaction at 150k, /clear picks up the handoff doc (run for you inside herdr), implementation kickoff on request, /marathon to opt out", "author": { "name": "David Hyldgaard" }, "license": "MIT" }
+{ "name": "context-nudge", "version": "0.7.1", "description": "Handoff-style compaction at 150k, /clear picks up the handoff doc (run for you inside herdr), implementation kickoff on request, /marathon to opt out", "author": { "name": "David Hyldgaard" }, "license": "MIT" }

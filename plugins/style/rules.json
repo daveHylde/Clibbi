@@ -23,7 +23,8 @@
     ],
     "body": [
       "Wait only on processes you started: capture the PID (`cmd > /tmp/<name>.log 2>&1 & pid=$!`), then `wait $pid` or `kill -0 $pid`; never `pgrep -f`/`pkill -f` a pattern, other sessions share the machine.",
-      "Give every wait a timeout near the job's expected runtime; a job past 3× that is a bug to investigate."
+      "Give every wait a timeout near the job's expected runtime; a job past 3× that is a bug to investigate.",
+      "On a usage-limit or rate-limit error (e.g. the 5-hour banner): stop at once, report the reset time, and never retry or send \"continue\"; resume only when the user says so."
     ]
   },
   {
@@ -59,13 +60,14 @@
   },
   {
     "id": "subagent-dispatch",
-    "title": "Dispatch subagents with no model override",
+    "title": "Dispatch subagents on the least capable tier that fits",
     "markers": [
-      "dispatch subagents without a model override",
-      "never pin provider-tier fuzzy names"
+      "dispatch each subagent on the least capable tier that fits",
+      "no other model pin unless the task demands that exact model"
     ],
     "body": [
-      "Dispatch subagents without a model override so they inherit the session's model; leave `model:` unset in copied agent definitions. Pin a model only when the task demands it, and say why."
+      "Dispatch each subagent on the least capable tier that fits: cheap `model: haiku` for routine work (status/CI checks, mail routing, codegen, renames, fixtures, Explore lookups, wizard runs), standard `model: sonnet` for tickets, strong (no override, the session's model) for design, hard bugs and review.",
+      "No other model pin unless the task demands that exact model, saying why; leave `model:` unset in copied agent definitions."
     ]
   },
   {
@@ -79,6 +81,7 @@
       "Main owns decisions and writes the code; delegate reading and waiting, inlining only a single targeted check.",
       "Codebase questions and orientation before an edit (references, consumers, patterns, rules) → one Explore call with a combined brief stating breadth; web and docs → researcher; browser → browser; hard bug → diagnoser. Run independent read-only agents in parallel.",
       "General-purpose subagents only make small, fully specified mechanical writes (codegen, bulk rename, fixture update) or `/implement-spec` tickets, one writer per change; open reading goes to Explore or researcher.",
+      "Finish a design still being shaped in main (one spec file) before building; then one fresh, non-fork agent gets only the spec path, never a resumed fork. A two-repo change: one agent builds the first repo, then ports it to the second. A mid-build requirement waits for the next batch unless it invalidates the current one.",
       "`/implement-spec`, `/implement` and `/to-tickets` also follow the `spec-owner` skill.",
       "Filter bulk output before reading; keep subagent reports ≤12 lines, verify a claim with one targeted check.",
       "Run the repo's checks while working; leave code review to the done gate at task done and ship."

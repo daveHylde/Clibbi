@@ -29,7 +29,10 @@ any UI or visual change and any user-facing behaviour. On yes, label the spec is
 `triage-labels.md` shows): `gh issue edit <spec> --add-label needs-human`. Its PR then waits for the user's approval in
 a verification wizard, whatever the merge mode.
 
+**Priority stays unset.** Where the repo's issue-tracker doc declares a Priority field, set none on the spec or its
+tickets: Priority is the user's call, which herr-nilsson asks for.
+
 Done when the spec and its tickets are published. Close with the spec link and one line per ticket link, then stop:
 no code and no implementation kickoff or handoff. A spec session herr-nilsson started reports the spec as its kickoff
-says (`spec #<n> ready <url>` to herr-nilsson, which hands it to lille-gubben to implement); otherwise the user starts
-implementation in a session of their own.
+says (`spec #<n> ready <url>` to herr-nilsson, which puts it on its board's `plan` for the dispatcher to start);
+otherwise the user starts implementation in a session of their own.

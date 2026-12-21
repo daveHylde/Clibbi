@@ -241,3 +241,49 @@ test_status_json_keeps_the_last_queue_when_the_list_fails() {
   run_train
   expect_eq "$(status '[.queue[].pr, .next, .running]')" '[11,11,false]'
 }
+
+# Owner routing: a report goes to the session that owns the PR on herr-nilsson's board.
+board_dir() { mkdir -p "$T/.claude/herr-nilsson"; echo "$T/.claude/herr-nilsson/o_r"; }
+run_owned() { OUT=$(HOME="$T" T="$T" PATH="$T/bin:$PATH" XDG_STATE_HOME="$T/state" bash "$TRAIN" --once "$@" 2>&1); }
+
+test_a_report_goes_to_the_ticket_agent_that_owns_the_pr() {
+  setup_train
+  echo '{"kids":[{"name":"t12-agent","pr":9}]}' >"$(board_dir).sessions.json"
+  echo "[$(pr 9 DIRTY)]" >"$T/gh/prs.json"
+  run_owned --notify overseer
+  grep -q '^agent prompt t12-agent .*pulled #9' "$T/herdr.log" || fail "not sent to the owner: $(cat "$T/herdr.log")"
+}
+
+test_a_report_goes_to_the_owner_named_in_owners() {
+  setup_train
+  echo '{"owners":{"9":"spec4-owner"}}' >"$(board_dir).sessions.json"
+  echo "[$(pr 9 DIRTY)]" >"$T/gh/prs.json"
+  run_owned --notify overseer
+  grep -q '^agent prompt spec4-owner .*pulled #9' "$T/herdr.log" || fail "not sent to owners[9]: $(cat "$T/herdr.log")"
+}
+
+test_a_report_for_an_adopted_pr_goes_into_its_claimed_inbox() {
+  setup_train
+  echo '{"adopted":[{"pr":9,"name":"adopter","inbox":"adopter-box"}]}' >"$(board_dir).decisions.json"
+  XDG_STATE_HOME="$T/state" HERDR_PANE_ID=w1:p2 "$REPO/plugins/pb/skills/herr-nilsson/mail.sh" claim adopter-box
+  echo "[$(pr 9 DIRTY)]" >"$T/gh/prs.json"
+  run_owned --notify overseer
+  OUT=$(XDG_STATE_HOME="$T/state" "$REPO/plugins/pb/skills/herr-nilsson/mail.sh" take adopter-box)
+  expect_contains "$OUT" "pulled #9"
+}
+
+test_a_report_with_no_owner_target_or_notify_goes_to_herr_nilsson() {
+  setup_train
+  echo "[$(pr 9 DIRTY)]" >"$T/gh/prs.json"
+  run_owned
+  grep -q '^agent prompt herr-nilsson-r .*pulled #9' "$T/herdr.log" || fail "no fallback to herr-nilsson-r: $(cat "$T/herdr.log")"
+}
+
+test_an_old_outbox_line_without_a_receiver_goes_to_notify() {
+  setup_train
+  mkdir -p "$T/state/merge-train/o_r"
+  echo 'from merge-train (o/r): old news' >"$T/state/merge-train/o_r/outbox"
+  echo '[]' >"$T/gh/prs.json"
+  run_owned --notify overseer
+  grep -q '^agent prompt overseer .*old news' "$T/herdr.log" || fail "old line not delivered: $(cat "$T/herdr.log"; ls -R "$T/state")"
+}

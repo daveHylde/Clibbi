@@ -15,7 +15,7 @@ Notes are shared with Pi's Pibbi `/retro`; keep their label, body format and lis
   (`gh repo view "$(git remote get-url origin)" --json nameWithOwner,hasIssuesEnabled,viewerPermission`, never gh's
   default repo, which in a fork is upstream). Stats lines' `repo` is the `name` part alone. Create the label once if missing:
   `gh label create needs-triage -R <repo> --color FBCA04 --description "Maintainer needs to evaluate this issue" 2>/dev/null || true`.
-  A note gets no other label: issues carry only the triage flow's labels, never a `retro-note` label.
+  A note gets no other label and no Priority: issues carry only the triage flow's labels, never a `retro-note` label.
 - No issues to write to (outside a repo, issues off, or `viewerPermission` not `WRITE`, `MAINTAIN` or `ADMIN`, as
   on a machine with no repo of its own): the note is a local file instead, `~/.retro-notes/<folder>/<slug>.md`,
   `<folder>` `<repo>`'s `name` part, else the main checkout's folder name

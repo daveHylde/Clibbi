@@ -167,10 +167,12 @@ and no `CHANGES_REQUESTED`.** A PR with no feedback ships straight after its che
 or a subagent where you can; each is one bounded wait, never a polling loop of tool calls.
 
 1. **CI.** Green counts only for the PR head (`headRefOid`): right after a push, `gh pr checks` still shows the
-   previous commit's runs. First wait up to 5 minutes until `gh run list --commit <headRefOid> --json databaseId`
-   lists a run (none by then: the repo has no Actions run for this commit, go on), then
-   `timeout 1800 gh pr checks <n> --watch --fail-fast --interval 30`. On a timeout, check the run before waiting again.
-   On a failure, read the failed job log (`gh run view <run> --log-failed`), fix the cause locally, commit, push, and
+   previous commit's runs. herr-nilsson's `ci-watch.sh` handles that in one job: it waits for a run on the new head
+   first, watches the checks, and writes the exit code to `/tmp/ci-<n>.exit` (0 is green) and gh's errors to
+   `/tmp/ci-<n>.err`. Start it detached, `env -u HERDR_PANE_ID setsid nohup <skill dir>/../herr-nilsson/ci-watch.sh
+   <n> >/dev/null 2>&1 &`, then run `<skill dir>/../herr-nilsson/ci-watch.sh --wait <n> 2400` as a background Bash
+   (`run_in_background`); its exit prints the code and gh's errors. Never a sleep or
+   watch loop across turns. On a failure, read the failed job log (`gh run view <run> --log-failed`), fix the cause locally, commit, push, and
    wait again.
 2. **Collect every comment.** Reviewers leave feedback in four places; a missed one is how threads stay unresolved:
    - top-level PR comments: `gh pr view <n> --comments`;

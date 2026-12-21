@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.33.0 - 2026-12-21
+
+- lille-gubben is gone: herr-nilsson is the only orchestrator. Sessions report straight to it; code runs the
+  operations. `herr-nilsson/takeover.sh` moves a live lille-gubben run onto the new board files once.
+- `herr-nilsson/dispatch.sh` (run by tingfinn `--dispatch`) starts the plan's work as `spec<n>-owner` Claude sessions
+  while `capacity.sh` (moved here; `--ticket` for one ticket agent at a time, a five-hour usage reserve) says go,
+  restarts dead ones and reports unknown agents.
+- `merge-train/ready-gate.sh [--yes] <pr>` applies the merge mode to a ready PR without a model: queued, not-ready,
+  decide (mails herr-nilsson) or verify (needs-human). `ci-green.sh` judges the head's CI runs and re-runs cancelled ones.
+- The merge train reports each PR to the session that owns it on the board (sessions `kids`, `owners`, decisions
+  `adopted`), else its enqueue target, else `--notify`, else `herr-nilsson-<repo>`.
+- `herr-nilsson/ci-watch.sh` waits for a PR's checks in one background job and mails `ci-<pane>` the result;
+  `/shippediduda` and `spec-branch` use it.
+- `mail.sh claim` takes any agent name that is a plain folder name; `send` never types into an open selection dialog
+  (exits 3, `agent_blocked`).
+- An implementation session started for herr-nilsson owns its PR through merge, verify round, wizards and `done:`,
+  and keeps its kickoff line verbatim. A ready spec goes to the board's `plan`; Priority stays unset; triage sets the
+  category as the issue type.
+
 ## 0.32.0 - 2026-12-19
 
 - lille-gubben mails herr-nilsson only what needs it or you: `decide:`, `waiting:` steps for you, one `done:`
