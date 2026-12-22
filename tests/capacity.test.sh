@@ -89,3 +89,14 @@ test_capacity_never_fails_when_it_cannot_read_a_signal() {
   OUT=$("$CAP" 2>&1) || fail "failed without signals"
   expect_eq "$OUT" "verdict: go"
 }
+
+test_capacity_reads_run_heavy_when_it_exists_else_the_runtime_dir() {
+  unshare -rm true 2>/dev/null || return 0 # its own /run needs a user namespace
+  OUT=$(env -u CAPACITY_HEAVY_DIR XDG_RUNTIME_DIR=/run/u HEAVY_SLOTS=2 unshare -rm bash -c '
+    mount -t tmpfs t /run && mkdir -p /run/u/heavy && touch /run/u/heavy/slot.1 && exec 8</run/u/heavy/slot.1 && flock 8
+    bash "$1"
+    mkdir /run/heavy && touch /run/heavy/slot.1 /run/heavy/slot.2 && exec 9</run/heavy/slot.1 7</run/heavy/slot.2 && flock 9 && flock 7
+    bash "$1"' _ "$CAP" | grep -o 'heavy ./2 busy')
+  expect_eq "$OUT" "heavy 1/2 busy
+heavy 2/2 busy"
+}
