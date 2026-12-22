@@ -91,11 +91,11 @@ if [ $yes = 0 ]; then
 fi
 
 if [ -n "$ask" ]; then
-  name=$(tr '[:upper:]' '[:lower:]' <<<"${repo#*/}")
+  nilsson=$("$here/../herr-nilsson/name.sh" "$repo")
   title=$(jq -r .title <<<"$view") url=$(jq -r .url <<<"$view")
-  "$mail" send "herr-nilsson-$name" "decide: merge #$pr? $title $url: CI green, 0 unresolved threads; $ask" >/dev/null ||
-    { echo "cannot mail herr-nilsson-$name" >&2; exit 2; }
-  echo "decide #$pr: asked herr-nilsson-$name ($ask); wait for the yes, nothing was queued"
+  "$mail" send "$nilsson" "decide: merge #$pr? $title $url: CI green, 0 unresolved threads; $ask" >/dev/null ||
+    { echo "cannot mail $nilsson" >&2; exit 2; }
+  echo "decide #$pr: asked $nilsson ($ask); wait for the yes, nothing was queued"
   exit 3
 fi
 

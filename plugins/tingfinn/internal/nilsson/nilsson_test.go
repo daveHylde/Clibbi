@@ -243,6 +243,12 @@ func TestNilssonAgentIsLowercase(t *testing.T) {
 	}
 }
 
+func TestNilssonAgentMapsWhatHerdrNamesCannotHold(t *testing.T) {
+	if got := NilssonAgent("itfas/Itf.TollService"); got != "herr-nilsson-itf-tollservice" {
+		t.Fatalf("NilssonAgent = %q, want herr-nilsson-itf-tollservice", got)
+	}
+}
+
 func TestSetMergeMode(t *testing.T) {
 	dir := t.TempDir()
 	now := time.Date(2026, 12, 20, 10, 0, 0, 0, time.UTC)

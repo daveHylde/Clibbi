@@ -16,7 +16,7 @@ printf '%q ' "$@" >>"$T/herdr.log"; echo >>"$T/herdr.log"
 case "$1 $2" in
   "agent list") cat "$T/herdr/agents.json" ;;
   "tab list") cat "$T/herdr/tabs.json" ;;
-  "workspace list") echo '{"result":{"workspaces":[]}}' ;;
+  "workspace list") cat "$T/herdr/workspaces.json" 2>/dev/null || echo '{"result":{"workspaces":[]}}' ;;
   "tab create") echo '{"result":{"tab":{"tab_id":"t9"},"root_pane":{"pane_id":"p9"}}}' ;;
   "agent rename") [ ! -f "$T/herdr/rename-fails" ] ;;
 esac
@@ -28,8 +28,17 @@ EOF2
 plan() { jq -n --arg i "$1" '{version: 1, repo: "o/r", plan: [{item: $i}]}' >"$T/board/decisions.json"; }
 dispatch() {
   OUT=$(cd "$T" && T="$T" PATH="$T/bin:$PATH" XDG_STATE_HOME="$T/state" DISPATCH_CAPACITY="$T/bin/capacity" \
-    bash "$DISPATCH" --notify herr-nilsson-r --decisions "$T/board/decisions.json" --sessions "$T/board/sessions.json" --once 2>&1)
+    bash "$DISPATCH" --notify "${NOTIFY:-herr-nilsson-r}" --decisions "$T/board/decisions.json" --sessions "$T/board/sessions.json" --once 2>&1)
   CODE=$?
+}
+
+test_a_dotted_repo_kicks_off_with_the_dashed_herr_nilsson_name() {
+  setup_dispatch; plan 'Do the thing (#42)'
+  echo '{"result":{"agents":[]}}' >"$T/herdr/agents.json"
+  echo '{"result":{"workspaces":[{"workspace_id":"w1","label":"[2] Itf.TollService"}]}}' >"$T/herdr/workspaces.json"
+  NOTIFY=herr-nilsson-itf.tollservice dispatch
+  [ "$CODE" = 0 ] || fail "exit $CODE: $OUT"
+  grep -q 'started\\ by\\ the\\ dispatcher\\ for\\ herr-nilsson-itf-tollservice' "$T/herdr.log" || fail "kickoff: $OUT $(cat "$T/herdr.log")"
 }
 
 test_starts_the_first_plan_item_as_a_claude_spec_owner_with_its_kickoff() {

@@ -15,7 +15,7 @@ q=. f=""
 args=("$@")
 for i in "${!args[@]}"; do [ "${args[$i]}" = -q ] && q=${args[$((i + 1))]}; done
 case "$1 $2" in
-  "repo view") echo o/R; exit 0 ;;
+  "repo view") echo "${GH_REPO_NAME:-o/R}"; exit 0 ;;
   "pr view") f="view-$3.json" ;;
   "run list") f=runs.json ;;
   "api graphql") cat "$T/gh/threads"; exit 0 ;;
@@ -68,6 +68,14 @@ test_with_no_merge_mode_it_asks_herr_nilsson() {
   grep -q '^agent prompt herr-nilsson-r .*decide: merge #7?' "$T/herdr.log" || fail "no decide mail: $(cat "$T/herdr.log")"
   grep -q 'pr merge' "$T/gh.log" && fail "queued without a yes"
   true
+}
+
+test_a_dotted_repo_asks_the_dashed_herr_nilsson_name() {
+  setup_gate; view 7; runs completed/success
+  GH_REPO_NAME=itfas/Itf.TollService gate 7
+  [ "$CODE" = 3 ] || fail "exit $CODE: $OUT"
+  expect_contains "$OUT" "asked herr-nilsson-itf-tollservice "
+  grep -q '^agent prompt herr-nilsson-itf-tollservice .*decide: merge #7?' "$T/herdr.log" || fail "no decide mail: $(cat "$T/herdr.log")"
 }
 
 test_safe_only_asks_about_a_risky_path_and_yes_overrides_it() {

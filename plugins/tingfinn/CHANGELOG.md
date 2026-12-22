@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.1 - 2026-12-22
+
+- A repo name with a dot (or any character outside `[a-z0-9_-]`) gets `-` there in `herr-nilsson-<repo>`, the name
+  tingfinn shows, mails and hands to the train and the dispatcher.
+
 ## 1.0.0 - 2026-12-21
 
 - **Breaking:** `--nilsson` is gone; the board is two files split by writer: `--decisions` (herr-nilsson's goal, merge

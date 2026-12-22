@@ -287,3 +287,12 @@ test_an_old_outbox_line_without_a_receiver_goes_to_notify() {
   run_owned --notify overseer
   grep -q '^agent prompt overseer .*old news' "$T/herdr.log" || fail "old line not delivered: $(cat "$T/herdr.log"; ls -R "$T/state")"
 }
+
+test_a_dotted_repo_reports_to_the_dashed_herr_nilsson_name() {
+  setup_train
+  echo '{"nameWithOwner":"itfas/Itf.TollService"}' >"$T/gh/repo.json"
+  echo "[$(pr 9 DIRTY)]" >"$T/gh/prs.json"
+  checks 9 pass
+  OUT=$(HOME="$T" T="$T" PATH="$T/bin:$PATH" XDG_STATE_HOME="$T/state" bash "$TRAIN" --once 2>&1)
+  grep -q '^agent prompt herr-nilsson-itf-tollservice .*pulled #9' "$T/herdr.log" || fail "report not sent: $OUT $(cat "$T/herdr.log" 2>/dev/null)"
+}

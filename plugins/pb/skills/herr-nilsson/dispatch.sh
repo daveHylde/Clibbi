@@ -57,6 +57,7 @@ while [ $# -gt 0 ]; do
 done
 [ -n "$notify" ] && [ -n "$decisions" ] && [ -n "$sessions" ] || usage
 [[ $interval =~ ^[1-9][0-9]*$ ]] || usage
+[[ $notify != herr-nilsson-* ]] || notify=$("$here/name.sh" "${notify#herr-nilsson-}")
 
 state="${XDG_STATE_HOME:-$HOME/.local/state}/herr-nilsson/dispatch"
 mkdir -p "$state" || exit 2
@@ -106,8 +107,11 @@ round() {
   if [ -z "$ws" ]; then
     local wl
     wl=$(herdr workspace list 2>&1) || { say "herdr workspace list: $wl"; return 1; }
-    ws=$(jq -r --arg l "${notify#herr-nilsson-}" '[.result.workspaces[]
-      | select((.label | sub("^\\[[0-9]+\\]\\s*"; "") | ascii_downcase) == ($l | ascii_downcase)) | .workspace_id][0] // empty' <<<"$wl") || return 1
+    local labels id label
+    labels=$(jq -r '.result.workspaces[] | "\(.workspace_id) \(.label | sub("^\\[[0-9]+\\]\\s*"; ""))"' <<<"$wl") || return 1
+    while read -r id label; do
+      [ "$("$here/name.sh" "$label")" = "$notify" ] && ws=$id && break
+    done <<<"$labels"
   fi
   [ -n "$ws" ] || { say "no herdr workspace for $notify yet"; return 0; }
   tabs=$(herdr tab list --workspace "$ws" 2>&1) || { say "herdr tab list: $tabs"; return 1; }

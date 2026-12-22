@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.33.2 - 2026-12-22
+
+- herr-nilsson, merge-train: a repo name with a dot (or any character outside `[a-z0-9_-]`) gets `-` there in
+  `herr-nilsson-<repo>`, so the train's, the ready gate's and the dispatcher's mail arrives. `herr-nilsson/name.sh`
+  prints the name.
+
 ## 0.33.1 - 2026-12-22
 
 - herr-nilsson: `capacity.sh` reads the `heavy` slots in `/run/heavy`, shared by every user in group `heavy`, when

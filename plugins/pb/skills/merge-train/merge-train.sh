@@ -100,7 +100,7 @@ write_status() { # write_status true|false: the queue in landing order, atomical
 trap 'write_status false; rm -f "$state/pid"' EXIT
 write_status true
 
-nilsson="herr-nilsson-${repo#*/}" nilsson=${nilsson,,}
+nilsson=$("$(dirname "$mail")/name.sh" "$repo")
 board="$HOME/.claude/herr-nilsson/${repo//\//_}"
 mailroot="${XDG_STATE_HOME:-$HOME/.local/state}/herr-nilsson/mail"
 owner() { # owner N: the session that owns PR N on the board, else its enqueue target, else --notify, else herr-nilsson
