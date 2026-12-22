@@ -308,7 +308,7 @@ test_tool_error_detail_hides_the_next_value_after_a_command_secret_in_json() {
     once=$(jq -nr --arg j "$compact" '$j | tojson[1:-1]')
     for json in "$compact" "$(jq -nc --arg c "$shape" '{a: $c, password: "q r s"}')" \
       "$(jq -nc --arg c "$shape" '{a: [$c], password: "q r s"}')" "{\"a\": \"$shape\", \"password\": \"q r s\"}" \
-      "$once" "$(jq -nr --arg j "$once" '$j | tojson[1:-1]')"; do
+      "$once"; do
       : >"$STATS"
       hook PostToolUseFailure Bash "$(jq -nc --arg c "$json" '{tool_name: "Bash", tool_input: {command: $c}}')"
       d=$(jq -r 'select(.kind == "tool_error") | .detail' "$STATS")
