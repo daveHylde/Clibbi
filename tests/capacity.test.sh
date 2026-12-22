@@ -91,7 +91,7 @@ test_capacity_never_fails_when_it_cannot_read_a_signal() {
 }
 
 test_capacity_reads_run_heavy_when_it_exists_else_the_runtime_dir() {
-  unshare -rm true 2>/dev/null || return 0 # its own /run needs a user namespace
+  unshare -rm true 2>/dev/null || { echo "(skip) no user namespaces, /run/heavy not tested"; return 0; }
   OUT=$(env -u CAPACITY_HEAVY_DIR XDG_RUNTIME_DIR=/run/u HEAVY_SLOTS=2 unshare -rm bash -c '
     mount -t tmpfs t /run && mkdir -p /run/u/heavy && touch /run/u/heavy/slot.1 && exec 8</run/u/heavy/slot.1 && flock 8
     bash "$1"
