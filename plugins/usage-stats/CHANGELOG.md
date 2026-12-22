@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.4 - 2026-12-22
+
+- A `tool_error`'s `detail` masks every indented line of a YAML block value (`private_key: |`), not only the first
+  (daveHylde/Pibbi#431).
+
 ## 0.3.3 - 2026-12-22
 
 - `tool_error` `detail` also masks the value after a JSON or YAML key ending in token, password, secret or key (quoted or bare, a quoted value whole) with `***`, and email addresses as `<address>`; `tokens: 1234`, `author: x` and `error: …` stay. Same list as Pibbi. Verified by `tests/usage-stats.test.sh`.
