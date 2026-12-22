@@ -223,8 +223,8 @@ mask_case() {
 }
 
 test_tool_error_detail_masks_bearer_tokens() {
-  mask_case 'curl -H "Authorization: Bearer abc.def" x' 'curl -H "Authorization: Bearer *** x'
-  mask_case 'curl -H "authorization: bearer abc" x' 'curl -H "authorization: Bearer *** x'
+  mask_case 'curl -H "Authorization: Bearer abc.def" x' 'curl -H "Authorization: Bearer ***" x'
+  mask_case 'curl -H "authorization: bearer abc" x' 'curl -H "authorization: Bearer ***" x'
 }
 
 test_tool_error_detail_masks_url_credentials() {
@@ -298,6 +298,31 @@ test_tool_error_detail_keeps_command_secrets_hidden_after_a_quoted_colon() {
       done
     done
   done
+}
+
+test_tool_error_detail_hides_the_next_value_after_a_command_secret_in_json() {
+  local shape cmd compact once json d
+  for shape in 'curl -H Authorization: Bearer zq7wv8' 'X_KEY=zq7wv8' 'psql --password zq7wv8' \
+    'psql --password=zq7wv8' 'mysql -pzq7wv8' 'git clone https://u:zq7wv8@host/r'; do
+    compact=$(jq -nc --arg c "$shape" '{headers: {a: $c}, password: "q r s"}')
+    once=$(jq -nr --arg j "$compact" '$j | tojson[1:-1]')
+    for json in "$compact" "$(jq -nc --arg c "$shape" '{a: $c, password: "q r s"}')" \
+      "$(jq -nc --arg c "$shape" '{a: [$c], password: "q r s"}')" "{\"a\": \"$shape\", \"password\": \"q r s\"}" \
+      "$once" "$(jq -nr --arg j "$once" '$j | tojson[1:-1]')"; do
+      : >"$STATS"
+      hook PostToolUseFailure Bash "$(jq -nc --arg c "$json" '{tool_name: "Bash", tool_input: {command: $c}}')"
+      d=$(jq -r 'select(.kind == "tool_error") | .detail' "$STATS")
+      [ -n "$d" ] || fail "no detail: $json"
+      case $d in *zq7* | *wv8* | *'q r'* | *'r s'*) fail "secret kept: $json -> $d" ;; esac
+    done
+  done
+}
+
+test_tool_error_detail_masks_command_secrets_with_a_quote_inside() {
+  mask_case 'X_KEY=abc"def"' 'X_KEY=***"'
+  mask_case 'psql --password abc"def db' 'psql --password *** db'
+  mask_case "mysql -pabc'def db" 'mysql -p*** db'
+  mask_case 'Bearer "abc"' 'Bearer ***"'
 }
 
 test_tool_error_detail_keeps_a_quote_right_after_a_bare_colon() {
