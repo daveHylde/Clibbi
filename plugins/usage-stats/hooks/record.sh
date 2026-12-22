@@ -28,8 +28,8 @@ jq -c --arg count "$count" '
   def name_of($p): $p | strings | select(length > 0);
   # Secret shapes masked with ***, email addresses as <address>, in this order. The command shapes go first: a :
   # mask can take a shell quote as the opening one of a value and eat what they look for. Then a quoted value under
-  # a :, before the bare masks; a bare key needs whitespace before its quote, as in YAML. The first line of a block
-  # value goes before the bare mask eats its | or >. The bare value of a command shape ends at a quote that closes
+  # a :, before the bare masks; a bare key needs whitespace before its quote, as in YAML. A block value goes
+  # before the bare mask eats its | or >: its first line and every indented line after it. The bare value of a command shape ends at a quote that closes
   # its shell word or JSON string: before , } ] whitespace or the end. It runs through any other quote. The list is
   # identical in Pibbi.
   def mask:
@@ -40,8 +40,8 @@ jq -c --arg count "$count" '
     | gsub("(?<g1>--password)(?<g2>\\s+|=)(?:\"[^\"]*\"|\u0027[^\u0027]*\u0027|(?:[^\\s\"\u0027]|[\"\u0027]+[^\\s\"\u0027,}\\]])+)"; "\(.g1)\(.g2)***"; "i")
     | gsub("(?<g1>^|\\s)-p(?:\"[^\"]*\"|\u0027[^\u0027]*\u0027|(?:[^\\s\"\u0027]|[\"\u0027]+[^\\s\"\u0027,}\\]])+)"; "\(.g1)-p***")
     | gsub("(?<g1>(?:TOKEN|PASSWORD|SECRET|KEY)(?:\\\\?[\"\u0027][ \\t]*:\\s*|[ \\t]*:\\s+))(?:\\\\\"(?:\\\\\\\\\\\\.|\\\\\\\\|\\\\[^\"\\\\\\n]|[^\"\\\\\\n])*(?:\\\\\")?|\"(?:\\\\[\\s\\S]|[^\"\\\\])*\"|\"[^\\n]*|\u0027(?:\u0027\u0027|\\\\.|[^\u0027\\\\])*\u0027|\u0027[^\\n]*)"; "\(.g1)***"; "i")
+    | gsub("(?<g1>(?:TOKEN|PASSWORD|SECRET|KEY)(?:\\\\?[\"\u0027])?[ \\t]*:[ \\t]+(?:[!&]\\S*[ \\t]+){0,2}[|>][+\\-0-9]*(?:[ \\t]+#[^\\n]*)?[ \\t\\r]*\\n\\s*)\\S[^\\n]*(?:\\n[\\r\\n]*[ \\t][^\\n]*)*"; "\(.g1)***"; "i")
     | gsub("(?<g1>(?:TOKEN|PASSWORD|SECRET|KEY)\\\\?[\"\u0027]\\s*:\\s*)[^\\s\"\u0027\\\\{}\\[\\],][^\\s,{}\\[\\]]*"; "\(.g1)***"; "i")
-    | gsub("(?<g1>(?:TOKEN|PASSWORD|SECRET|KEY)(?:\\\\?[\"\u0027])?[ \\t]*:[ \\t]+[|>][+\\-0-9]*(?:[ \\t]+#[^\\n]*)?[ \\t\\r]*\\n\\s*)\\S[^\\n]*"; "\(.g1)***"; "i")
     | gsub("(?<g1>(?:TOKEN|PASSWORD|SECRET|KEY)[ \\t]*:[ \\t]+)(?:Bearer[ \\t]+)?[^\\s\"\u0027\\\\{}\\[\\]]\\S*"; "\(.g1)***"; "i")
     | gsub("[\\w.+-]{1,64}@(?:[A-Za-z0-9-]+\\.)+[A-Za-z]{2,}"; "<address>");
   .session_id as $s | (now | todate) as $ts

@@ -165,7 +165,7 @@ nothing.
 Hooks append one line per event to `~/.claude/clibbi-stats.jsonl` (`$CLAUDE_CONFIG_DIR` honoured): kind, name,
 session id and time, never content (except a `tool_error`'s `detail`: the first 100 characters of the failing
 command or input, with the values after JSON or YAML keys ending in `token`, `password`, `secret` or `key` (of a YAML block
-value the first line; after a bare key a quoted value only when a space follows the colon),
+value every indented line, of an unquoted value the first word; after a bare key a quoted value only when a space follows the colon),
 `Bearer` tokens, `*TOKEN=`/`*PASSWORD=`/`*SECRET=`/`*KEY=` values, `-p`/`--password` values,
 `ghp_`/`gho_`/`ghs_`/`github_pat_`/`sk-`/`xox` tokens and URL `user:pass@` masked as `***` and email addresses as
 `<address>`, the same list as Pibbi), never network. Kinds: `tool`, `agent` (the Agent tool's `subagent_type`), `tool_error`, `skill` (Skill tool or a
