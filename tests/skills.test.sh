@@ -317,3 +317,11 @@ test_spec_prs_wait_for_the_users_verification_when_needs_human() {
   grep -qF -- '--add-label needs-human' "$SKILLS/spec-n-ticket/SKILL.md" || fail "spec sessions never apply needs-human"
   grep -qF '| `needs-human` |' "$SKILLS/setup-matt-pocock-skills/triage-labels.md" || fail "needs-human missing from the label mapping"
 }
+
+test_spin_up_local_offers_a_herdr_tunnel_over_ssh() {
+  local up="$SKILLS/spin-up-local/SKILL.md" down="$SKILLS/stop-local/SKILL.md"
+  grep -qF 'herdr machine list' "$up" || fail "spin-up-local does not find the user's machine in herdr"
+  grep -qF 'ExitOnForwardFailure=yes' "$up" || fail "spin-up-local's tunnel hides a failed forward"
+  grep -qF '$state/tunnel' "$up" || fail "spin-up-local does not record the tunnel"
+  grep -qF 'tab close' "$down" || fail "stop-local leaves the tunnel open"
+}
