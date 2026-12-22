@@ -3,7 +3,7 @@
 # {ts, session, kind, name[, count | detail]}. Never content, except tool_error's detail; never network. Kinds:
 #   tool (PreToolUse), agent (Agent tool: its subagent_type), skill (Skill tool, or a Read of a SKILL.md),
 #   tool_error (PostToolUseFailure; detail: the failing input's command, else its first string field, else its JSON,
-#   secrets masked, whitespace collapsed, cut to 100 chars, for /style:retro note's friction summary),
+#   secrets and email addresses masked, whitespace collapsed, cut to 100 chars, for /style:retro note's friction summary),
 #   command (a /name prompt), compaction (PreCompact: auto|manual), handoff (Write of an auto-handoff doc),
 #   subagent_writes (SubagentStop: Edit/Write/NotebookEdit calls in the subagent's transcript, when > 0).
 #   done-gate appends verdict, task_done and findings ({repo, findings: [{reviewer, text}]}, no name) itself, once
@@ -26,14 +26,19 @@ if [ "$event" = SubagentStop ]; then
 fi
 jq -c --arg count "$count" '
   def name_of($p): $p | strings | select(length > 0);
-  # Secret shapes masked with ***, in this order; the list is identical in Pibbi.
+  # Secret shapes masked with ***, email addresses as <address>, in this order; a quoted value under a : goes
+  # first, before another mask can eat its closing quote. The list is identical in Pibbi.
   def mask:
-    gsub("\\bBearer\\s+\\S+"; "Bearer ***"; "i")
-    | gsub("(?<u>//[^\\s:/@]+):[^\\s@/]+@"; "\(.u):***@")
-    | gsub("\\b(?<p>ghp_|gho_|ghs_|github_pat_|sk-|xox)[A-Za-z0-9_-]+"; "\(.p)***")
-    | gsub("(?<k>[A-Za-z0-9_-]*(?:TOKEN|PASSWORD|SECRET|KEY)=)(\"[^\"]*\"|\u0027[^\u0027]*\u0027|\\S+)"; "\(.k)***"; "i")
-    | gsub("(?<f>--password)(?<s>\\s+|=)(\"[^\"]*\"|\u0027[^\u0027]*\u0027|\\S+)"; "\(.f)\(.s)***"; "i")
-    | gsub("(?<b>^|\\s)-p(\"[^\"]*\"|\u0027[^\u0027]*\u0027|\\S+)"; "\(.b)-p***");
+    gsub("(?<g1>[A-Za-z0-9_-]*(?:TOKEN|PASSWORD|SECRET|KEY)(?:\\\\?[\"\u0027])?[ \\t]*:\\s*)(?:\\\\\"(?:\\\\\\\\\\\\.|\\\\\\\\|\\\\[^\"\\\\\\n]|[^\"\\\\\\n])*(?:\\\\\")?|\"(?:\\\\[\\s\\S]|[^\"\\\\])*\"|\"[^\\n]*|\u0027(?:\u0027\u0027|\\\\.|[^\u0027\\\\])*\u0027|\u0027[^\\n]*)"; "\(.g1)***"; "i")
+    | gsub("\\bBearer\\s+\\S+"; "Bearer ***"; "i")
+    | gsub("(?<g1>//[^\\s:/@]+):[^\\s@/]+@"; "\(.g1):***@")
+    | gsub("\\b(?<g1>ghp_|gho_|ghs_|github_pat_|sk-|xox)[A-Za-z0-9_-]+"; "\(.g1)***")
+    | gsub("(?<g1>[A-Za-z0-9_-]*(?:TOKEN|PASSWORD|SECRET|KEY)=)(?:\"[^\"]*\"|\u0027[^\u0027]*\u0027|\\S+)"; "\(.g1)***"; "i")
+    | gsub("(?<g1>--password)(?<g2>\\s+|=)(?:\"[^\"]*\"|\u0027[^\u0027]*\u0027|\\S+)"; "\(.g1)\(.g2)***"; "i")
+    | gsub("(?<g1>^|\\s)-p(?:\"[^\"]*\"|\u0027[^\u0027]*\u0027|\\S+)"; "\(.g1)-p***")
+    | gsub("(?<g1>[A-Za-z0-9_-]*(?:TOKEN|PASSWORD|SECRET|KEY)\\\\?[\"\u0027]\\s*:\\s*)[^\\s\"\u0027\\\\{}\\[\\],][^\\s,{}\\[\\]]*"; "\(.g1)***"; "i")
+    | gsub("(?<g1>[A-Za-z0-9_-]*(?:TOKEN|PASSWORD|SECRET|KEY)[ \\t]*:[ \\t]+)(?:Bearer[ \\t]+)?[^\\s\"\u0027\\\\{}\\[\\]]\\S*"; "\(.g1)***"; "i")
+    | gsub("[\\w.+-]{1,64}@(?:[A-Za-z0-9-]+\\.)+[A-Za-z]{2,}"; "<address>");
   .session_id as $s | (now | todate) as $ts
   | if .hook_event_name == "PreToolUse" then
       {kind: "tool", name: .tool_name},
