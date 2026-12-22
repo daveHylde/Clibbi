@@ -48,13 +48,31 @@ Start backends before the frontend. Then wait for each to be **ready**, with a t
 
 Not ready by the timeout, or the process died → read the tail of its log, fix what is local and obvious (missing install, unapplied migration, stale port), and retry. After three failed tries, stop and report the error with the log excerpt.
 
-## 5. Check and report
+## 5. Check
 
 Each service runs this branch's code: `readlink /proc/<pid>/cwd` sits inside the checkout (follow child processes: `pgrep -g <pgid>`). Open nothing in the browser yourself unless asked.
 
-Report:
+## 6. Tunnel to the user's machine
 
-- URLs per service, and any login or auth-bypass note from the docs.
+When the user works on this machine over SSH, its `localhost` URLs do not open in their browser. A tunnel run on their machine forwards each port to the same port there, so the URLs, and the auth redirects that name `localhost`, work unchanged.
+
+1. **Their machine.** The user's SSH logins are `who` lines for `$USER` ending in `(<address>)`; none → skip this step (they sit at this machine). Their **client** is the `herdr machine list` entry whose address resolves (`getent hosts`) to that address; several logins → the newest. No match, `HERDR_ENV` unset or `herdr --machine <label> workspace list` failing → no client.
+2. **Ask** through `AskUserQuestion`: open a tunnel from `<label>` for the started services' HTTP ports? No → skip.
+3. **This machine's address** as the client sees it: the local address of the client's SSH connection, `ss -Htn state established "( sport = :22 )" | awk -v c=<client address> '$4 ~ "^"c":" {sub(/:[0-9]+$/,"",$3); print $3; exit}'`.
+4. **Open** a tab on the client and run the tunnel in it, one `-L` per port; keep the tab id in `$state/tunnel` as `<label> <tab id>`:
+
+   ```bash
+   r=$(herdr --machine <label> tab create --label "tunnel <repo> <branch>" --no-focus)
+   echo "<label> $(jq -r .result.tab.tab_id <<<"$r")" > "$state/tunnel"
+   herdr --machine <label> pane run "$(jq -r .result.root_pane.pane_id <<<"$r")" \
+     "ssh -N -o ExitOnForwardFailure=yes -o ServerAliveInterval=30 -L <port>:localhost:<port> … <this machine's address>"
+   ```
+
+5. **Check** after a few seconds: `herdr --machine <label> pane read <pane id> --lines 20` shows no error, and `ssh <client address> curl -s -o /dev/null -w '%{http_code}' http://localhost:<port>/` answers per port. A port the client already uses fails the forward: close the tab, `rm "$state/tunnel"`, and report the port. No client in 1, or the tab cannot be opened → report the `ssh -N -L …` command for the user to run.
+
+## 7. Report
+
+- URLs per service (with a tunnel: `localhost` on `<label>`), and any login or auth-bypass note from the docs.
 - Log paths: `$state/*.log`.
 - Tear down with `/stop-local`.
 - What you skipped or could not start, and why.
