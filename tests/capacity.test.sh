@@ -89,3 +89,25 @@ test_capacity_never_fails_when_it_cannot_read_a_signal() {
   OUT=$("$CAP" 2>&1) || fail "failed without signals"
   expect_eq "$OUT" "verdict: go"
 }
+
+test_capacity_reads_run_heavy_when_it_exists_else_the_runtime_dir() {
+  unshare -rm true 2>/dev/null || { echo "(skip) no user namespaces, /run/heavy not tested"; return 0; }
+  OUT=$(env -u CAPACITY_HEAVY_DIR CAPACITY_AGENTS=/nonexistent XDG_RUNTIME_DIR=/run/u HEAVY_SLOTS=2 unshare -rm bash -c '
+    set -e
+    mount -t tmpfs t /run
+    mkdir -p /run/u/heavy && touch /run/u/heavy/slot.1 && exec 8</run/u/heavy/slot.1 && flock 8
+    bash "$1" || true
+    mkdir /run/heavy && touch /run/heavy/slot.1 /run/heavy/slot.2 && exec 9</run/heavy/slot.1 7</run/heavy/slot.2 && flock 9 && flock 7
+    bash "$1" || true' _ "$CAP" | grep -o 'heavy ./2 busy')
+  expect_eq "$OUT" "heavy 1/2 busy
+heavy 2/2 busy"
+}
+
+test_capacity_leaves_out_a_heavy_dir_it_cannot_enter() {
+  [ "$(id -u)" = 0 ] && { echo "(skip) root enters any directory"; return 0; }
+  fake_machine
+  chmod 0 "$T/heavy"
+  OUT=$("$CAP")
+  chmod 700 "$T/heavy"
+  expect_eq "$OUT" "cpu psi some avg60 12% · mem avail 35G · agents.slice 21G · verdict: go"
+}

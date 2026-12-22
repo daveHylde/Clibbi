@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.33.1 - 2026-12-22
+
+- herr-nilsson: `capacity.sh` reads the `heavy` slots in `/run/heavy`, shared by every user in group `heavy`, when
+  that directory exists; else in the per-user runtime dir as before. A directory it cannot enter is left out of the line.
+
 ## 0.33.0 - 2026-12-21
 
 - lille-gubben is gone: herr-nilsson is the only orchestrator. Sessions report straight to it; code runs the
