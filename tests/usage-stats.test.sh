@@ -282,6 +282,40 @@ test_tool_error_detail_masks_unclosed_quoted_values() {
   mask_case $'password: "a b c\nfailed' 'password: *** failed'
 }
 
+test_tool_error_detail_keeps_command_secrets_hidden_after_a_quoted_colon() {
+  local before shape q v cmd d
+  for before in "'key:'" '"token:"' "'key: '" '"token: "' "'\"key\":'"; do
+    for shape in 'X_TOKEN=%s run' 'psql --password %s db' 'mysql -p%s db' 'curl -H %s' 'git clone %s'; do
+      for q in '"' "'" ''; do
+        v='zq7 wv8'; [ -n "$q" ] || v=zq7wv8
+        case $shape in curl*) v='Bearer zq7wv8' ;; git*) v=https://u:zq7wv8@host/r ;; esac
+        printf -v cmd "grep $before f; $shape" "$q$v$q"
+        : >"$STATS"
+        hook PostToolUseFailure Bash "$(jq -nc --arg c "$cmd" '{tool_name: "Bash", tool_input: {command: $c}}')"
+        d=$(jq -r 'select(.kind == "tool_error") | .detail' "$STATS")
+        [ -n "$d" ] || fail "no detail: $cmd"
+        case $d in *zq7* | *wv8*) fail "secret kept: $cmd -> $d" ;; esac
+      done
+    done
+  done
+}
+
+test_tool_error_detail_keeps_a_quote_right_after_a_bare_colon() {
+  mask_case 'grep "token:" src/a.ts "b c"' 'grep "token:" src/a.ts "b c"'
+  mask_case "grep 'key:' f.yml; DB_PASSWORD='hunter2' run" "grep 'key:' f.yml; DB_PASSWORD=*** run"
+}
+
+test_tool_error_detail_masks_unclosed_single_quoted_values() {
+  mask_case $'password: \'abc def\nfailed' 'password: *** failed'
+}
+
+test_tool_error_detail_masks_yaml_block_values() {
+  local i
+  for i in '|' '>' '|-' '>+' '|2' '| # note'; do
+    mask_case "password: $i"$'\n\n  hunter2\nuser: x' 'password: *** *** user: x'
+  done
+}
+
 test_tool_error_detail_masks_yaml_bare_values() {
   mask_case 'token: abc123' 'token: ***'
   mask_case 'password: ab,cd} user: x' 'password: *** user: x'
