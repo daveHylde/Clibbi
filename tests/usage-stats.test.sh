@@ -311,9 +311,10 @@ test_tool_error_detail_masks_unclosed_single_quoted_values() {
 
 test_tool_error_detail_masks_yaml_block_values() {
   local i
-  for i in '|' '>' '|-' '>+' '|2' '| # note'; do
+  for i in '|' '>' '|-' '>+' '|2'; do
     mask_case "password: $i"$'\n\n  hunter2\nuser: x' 'password: *** *** user: x'
   done
+  mask_case $'password: | # note\n  hunter2\nuser: x' 'password: *** # note *** user: x'
 }
 
 test_tool_error_detail_masks_yaml_bare_values() {
