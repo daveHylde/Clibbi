@@ -22,6 +22,8 @@ for f in "${XDG_STATE_HOME:-$HOME/.local/state}"/spin-up-local/<repo>/<branch>/*
 done
 ```
 
+Then close the tunnel, when the run has one: `$state/tunnel` holds `<label> <tab id>`; run `herdr --machine <label> tab close <tab id>` and remove the file.
+
 Then confirm the service's port is free (`ss -ltnp 'sport = :<port>'`); report a service stopped only then. A port still held is either a run recorded with the wrong group id (its process sits in this checkout, started by this recipe: stop that process's own group, `ps -o pgid= <pid>`) or someone else's: report that one and leave it running. Only processes from this branch's run are yours.
 
 ## 2. Stop the containers
