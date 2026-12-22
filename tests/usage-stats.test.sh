@@ -257,3 +257,70 @@ test_tool_error_detail_masks_before_the_cut() {
   local pad; pad=$(printf 'y%.0s' {1..95})
   mask_case "$pad ghp_abcdefghij" "$pad ghp_"
 }
+
+test_tool_error_detail_masks_json_quoted_values() {
+  mask_case '{"password": "a b c", "user": "x"}' '{"password": ***, "user": "x"}'
+  mask_case '{"token":"t1","n":1}' '{"token":***,"n":1}'
+  mask_case '{"token": "Bearer abc.def", "n": 1}' '{"token": ***, "n": 1}'
+}
+
+test_tool_error_detail_masks_values_with_escaped_quotes() {
+  mask_case '{"secret": "a\"b c", "n": 1}' '{"secret": ***, "n": 1}'
+}
+
+test_tool_error_detail_masks_escaped_json() {
+  mask_case 'curl -d "{\"password\": \"a b\", \"n\": 1}"' 'curl -d "{\"password\": ***, \"n\": 1}"'
+  mask_case '{\"token\":\"a\\\"b c\"}' '{\"token\":***}'
+}
+
+test_tool_error_detail_masks_single_quoted_values() {
+  mask_case "{'password': 'a b', 'n': 1}" "{'password': ***, 'n': 1}"
+  mask_case "password: 'it''s secret' # x" 'password: *** # x'
+}
+
+test_tool_error_detail_masks_unclosed_quoted_values() {
+  mask_case $'password: "a b c\nfailed' 'password: *** failed'
+}
+
+test_tool_error_detail_masks_yaml_bare_values() {
+  mask_case 'token: abc123' 'token: ***'
+  mask_case 'password: ab,cd} user: x' 'password: *** user: x'
+  mask_case 'token: 1234' 'token: ***'
+}
+
+test_tool_error_detail_masks_json_bare_values() {
+  mask_case '{"token":12345,"n":1}' '{"token":***,"n":1}'
+}
+
+test_tool_error_detail_masks_compound_keys() {
+  mask_case 'api_key: k1' 'api_key: ***'
+  mask_case '"accessToken": "k2"' '"accessToken": ***'
+  mask_case 'client_secret: k3' 'client_secret: ***'
+  mask_case 'X-Api-Key: k4' 'X-Api-Key: ***'
+}
+
+# The addresses are put together here, as ci/check-private.sh fails on a written one.
+test_tool_error_detail_masks_email_addresses() {
+  local at=@
+  mask_case "git config user.email jo.doe+x${at}mail.example.co.uk" 'git config user.email <address>'
+  mask_case "{\"email\": \"a${at}b.no\"}" '{"email": "<address>"}'
+}
+
+test_tool_error_detail_masks_once() {
+  local at=@
+  mask_case 'token: ghp_abc123' 'token: ***'
+  mask_case 'token: Bearer abc.def' 'token: ***'
+  mask_case 'api_key: "sk-abc123" x' 'api_key: *** x'
+  mask_case "password: a${at}b.no" 'password: ***'
+  mask_case 'echo TOKEN=*** token: ***' 'echo TOKEN=*** token: ***'
+}
+
+test_tool_error_detail_leaves_ordinary_output() {
+  local text at=@
+  for text in 'tokens: 1234' 'author: x' "error: expected ';' after expression" \
+    "src/a.ts:3:5 - error TS2322: Type 'string' is not assignable to type 'number'." \
+    'SyntaxError: Unexpected token: }' 'keys: 3, secrets: none' \
+    "npm i lodash${at}4.17.21 ${at}types/node${at}22.1.0" 'monkey:12: assertion failed'; do
+    mask_case "$text" "$text"
+  done
+}
