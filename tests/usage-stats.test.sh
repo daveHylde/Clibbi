@@ -341,6 +341,8 @@ test_tool_error_detail_masks_yaml_block_values() {
   done
   mask_case $'password: | # note\n  hunter2\nuser: x' 'password: *** # note *** user: x'
   mask_case $'private_key: |\n  l1sec\n\n  l2sec\r\n\tl3sec\nuser: x' 'private_key: *** *** user: x'
+  mask_case $'"password": |\n  l1sec\n  l2sec\nuser: x' '"password": *** *** user: x'
+  mask_case $'key: !!binary |\n  l1sec\n  l2sec\nuser: x' 'key: *** | *** user: x'
 }
 
 test_tool_error_detail_masks_yaml_bare_values() {
