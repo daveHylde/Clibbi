@@ -106,7 +106,7 @@ and prints the result without ending the task or counting a round. Configure per
 `.claude/done-gate.json` (the legacy `.claude/verify-gate.json` is read only when it is absent), all keys optional:
 
 ```json
-{ "mode": "on", "check": "npm test -- \"$@\"", "proveItWorks": "my-smoke-test" }
+{ "mode": "on", "check": "npm test -- \"$@\"", "checkTimeoutMinutes": 10, "proveItWorks": "my-smoke-test" }
 ```
 
 - `check` runs in the repo root with the changed code files as arguments (no deletions, docs or lockfiles); use
@@ -114,7 +114,10 @@ and prints the result without ending the task or counting a round. Configure per
   no arguments. A pass on the same tree with the same check is remembered.
 - A pass adds one status line. A fail blocks Stop with the last 1500 characters and the path of a log file holding
   the full output. A failing check cannot be dismissed; after 3 failed rounds in a repo (counted per repo, across
-  sessions; a new task or a `/verify` pass starts the count afresh) it is over to you. Past 10 minutes the round ends not verified, as does a repo with no check.
+  sessions; a new task or a `/verify` pass starts the count afresh) it is over to you. A check still running past its
+  time limit ends the round not verified, as does a repo with no check.
+- `checkTimeoutMinutes` is that limit: default 10, over 0 and at most 60. `DONE_GATE_CHECK_TIMEOUT` (seconds) wins
+  over it.
 - The config is read as committed at the branch's fork point with origin's default branch (else the task's start
   snapshot), so a branch cannot weaken its own check.
 - `mode`: `on` (default) or `off`. Legacy `light` reads as `on`, `full` as `on` with two reviewers forced for code
@@ -132,7 +135,9 @@ point plus uncommitted work, and judges their final `FINDINGS:` lines at the nex
 | anything larger, or legacy `full` mode | `standards-reviewer` and `spec-reviewer`, reports side by side |
 
 - One review per branch in a repo, across sessions: after it, `CODE REVIEW` and `TASK DONE` only re-run the check.
-  The review is spent once every reviewer's report has its `FINDINGS:` line within the 10 minutes. It belongs to the
+  The review is spent once every reviewer's report has its `FINDINGS:` line within the review budget: 10 minutes plus
+  1 per 100 changed code lines, at most 30. A reviewer that times out is asked for once more; after a second timeout
+  the gate names it and the round ends not verified. It belongs to the
   branch at its fork point, so a reused branch name starts fresh; on the default branch itself (or with no fork
   point) it is spent for the current task only. Entries for deleted branches are dropped.
 - A branch checked out in another worktree (a spec owner in the main checkout): name it after the keyword,

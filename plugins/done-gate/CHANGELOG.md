@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.10.0 - 2026-12-23
+
+- Reviewers get 10 minutes plus 1 per 100 changed code lines, at most 30 (before: 10 minutes whatever the diff).
+- A reviewer that times out is asked for once more; a second timeout ends the round not verified, naming it.
+- `checkTimeoutMinutes` in `.claude/done-gate.json` sets the check's time limit (default 10, at most 60), read at the
+  fork point like `check`. `DONE_GATE_CHECK_TIMEOUT` (seconds) still wins. The Stop hook's own limit is now 65 minutes.
+
 ## 0.9.1 - 2026-12-19
 
 - Under pi (`AI_AGENT=pi`) the SessionStart hook prints nothing: pi has its own verify gate (Pibbi `task_done`).

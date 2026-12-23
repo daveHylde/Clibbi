@@ -12,7 +12,8 @@
 #     On a `CODE REVIEW` final line the check runs on the branch's code changes since its fork point (else the task's);
 #     once it passes, and if the branch has not been reviewed in this repo yet, a Stop hook cannot spawn subagents, so it
 #     blocks and asks the model to launch the reviewers (small diff: combined-reviewer; else, or in legacy full mode,
-#     standards-reviewer and spec-reviewer), then judges their final lines at the next Stop. One review per branch at
+#     standards-reviewer and spec-reviewer), then judges their final lines at the next Stop. Reviewers get 10 minutes
+#     plus 1 per 100 changed code lines, at most 30; one that times out is asked for once more. One review per branch at
 #     its fork point (across sessions; on the default branch, or with no fork point, per task): later `CODE REVIEW` and
 #     `TASK DONE` lines only re-run the check. A round past the review cap spends nothing. Files edited during a round
 #     are checked when it is judged, before it can end the task. Rounds whose reviewers found problems log the
@@ -27,15 +28,16 @@
 #     no round, no counter, no review.
 # Config: .claude/done-gate.json (else legacy .claude/verify-gate.json), read as committed at the branch's fork point
 # with origin's default branch (else the task's start snapshot), so a branch cannot weaken its own check:
-#   {"mode": "on|off", "check": "<shell, gets the changed code files as \"$@\">", "proveItWorks": "<skill>"}
-#   all optional. Legacy: mode light = on, full = on plus forced two reviewers (for code review); `command` and
+#   {"mode": "on|off", "check": "<shell, gets the changed code files as \"$@\">", "checkTimeoutMinutes": 10,
+#    "proveItWorks": "<skill>"}
+#   all optional; checkTimeoutMinutes is over 0, at most 60 (DONE_GATE_CHECK_TIMEOUT, in seconds, wins over it). Legacy: mode light = on, full = on plus forced two reviewers (for code review); `command` and
 #   `quickTest` act as the check, with a deprecation note.
 set -u
 mode=${1:?session|start|stop|verify}
 config_path=.claude/done-gate.json legacy_config_path=.claude/verify-gate.json # legacy: read only when the new one is absent
 state_dir=${CLAUDE_PLUGIN_DATA:-${XDG_STATE_HOME:-$HOME/.local/state}/clibbi-done-gate}/gate
-CHECK_TIMEOUT=${DONE_GATE_CHECK_TIMEOUT:-600} FAIL_CAP=3 TAIL_CHARS=1500
-REVIEW_TIMEOUT=${DONE_GATE_REVIEW_TIMEOUT:-600} SMALL_LINES=50 SMALL_FILES=2 MAX_FINDINGS=20 FINDING_CHARS=200
+FAIL_CAP=3 TAIL_CHARS=1500
+SMALL_LINES=50 SMALL_FILES=2 MAX_FINDINGS=20 FINDING_CHARS=200
 block() { jq -nc --arg r "$1" '{decision: "block", reason: $r}'; exit 0; }
 
 if [ "$mode" = session ]; then
@@ -226,6 +228,7 @@ settle() { # VERDICT MESSAGE
 judge_round() {
   started=$(get .pending.started) line=$(get .pending.line) nocheck=$(get .pending.nocheck) checked=$(get .pending.tree)
   mapfile -t reviewers < <(get '.pending.reviewers[]')
+  budget=${DONE_GATE_REVIEW_TIMEOUT:-$(get .pending.budget)}; budget=${budget:-600}
   reports=$(tail -n "+$((line + 1))" "$transcript" 2>/dev/null | jq -sc '
     [.[] | .message.content? | arrays | .[]] as $c
     | [$c[] | select(.type == "tool_use" and (.name == "Agent" or .name == "Task"))
@@ -235,7 +238,10 @@ judge_round() {
         | last) as $t | if $t == null then . else . + {($u.who): $t} end)' 2>/dev/null) || reports='{}'
   unknown_agent="agent type .{0,80}(not found|unknown|not available)|(unknown|invalid) (sub)?agent type"
   problems='' missing='' restart='' failed='' timed_out='' lines=() findings='[]' running=''
-  (($(date +%s) - started > REVIEW_TIMEOUT)) && timed_out=1 missing="a reviewer took past the $((REVIEW_TIMEOUT / 60))-minute review cap"
+  local past=''; (($(date +%s) - started > budget)) && past=1
+  # Reports an earlier Stop saw within the budget, or kept from the first run of a retried round: they are not late.
+  kept=$(jq -c '.pending.kept // {}' <<<"$st")
+  reports=$(jq -c --argjson k "$kept" '. + $k' <<<"$reports")
   # A background launch returns a stub naming the agent id; its report is the subagent's hand-back message (else,
   # once finished, its last text) in its own transcript. Still running: judge at a later Stop.
   local who text id sub report
@@ -253,10 +259,51 @@ judge_round() {
           | join("\n") | select(length > 0)] | last // empty' "$sub.jsonl" 2>/dev/null)
     fi
     if [ -n "$report" ]; then reports=$(jq -c --arg w "$who" --arg t "$report" '.[$w] = $t' <<<"$reports")
-    elif [ -z "$timed_out" ]; then running=1
+    elif [ -z "$past" ]; then running=1
     else reports=$(jq -c --arg w "$who" 'del(.[$w])' <<<"$reports"); fi
   done
-  [ -n "$running" ] && exit 0
+  if [ -n "$running" ]; then # remember who reported in time: only the others can time out
+    put --argjson r "$reports" '.pending.kept = ($r | with_entries(select(.value | startswith("Async agent launched") | not)))'
+    exit 0
+  fi
+  # Past the budget, everyone not seen reporting within it timed out.
+  local late=() again=()
+  if [ -n "$past" ]; then
+    for who in "${reviewers[@]}" $([ -n "$(get .pending.prove)" ] && echo prove-it-works); do
+      jq -e --arg w "$who" 'has($w)' <<<"$kept" >/dev/null || late+=("$who")
+    done
+  fi
+  # A timed-out reviewer is asked for once more. One whose late report names findings has delivered; prove-it-works
+  # is not a reviewer.
+  if [ -z "$(get .pending.retried)" ]; then
+    for who in "${late[@]}"; do
+      [ "$who" = prove-it-works ] && continue
+      text=$(jq -r --arg w "$who" '.[$w] // empty' <<<"$reports")
+      grep -qiE "FINDINGS:[^[:alnum:]]*[1-9]|$unknown_agent" <<<"$text" || again+=("$who")
+    done
+  fi
+  if ((${#again[@]})); then
+    local line prompts
+    line=$(wc -l <"$transcript" 2>/dev/null) || line=0
+    prompts=$(for who in "${again[@]}"; do get ".pending.prompts[\"$who\"]"; done)
+    # Everyone else's report (none is an empty one) stands; prove-it-works' lateness stays recorded.
+    put --argjson l "${line:-0}" --argjson s "$(date +%s)" --argjson r "$reports" \
+      --argjson p "$([[ " ${late[*]} " == *" prove-it-works "* ]] && echo true || echo false)" --args \
+      '.pending |= (.line = $l | .started = $s | .retried = $ARGS.positional | .lateProve = $p
+        | .kept = (reduce (.reviewers + (if .prove then ["prove-it-works"] else [] end) - $ARGS.positional)[] as $w
+          ({}; .[$w] = ($r[$w] // ""))))' "${again[@]}"
+    block "done-gate code review: ${again[*]} timed out after $((budget / 60)) minutes. Run each agent below once more with the Agent tool, in parallel, with the prompt given (fill in the spec). Do not edit files meanwhile. Once every report is in, post them, then end your turn.
+$prompts"
+  fi
+  [ -n "$(get '.pending.lateProve // empty')" ] && [[ " ${late[*]} " != *" prove-it-works "* ]] && late+=(prove-it-works)
+  if ((${#late[@]})); then
+    timed_out=1
+    for who in "${late[@]}"; do
+      if jq -e --arg w "$who" '.pending.retried // [] | index([$w])' <<<"$st" >/dev/null; then
+        missing="${missing:+$missing; }$who timed out twice (over the $((budget / 60))-minute review budget) and its review is missing"
+      else missing="${missing:+$missing; }$who took past the $((budget / 60))-minute review budget"; fi
+    done
+  fi
   for who in "${reviewers[@]}"; do
     text=$(jq -r --arg w "$who" '.[$w] // empty' <<<"$reports")
     word=$(grep -oiE "FINDINGS:[^[:alnum:]]*[[:alnum:]]+" <<<"$text" | tail -n1 | grep -oE '[[:alnum:]]+$' | tr a-z A-Z)
@@ -340,8 +387,9 @@ if ! config=$(git -C "$root" show "$from:$config_path" 2>/dev/null); then
 fi
 if ! jq -e 'type == "object" and ((.check // .command // "x") | type == "string" and length > 0)
   and ((.proveItWorks // "x") | type == "string")
+  and ((.checkTimeoutMinutes // 10) | type == "number" and . > 0 and . <= 60)
   and ((.quickTest // "x") | type == "string") and ((.mode // "on") | type == "string")' >/dev/null 2>&1 <<<"$config"; then
-  bad="$root/$config_path is invalid; it needs a JSON object whose optional \"check\" is a non-empty string and optional \"proveItWorks\" a string."
+  bad="$root/$config_path is invalid; it needs a JSON object whose optional \"check\" is a non-empty string, optional \"proveItWorks\" a string and optional \"checkTimeoutMinutes\" a number over 0, at most 60."
   [ "$mode" = verify ] && not_verified "$bad"
   [ -n "$(get .badconfig)" ] && { now=$(snapshot); not_verified "$bad Check it yourself." "problems found"; }
   put '.badconfig = true'
@@ -360,6 +408,7 @@ if [ "$review_mode" = off ]; then
 fi
 check=$(jq -r '.check // empty' <<<"$config") note=
 prove_skill=$(jq -r '.proveItWorks // empty' <<<"$config")
+CHECK_TIMEOUT=${DONE_GATE_CHECK_TIMEOUT:-$(jq -r '(.checkTimeoutMinutes // 10) * 60 | ceil' <<<"$config")}
 if [ -z "$check" ]; then # legacy keys
   legacy_command=$(jq -r '.command // empty' <<<"$config")
   legacy_quick=$(jq -r '.quickTest // empty | select(test("\\S"))' <<<"$config")
@@ -392,9 +441,15 @@ if [ -z "$(changed)" ]; then
   usage task_done "no diff"; end_task
 fi
 
+# Seconds a round's reviewers get for a diff of LINES: 10 minutes plus 1 per 100 lines, at most 30.
+review_budget() { # LINES
+  local m=$((10 + $1 / 100))
+  echo "${DONE_GATE_REVIEW_TIMEOUT:-$(((m > 30 ? 30 : m) * 60))}"
+}
+
 # A code review round: block and ask the model to launch the reviewers; the next Stop judges their reports.
 start_review() { # LEAD (the check's outcome)
-  local lines nfiles reviewers prompts scope spec findings line
+  local lines nfiles reviewers prompts scope spec findings line budget each who
   mapfile -t rfiles < <(changed)
   read -r lines nfiles < <(git -C "$root" --literal-pathspecs diff --no-renames --numstat "$since" "$now" -- "${rfiles[@]}" \
     | awk '{ n += ($1 == "-" ? 0 : $1) + ($2 == "-" ? 0 : $2); c++ } END { print n + 0, c + 0 }')
@@ -416,10 +471,15 @@ start_review() { # LEAD (the check's outcome)
 }- prove-it-works: Repo $root. Load the skill \`$prove_skill\` with the Skill tool and follow it against the real build of the working tree. Report the evidence. End with exactly one line: \`VERDICT: PASS\` or \`VERDICT: FAIL\`."
   fi
   line=$(wc -l <"$transcript" 2>/dev/null) || line=0
-  put --argjson l "${line:-0}" --argjson s "$(date +%s)" --arg n "${2-}" --arg p "$(prove_owed && echo "$prove_skill")" --arg t "$now" --args \
-    '.pending = {line: $l, started: $s, tree: $t, reviewers: $ARGS.positional} + (if $n == "" then {} else {nocheck: true} end)
+  budget=$(review_budget "$lines")
+  # Each reviewer's prompt line, kept for a retry.
+  each=$(for who in "${reviewers[@]}"; do
+    jq -nc --arg w "$who" --arg p "$(grep -m1 -- "^- $who: " <<<"$prompts")" '{($w): $p}'
+  done | jq -sc 'add // {}')
+  put --argjson b "$budget" --argjson e "$each" --argjson l "${line:-0}" --argjson s "$(date +%s)" --arg n "${2-}" --arg p "$(prove_owed && echo "$prove_skill")" --arg t "$now" --args \
+    '.pending = {line: $l, started: $s, budget: $b, prompts: $e, tree: $t, reviewers: $ARGS.positional} + (if $n == "" then {} else {nocheck: true} end)
     + (if $p == "" then {} else {prove: $p} end)' "${reviewers[@]}"
-  block "done-gate code review: $1 Now run each agent below with the Agent tool, in parallel, with the prompt given (fill in the spec). Do not edit files meanwhile. Once every report is in, post them side by side, unmerged, then end your turn; the gate judges their final lines.
+  block "done-gate code review: $1 Now run each agent below with the Agent tool, in parallel, with the prompt given (fill in the spec). Each reviewer has $((budget / 60)) minutes. Do not edit files meanwhile. Once every report is in, post them side by side, unmerged, then end your turn; the gate judges their final lines.
 $prompts"
 }
 if [ -z "$check" ]; then
