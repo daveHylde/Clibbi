@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.41.0 - 2026-12-23
+
+- `spec-owner`: a ticket agent runs its final check in the foreground, or ends its turn only with a job that wakes it;
+  in `subagents` mode the owner looks at a quiet one every 20 minutes (#171).
+- `spec-owner`: an owner started for herr-nilsson ends a turn only when something will wake it, and starts review
+  fixes in the turn the findings arrive (#172).
+- `spec-owner`: each ticket agent has its own scratch folder, deleted once its ticket has landed (#173).
+
 ## 0.40.0 - 2026-12-23
 
 - wizard: `wizard/wizard.sh` opens a wizard in its own herdr tab (a Sonnet session, the plan view and a shell) from a
