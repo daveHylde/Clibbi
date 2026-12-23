@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.35.0 - 2026-12-23
+
+- A grilling (`grill-me`, `grill-with-docs`) ends by itself: `spec-n-ticket` for a change to a repo with an issue
+  tracker, else a question card about what comes next.
+- `spec-n-ticket` shows one closing card (decisions, tickets with blockers, human verification; publish, change or
+  publish nothing) and on the go publishes without another stop. `to-spec` and `to-tickets` ask their own questions
+  only when typed on their own.
+- The model can call `spec-n-ticket`, `to-spec` and `to-tickets`, on an explicit request or at the end of a grilling.
+  `catch` runs `spec-n-ticket` per theme, and herr-nilsson's grilling kickoff no longer names it.
+
 ## 0.34.1 - 2026-12-23
 
 - herr-nilsson, merge-train: a repo name with a dot (or any character outside `[a-z0-9_-]`) gets `-` there in

@@ -192,10 +192,11 @@ place. Attribution and the commit forked from are in
 [`plugins/pb/THIRD-PARTY.md`](plugins/pb/THIRD-PARTY.md). The everyday loop:
 
 ```text
-/grill-me → /to-spec → /to-tickets → /implement <n> → /code-review → /retro
+/grill-me → /spec-n-ticket → /implement-spec <n> → /retro
 ```
 
-`/implement-spec <n>` works through a whole spec's tickets.
+A grilling ends in `/spec-n-ticket` by itself: one closing card, then the spec (`/to-spec`) and its tickets
+(`/to-tickets`). `/implement-spec <n>` works through the spec's tickets.
 
 `/retro` reviews a session from its Claude Code transcript (default: the current one) and reads the
 done gate's `findings` events in `clibbi-stats.jsonl`: findings repeated across gate runs become a
@@ -204,7 +205,7 @@ proposed deterministic check (lint rule, test or script) each.
 Plugins cannot set `skillOverrides`, and Claude Code ignores it for plugin skills ("Plugin skills
 are not affected by `skillOverrides`"). Upstream's own frontmatter already makes the flow skills
 (implement, grill-me, handoff, …) user-invocable only; `wizard` and `prototype`
-stay model-invocable, as upstream has them.
+stay model-invocable, as upstream has them. Clibbi makes `to-spec`, `to-tickets` and `spec-n-ticket` model-invocable.
 
 ## Versions
 

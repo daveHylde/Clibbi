@@ -55,7 +55,7 @@ Grilling, the spec and its tickets happen in one **spec session** per topic, nev
 
 ```bash
 pane=$(herdr tab create --workspace <ws> --cwd <checkout> --label "grill <slug>" --no-focus | jq -r .result.root_pane.pane_id)
-herdr agent start grill-<slug> --kind claude --pane "$pane" -- "/pb:grill-with-docs <the user's topic, verbatim> [source issue #<i>] — once grilled, run /pb:spec-n-ticket in this session. When the tickets are published, report to herr-nilsson-<repo> with <mail> send herr-nilsson-<repo> 'from grill-<slug>: spec #<n> ready <url> [source #<i>]'. Ask the user directly: this is their session."
+herdr agent start grill-<slug> --kind claude --pane "$pane" -- "/pb:grill-with-docs <the user's topic, verbatim> [source issue #<i>] — when the tickets are published, report to herr-nilsson-<repo> with <mail> send herr-nilsson-<repo> 'from grill-<slug>: spec #<n> ready <url> [source #<i>]'. Ask the user directly: this is their session."
 herdr agent rename "$pane" grill-<slug>
 ```
 
