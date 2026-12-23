@@ -1,6 +1,6 @@
 ---
 name: Explore
-description: Read-only codebase search: where X lives, files matching a pattern, where X is defined/used. No design judgment.
+description: Read-only codebase search: where X lives, files matching a pattern, where X is defined/used; no design judgment. Launch it for an open question across many files, before an edit.
 tools: Read, Grep, Glob
 color: cyan
 ---

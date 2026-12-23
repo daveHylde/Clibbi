@@ -46,7 +46,12 @@ test_injects_the_rules_under_another_agent() {
 test_includes_the_pre_edit_orientation_rule() {
   rules
   expect_contains "$CTX" "orientation before an edit (references, consumers"
-  expect_contains "$CTX" "one Explore call with a combined brief"
+  expect_contains "$CTX" "A known target or a handful of filtered reads stays inline, Bash included."
+  expect_contains "$CTX" "one \`agents:Explore\` call with a combined brief stating breadth"
+  [[ $CTX != *"single targeted check"* ]] || fail "rule still allows only a single targeted check"
+  # The built-in Explore is another agent type: every mention names the plugin's.
+  local bare=${CTX//agents:Explore/}
+  [[ $bare != *Explore* ]] || fail "an Explore mention lacks the agents: prefix"
 }
 
 # Finished work leaves nothing behind (#109): once, inside the worktree rule.

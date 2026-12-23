@@ -66,7 +66,7 @@
       "no other model pin unless the task demands that exact model"
     ],
     "body": [
-      "Dispatch each subagent on the least capable tier that fits: cheap `model: haiku` for routine work (status/CI checks, mail routing, codegen, renames, fixtures, Explore lookups, wizard runs), standard `model: sonnet` for tickets, strong (no override, the session's model) for design, hard bugs and review.",
+      "Dispatch each subagent on the least capable tier that fits: cheap `model: haiku` for routine work (status/CI checks, mail routing, codegen, renames, fixtures, `agents:Explore` lookups, wizard runs), standard `model: sonnet` for tickets, strong (no override, the session's model) for design, hard bugs and review.",
       "No other model pin unless the task demands that exact model, saying why; leave `model:` unset in copied agent definitions."
     ]
   },
@@ -78,9 +78,9 @@
       "orientation before an edit (finding references and consumers"
     ],
     "body": [
-      "Main owns decisions and writes the code; delegate reading and waiting, inlining only a single targeted check.",
-      "Codebase questions and orientation before an edit (references, consumers, patterns, rules) → one Explore call with a combined brief stating breadth; web and docs → researcher; browser → browser; hard bug → diagnoser. Run independent read-only agents in parallel.",
-      "General-purpose subagents only make small, fully specified mechanical writes (codegen, bulk rename, fixture update) or `/implement-spec` tickets, one writer per change; open reading goes to Explore or researcher.",
+      "Main owns decisions and writes the code; delegate broad reading and waiting.",
+      "A known target or a handful of filtered reads stays inline, Bash included. Open questions across many files, e.g. orientation before an edit (references, consumers, patterns, rules) → one `agents:Explore` call with a combined brief stating breadth; web and docs → researcher; browser → browser; hard bug → diagnoser. Run independent read-only agents in parallel.",
+      "General-purpose subagents only make small, fully specified mechanical writes (codegen, bulk rename, fixture update) or `/implement-spec` tickets, one writer per change; open reading goes to `agents:Explore` or researcher.",
       "Finish a design still being shaped in main (one spec file) before building; then one fresh, non-fork agent gets only the spec path, never a resumed fork. A two-repo change: one agent builds the first repo, then ports it to the second. A mid-build requirement waits for the next batch unless it invalidates the current one.",
       "`/implement-spec`, `/implement` and `/to-tickets` also follow the `spec-owner` skill.",
       "Filter bulk output before reading; keep subagent reports ≤12 lines, verify a claim with one targeted check.",

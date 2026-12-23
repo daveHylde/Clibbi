@@ -59,6 +59,21 @@ test_tool_error_detail_falls_back_to_first_string_then_json() {
   expect_eq "$(jq -r 'select(.kind == "tool_error") | .detail' "$STATS" | paste -sd' ')" '/a/b.ts {"n":1} "abc" {}'
 }
 
+test_tool_error_detail_masks_a_first_string_field_with_a_secret_key() {
+  local key input
+  for key in token password secret key apiKey client_secret accessToken DB_PASSWORD; do
+    : >"$STATS"
+    hook PostToolUseFailure Foo "$(jq -nc --arg k "$key" '{tool_name: "Foo", tool_input: {($k): "x"}}')"
+    expect_eq "$key $(jq -r .detail "$STATS")" "$key ***"
+  done
+  # the first string field counts, after any that is not a string; a key that only contains such a word is not one
+  : >"$STATS"
+  for input in '{"retries": 1, "password": "x"}' '{"path": "src/a.ts", "password": "x"}' '{"keyword": "x"}' '{"tokenizer": "x"}'; do
+    hook PostToolUseFailure Foo "{\"tool_name\": \"Foo\", \"tool_input\": $input}"
+  done
+  expect_eq "$(jq -r .detail "$STATS" | paste -sd' ')" '*** src/a.ts x x'
+}
+
 test_slash_prompt_logs_command() {
   hook UserPromptSubmit '' '{"prompt": "/sitrep:setup full"}'
   hook UserPromptSubmit '' '{"prompt": "fix the /tmp path"}'
