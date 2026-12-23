@@ -7,7 +7,7 @@
 # Hold when: heavy jobs wait in line for a slot now, or the median wait of the heavy jobs logged in the last
 # 30 minutes (at most the last 10) is over CAPACITY_WAIT_MAX_S (60): gates queueing means more workers only lengthen
 # the line; CPU pressure (PSI `some` avg60) is over CAPACITY_PSI_MAX (60 %); memory available is under
-# CAPACITY_MEM_MIN_GB (8); the implementation sessions (local herdr agents named spec<n>-owner) are at or over
+# CAPACITY_MEM_MIN_GB (8); the implementation sessions (local herdr agents named spec<n>-owner or spec<key>-owner) are at or over
 # CAPACITY_SESSIONS_MAX (3): the 5-hour token quota is shared, and the machine signals do not see it; the 5-hour
 # usage window is at or over 100 minus CAPACITY_RESERVE_PCT (30) used, --ticket included, so the user keeps a reserve
 # (the file is CAPACITY_USAGE, below). A signal it cannot read is left out of the line and the verdict; it never fails.
@@ -105,13 +105,13 @@ fi
 cur=$(cat "$cgroup/memory.current" 2>/dev/null)
 [ -n "$cur" ] && parts+=("agents.slice $((cur / 1073741824))G")
 
-# Implementation sessions: the dispatcher names each spec<n>-owner.
+# Implementation sessions: the dispatcher names each spec<n>-owner, or spec<key>-owner on Track.
 if [ -n "${CAPACITY_AGENTS:-}" ]; then
   agents=$(cat "$CAPACITY_AGENTS" 2>/dev/null)
 else
   agents=$(herdr agent list 2>/dev/null)
 fi
-k=$(jq '[.result.agents[].name | strings | select(test("^spec[0-9]+-owner$"))] | length' <<<"$agents" 2>/dev/null)
+k=$(jq '[.result.agents[].name | strings | select(test("^spec([0-9]+|[a-z]+-[0-9]+)-owner$"))] | length' <<<"$agents" 2>/dev/null)
 if [ -n "$k" ]; then
   parts+=("sessions $k/$sessions_max")
   [ "$ticket" = 0 ] && [ "$k" -ge "$sessions_max" ] && why+=("sessions $k/$sessions_max")

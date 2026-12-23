@@ -386,3 +386,17 @@ func TestTrackKeyOnGitHubFails(t *testing.T) {
 		}
 	}
 }
+
+type queued struct{ tracker.Tracker }
+
+func (queued) Queue() string { return "ABC" }
+
+func TestQueueIsTheTrackersAndEmptyOnGitHub(t *testing.T) {
+	for want, tr := range map[string]tracker.Tracker{`{"queue":"ABC"}`: queued{}, `{"queue":""}`: gh.New(&fake{}, "o/r")} {
+		var out, errs strings.Builder
+		code := Run(context.Background(), []string{"queue"}, func(int) (tracker.Tracker, error) { return tr, nil }, &out, &errs)
+		if code != 0 || strings.TrimSpace(out.String()) != want {
+			t.Errorf("exit %d, %q %q, want %s", code, out.String(), errs.String(), want)
+		}
+	}
+}

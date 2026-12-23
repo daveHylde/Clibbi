@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.35.0 - 2026-12-23
+
+- herr-nilsson: the dispatcher starts, follows and restarts Track issues as it does GitHub ones. A plan item's issue is
+  its `issue` field, else its last `(#<n>)` or `(<KEY>)` of the repo's queue (before, its first `#<n>`); a Track
+  session is `spec<key>-owner` on `spec/<KEY>-…`. The kickoff names the issue's URL. An item with open blockers is
+  skipped. It reads issues through the `tingfinn` plugin (`herr-nilsson/tingfinn.sh`), so without it nothing starts.
+- herr-nilsson: `capacity.sh` counts and `takeover.sh` adopts `spec<key>-owner` sessions.
+
 ## 0.34.1 - 2026-12-23
 
 - herr-nilsson, merge-train: a repo name with a dot (or any character outside `[a-z0-9_-]`) gets `-` there in

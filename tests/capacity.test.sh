@@ -63,6 +63,13 @@ test_capacity_holds_at_the_session_ceiling_except_for_a_ticket() {
   CAPACITY_SESSIONS_MAX=4 "$CAP" >/dev/null || fail "CAPACITY_SESSIONS_MAX ignored"
 }
 
+test_capacity_counts_track_sessions() {
+  fake_machine
+  agents herr-nilsson-r specabc-22-owner spec2-owner spec3-owner
+  OUT=$("$CAP") && fail "exit 0 at 3/3 sessions"
+  expect_contains "$OUT" "sessions 3/3"
+}
+
 test_capacity_holds_within_the_usage_reserve_even_for_a_ticket() {
   fake_machine
   jq -n --argjson r $((CAPACITY_NOW + 3600)) '{used_percentage: 70.4, resets_at: $r}' >"$CAPACITY_USAGE"

@@ -47,6 +47,7 @@ it by hand.
 tingfinn=$("${XDG_CACHE_HOME:-$HOME/.cache}/tingfinn/plugin/build.sh")
 "$tingfinn" issue show <ref>
 "$tingfinn" issue list [--label <label>]
+"$tingfinn" issue queue
 "$tingfinn" issue status <ref> <status> [--forward]
 "$tingfinn" issue priority <ref> <priority|none>
 "$tingfinn" issue label <ref> --add <label> | --remove <label>
@@ -60,6 +61,7 @@ bad arguments, which call nothing).
 - Statuses, lowest to highest: `backlog`, `todo`, `in_progress`, `review`, `ready_deploy`, `done`; and `wont_do`.
   Priorities: `critical`, `high`, `medium`, `low`, or none (`""` in output). Track's issues cannot be set to none:
   `priority <ref> none` fails there.
+- `queue` prints `{"queue": "ABC"}`, the Track queue the issues are in; `""` on GitHub.
 - `show` prints `ref`, `title`, `url`, `open`, `status`, `priority`, `labels`, `parent` (`""` for none), `blockers`
   (open ones) and `updated`. `list` prints `{"issues": [...]}`, the open issues with the same fields, newest first
   (on Track: most recently updated first).
@@ -318,9 +320,10 @@ herr-nilsson.
   (`waited …`) and the optional `mail` (sender, date, subject of the mail that raised the item) as `from mail: …`, so a stale row stands out.
 - `upcoming`: what will wait on you but cannot be acted on yet (session not built, wizard gated on other work), shown on its issue's row or under Off board, and in `snapshot`'s **Upcoming** section; `waits_for` is what it needs first. It moves to `waiting` when ready.
 - `plan`: specs or standalone tickets in the order they will run, each `item` in plain language for the user with its
-  references (issues, tickets) in parentheses at the end. The dispatcher starts an item by the
-  first `#<n>` in it, the spec or ticket, once no session in the sessions file has that `issue` and no `spec/<n>-…`
-  PR has merged; an item with no `#<n>` is never started. An item stays on `plan` until herr-nilsson drops it.
+  references (issues, tickets) in parentheses at the end. The dispatcher starts an item by its
+  `issue` field, else the last `(#<n>)` or `(<KEY>)` in it (a key of the repo's own queue), the spec or ticket, once no
+  session in the sessions file has that `issue`, no `spec/<n>-…` (on Track `spec/<KEY>-…`) PR has merged and no open
+  issue blocks it; an item with no such reference is never started. An item stays on `plan` until herr-nilsson drops it.
 - `kids` (sessions file) and `adopted` (decisions file) list the live sessions, in one shape; the board shows the
   sessions file's first, then the adopted ones (`adopted` in `snapshot`). `name` is its herdr agent name, `tab` its
   work tab's label, `inbox` its `mail.sh` inbox name, `state` where it stands. An implementation session the

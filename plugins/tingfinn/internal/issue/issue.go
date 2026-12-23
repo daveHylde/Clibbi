@@ -17,6 +17,7 @@ const usage = `usage: tingfinn issue <command> [--repo owner/name] [--project <n
 
   show <ref>
   list [--label <label>]
+  queue
   status <ref> <status> [--forward]
   priority <ref> <priority|none>
   label <ref> --add <label> | --remove <label>`
@@ -102,7 +103,7 @@ func parse(args []string) (action, int, error) {
 		return nil, 0, errors.New("no command")
 	}
 	cmd, rest := rest[0], rest[1:]
-	want := map[string]int{"show": 1, "list": 0, "status": 2, "priority": 2, "label": 1}
+	want := map[string]int{"show": 1, "list": 0, "queue": 0, "status": 2, "priority": 2, "label": 1}
 	n, known := want[cmd]
 	if !known || len(rest) != n {
 		return nil, 0, fmt.Errorf("bad command: %s %v", cmd, rest)
@@ -114,6 +115,17 @@ func parse(args []string) (action, int, error) {
 				Issues  []tracker.Issue `json:"issues"`
 				Warning string          `json:"warning,omitempty"`
 			}{issues, warning}, err
+		}, o.project, nil
+	}
+	if cmd == "queue" {
+		return func(_ context.Context, t tracker.Tracker) (any, error) {
+			queue := ""
+			if k, ok := t.(interface{ Queue() string }); ok {
+				queue = k.Queue()
+			}
+			return struct {
+				Queue string `json:"queue"`
+			}{queue}, nil
 		}, o.project, nil
 	}
 	ref, err := tracker.ParseRef(rest[0])

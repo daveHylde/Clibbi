@@ -162,6 +162,9 @@ func (c *Client) read(ctx context.Context, ref tracker.Ref) (view, error) {
 	return v, err
 }
 
+// Queue is the key prefix of the queue's issues.
+func (c *Client) Queue() string { return c.board.Queue }
+
 // Show implements tracker.Tracker.
 func (c *Client) Show(ctx context.Context, ref tracker.Ref) (tracker.Issue, string, error) {
 	v, err := c.read(ctx, ref)

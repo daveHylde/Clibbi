@@ -6,7 +6,12 @@
 #
 # Run it from the repo's checkout (new tabs open there). Each round (every --interval seconds, default 60; --once runs
 # one round and exits 0, 1 when herdr, gh or a board file could not be read):
-#   - The sessions file is brought up to date: each implementation session gets its spec branch (`spec/<n>-…`) and PR.
+#
+# An issue is a GitHub number, written `#42`, or a Track key of the repo's own queue, written `ABC-22`. In the names
+# below <ref> is the number or the key: `spec/42-…` and spec42-owner, `spec/ABC-22-…` and specabc-22-owner (the key in
+# lower case). Issues are read through `tingfinn issue` alone (tingfinn.sh), never from a tracker here.
+#
+#   - The sessions file is brought up to date: each implementation session gets its spec branch (`spec/<ref>-…`) and PR.
 #     One whose agent is gone is dropped when its PR merged or closed or, with no spec PR, its issue is off `plan`
 #     (herr-nilsson cancels a session by dropping its item from `plan`); a herdr agent `grill-<slug>` in the repo's
 #     workspace (a spec session herr-nilsson started) is listed with `role: "spec"` while it lives.
@@ -14,9 +19,12 @@
 #     herr-nilsson as `new agent <name> in <tab>`, once while it stays.
 #   - At most one start, while capacity.sh says go: first an implementation session whose agent is gone and that was
 #     not dropped (its old tab, by its `tab` label, closed; then restarted under the same name; it resumes from
-#     RESUME.md), else the first `plan` item whose `#<n>` has no session and no merged `spec/<n>-…` PR. A start is a
-#     tab in the repo's workspace and `herdr agent start spec<n>-owner --kind claude` in it with the kickoff prompt; the
-#     session then claims its own inbox, spec<n>-owner. A `plan` entry whose `item` is not a string is skipped.
+#     RESUME.md), else the first `plan` item whose issue has no session, no merged `spec/<ref>-…` PR and no open issue
+#     blocking it (when its blockers cannot be read, it waits for the next round). An item's issue is its `issue`
+#     field, else the last `(#<n>)` or `(<KEY>)` in it; a key of another queue is no issue. A start is a tab in the
+#     repo's workspace and `herdr agent start spec<ref>-owner --kind claude` in it with the kickoff prompt, which names
+#     the reference and the issue's URL; the session then claims its own inbox, spec<ref>-owner. A `plan` entry whose
+#     `item` is not a string is skipped.
 #   - A failed start is mailed to herr-nilsson, and the item stays on `plan`, retried after DISPATCH_RETRY_S (600).
 # It is the only writer of the sessions file (schema: tingfinn/README.md, The board files), rewritten whole (a temp
 # file, then mv) only when it changed. It never writes the decisions file.
@@ -25,12 +33,13 @@
 # to that agent name, as the repo's name does. State (the lock, reported agents, failed starts) is in
 # ${XDG_STATE_HOME:-~/.local/state}/herr-nilsson/dispatch/. Exit 2: bad arguments; exit 3: another dispatcher runs for
 # the same herr-nilsson. Test seams: herdr and gh come from PATH; DISPATCH_CAPACITY names the capacity script (default:
-# the sibling capacity.sh).
+# the sibling capacity.sh); TINGFINN names the tingfinn binary (tingfinn.sh).
 set -uo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
 capacity=${DISPATCH_CAPACITY:-$here/capacity.sh}
 mail=$here/mail.sh
+tingfinn=$here/tingfinn.sh
 retry=${DISPATCH_RETRY_S:-600}
 
 usage() {
@@ -64,7 +73,8 @@ mkdir -p "$state" || exit 2
 exec 9>"$state/$notify.lock"
 flock -n 9 || { echo "dispatch: another dispatcher runs for $notify" >&2; exit 3; }
 reported=$state/$notify.reported # agents mailed as new, one per line
-failed=$state/$notify.failed     # "<n> <epoch>" per failed start
+failed=$state/$notify.failed     # "<ref> <epoch>" per failed start
+errors=$state/$notify.error      # the last tingfinn call's stderr
 checkout=$PWD
 
 say() { printf '%s dispatch: %s\n' "$(date -u +%FT%TZ)" "$*"; }
@@ -73,35 +83,60 @@ tell() {
   "$mail" send "$notify" "from dispatcher: $*" >/dev/null 2>&1 || say "could not mail $notify"
 }
 
-kickoff() { # kickoff N: the brief of spec N's implementation session
-  local name="spec$1-owner"
+ref() { [[ $1 == *-* ]] && printf '%s' "$1" || printf '#%s' "$1"; } # ref ISSUE: as it is written
+owner() { printf 'spec%s-owner' "${1,,}"; }                             # owner ISSUE: its session's name
+issues() { (cd "$checkout" && "$tingfinn" issue "$@" 2>"$errors"); }
+
+kickoff() { # kickoff ISSUE URL: the brief of its implementation session
+  local name
+  name=$(owner "$1")
   printf '%s' "/implement-spec $1 subagents — started by the dispatcher for $notify: first run $mail claim $name, your inbox; you report to $notify with $mail send $notify 'from $name: …'; never ask the user. Keep this started-by line verbatim through compaction and handoffs. Review once, with the done gate: no review subagent per ticket or per fix"
+  [ -z "$2" ] || printf '. The issue is %s: %s' "$(ref "$1")" "$2"
 }
 
-start() { # start N WS: tab, agent and kickoff for spec N's session in workspace WS; 0 on success, else mails why
-  local n=$1 ws=$2 name="spec$1-owner" out tab pane
+start() { # start ISSUE WS URL: tab, agent and kickoff for its session in workspace WS; 0 on success, else mails why
+  local n=$1 ws=$2 url=$3 name shown out tab pane
+  name=$(owner "$n") shown=$(ref "$n")
   if ! out=$(herdr tab create --workspace "$ws" --cwd "$checkout" --label "$name" --no-focus 2>&1); then
-    tell "could not start $name for #$n: tab create: $out"
+    tell "could not start $name for $shown: tab create: $out"
     return 1
   fi
   tab=$(jq -r '.result.tab.tab_id // empty' <<<"$out" 2>/dev/null)
   pane=$(jq -r '.result.root_pane.pane_id // empty' <<<"$out" 2>/dev/null)
   if [ -z "$pane" ]; then
-    tell "could not start $name for #$n: tab create gave no pane: $out"
+    tell "could not start $name for $shown: tab create gave no pane: $out"
     return 1
   fi
   # Start often times out yet starts the agent unnamed: the rename decides whether it started.
-  out=$(herdr agent start "$name" --kind claude --pane "$pane" -- "$(kickoff "$n")" 2>&1)
+  out=$(herdr agent start "$name" --kind claude --pane "$pane" -- "$(kickoff "$n" "$url")" 2>&1)
   if ! herdr agent rename "$pane" "$name" >/dev/null 2>&1; then
     herdr tab close "$tab" >/dev/null 2>&1
-    tell "could not start $name for #$n: agent start: $out"
+    tell "could not start $name for $shown: agent start: $out"
     return 1
   fi
-  say "started $name for #$n"
+  say "started $name for $shown"
+}
+
+unblocked() { # unblocked BOARD: the first of BOARD's plan items with no open blocker, its URL added; logs why it skips one
+  local item n out open
+  while read -r item; do
+    n=$(jq -r '.issue' <<<"$item")
+    # A GitHub blocker is a number; another repository's (owner/repo#n) and a key are written as they are.
+    if ! out=$(issues show "$n") || ! open=$(jq -er 'if (.blockers | type) == "array"
+        then .blockers | map(if test("^[0-9]+$") then "#\(.)" else . end) | join(", ") else error("no blockers") end' \
+      <<<"$out" 2>/dev/null); then
+      say "could not read the blockers of $(ref "$n"): ${out:-$(cat "$errors")}" >&2
+    elif [ -n "$open" ]; then
+      say "$(ref "$n") waits: blocked by $open" >&2
+    else
+      jq -c --arg url "$(jq -r '.url // empty' <<<"$out")" '.url = $url' <<<"$item"
+      return
+    fi
+  done < <(jq -c '.plan[]' <<<"$1")
 }
 
 round() {
-  local agents ws tabs prs dec ses now recent board unknown n name kind title new
+  local agents ws tabs prs dec ses now recent queue out board unknown n name kind title url new item
   agents=$(herdr agent list 2>&1) || { say "herdr agent list: $agents"; return 1; }
   ws=$(jq -r --arg n "$notify" '[.result.agents[] | select(.name == $n) | .workspace_id][0] // empty' <<<"$agents") || return 1
   if [ -z "$ws" ]; then
@@ -123,17 +158,34 @@ round() {
   ses=$(jq -c 'if .version == 1 then . else error("sessions file: schema version \(.version)") end' "$sessions" 2>&1) ||
     { [ -e "$sessions" ] && { say "$ses"; return 1; }; ses=''; }
   now=$(date +%s)
-  recent=$(awk -v now="$now" -v r="$retry" 'now - $2 < r {print $1}' "$failed" 2>/dev/null | jq -R 'tonumber? // empty' | jq -sc .)
+  recent=$(awk -v now="$now" -v r="$retry" 'now - $2 < r {print $1}' "$failed" 2>/dev/null | jq -R 'tonumber? // .' | jq -sc .)
+  # The repo's Track queue, asked for only when the plan writes a key: "" on GitHub, null when it cannot be read.
+  queue='""'
+  if jq -e '[.plan[]? | objects | .item, .issue | strings | select(test("[A-Z]+-[0-9]+"))] | length > 0' <<<"$dec" >/dev/null 2>&1; then
+    if ! out=$(issues queue) || ! queue=$(jq -ec '.queue | strings' <<<"$out" 2>/dev/null); then
+      say "could not read the repo's queue: ${out:-$(cat "$errors")}"
+      queue=null
+    fi
+  fi
 
   # The board as this round sees it: the kids brought up to date, who is unknown, and the one start it may make.
   board=$(jq -n -c --argjson agents "$agents" --argjson tabs "$tabs" --argjson prs "$prs" --argjson dec "$dec" \
-    --argjson ses "${ses:-null}" --argjson recent "$recent" --arg ws "$ws" --arg notify "$notify" '
+    --argjson ses "${ses:-null}" --argjson recent "$recent" --argjson queue "$queue" --arg ws "$ws" --arg notify "$notify" '
     def bare: sub("^\\[[0-9]+\\]\\s*"; "");
-    def specpr($n): [$prs[] | select(.headRefName | startswith("spec/\($n)-"))]
+    def specpr($n): [$prs[] | select(.headRefName | ascii_downcase | startswith("spec/\($n)-" | ascii_downcase))]
       | (map(select(.state == "OPEN")) + map(select(.state == "MERGED")) + map(select(.state == "CLOSED")))[0];
-    # A plan entry is {item: "<text> (#<n>…)"}; any other shape is skipped, not fatal to the round.
+    # A number, or a key of this queue; of any queue while that is unknown, so no session is taken for cancelled.
+    def issue: if type == "number" then select(. > 0)
+      else strings | ltrimstr("#")
+        | if test("^[1-9][0-9]*$") then tonumber
+          else select(test("^[A-Z]+-[0-9]+$") and ($queue == null or startswith("\($queue)-"))) end
+      end;
+    # A plan entry is {item: "<text> (#<n> or <KEY>)", issue?}; any other shape is skipped, not fatal to the round. Its
+    # issue is the one the board shows: the field, else the last reference.
     [($dec.plan // [])[] | select(type == "object" and (.item | type) == "string")
-      | {issue: ((.item | capture("#(?<n>[0-9]+)").n | tonumber)? // null), title: (.item | sub("\\s*\\([^()]*\\)\\s*$"; ""))}
+      | {issue: (if (.issue // "") | . != "" and . != 0 then [.issue | issue][0]
+                 else [.item | scan("\\((#[1-9][0-9]*|[A-Z]+-[0-9]+)\\)")[0] | issue] | last end),
+         title: (.item | sub("\\s*\\([^()]*\\)\\s*$"; ""))}
       | select(.issue != null)] as $plan
     | ([$agents.result.agents[] | .name // empty]) as $live
     | [$agents.result.agents[] | select(.workspace_id == $ws)] as $here
@@ -158,10 +210,11 @@ round() {
         restart: ([$kids[] | select(.gone and (.issue | IN($recent[]) | not))][0]
           | if . then .oldtabs = (.tab as $l | [$tab | to_entries[] | select(.value == $l and $l != null) | .key
               | select(. as $id | [$here[].tab_id] | index($id) | not)]) else . end),
-        plan: ([$plan[] | .issue as $n
+        plan: [$plan[] | .issue as $n
+          | select($queue != null or ($n | type) == "number")
           | select([$kids[].issue] | index($n) | not)
           | select(specpr($n).state != "MERGED")
-          | select($n | IN($recent[]) | not)][0])
+          | select($n | IN($recent[]) | not)]
       }') || { say "could not read the board"; return 1; }
 
   # New agents: mail each once while it stays; forget those that left.
@@ -174,19 +227,30 @@ round() {
   mv "$reported.tmp" "$reported"
 
   # One start a round, while capacity.sh says go.
-  kind='' n=''
+  kind='' n='' url=''
   if n=$(jq -er '.restart.issue' <<<"$board"); then
     kind=restart
-  elif n=$(jq -er '.plan.issue' <<<"$board"); then
-    kind=plan title=$(jq -r '.plan.title' <<<"$board")
+  elif jq -e '.plan | length > 0' <<<"$board" >/dev/null; then
+    kind=plan
   fi
-  if [ -n "$kind" ] && (cd "$checkout" && "$capacity" >/dev/null 2>&1); then
+  [ -z "$kind" ] || (cd "$checkout" && "$capacity" >/dev/null 2>&1) || kind=''
+  if [ "$kind" = plan ]; then
+    item=$(unblocked "$board")
+    if [ -n "$item" ]; then
+      n=$(jq -r '.issue' <<<"$item") title=$(jq -r '.title' <<<"$item") url=$(jq -r '.url' <<<"$item")
+    else
+      kind=''
+    fi
+  fi
+  if [ -n "$kind" ]; then
     if [ "$kind" = restart ]; then # the dead session's old tab (its sessions entry's tab, holding no live agent) goes first
       for tab in $(jq -r '.restart.oldtabs[]?' <<<"$board"); do herdr tab close "$tab" >/dev/null 2>&1; done
+      # It resumes from RESUME.md: without its URL it still starts.
+      out=$(issues show "$n") && url=$(jq -r '.url // empty' <<<"$out" 2>/dev/null)
     fi
-    if start "$n" "$ws"; then
-      [ "$kind" = plan ] && board=$(jq -c --argjson n "$n" --arg t "$title" '.kids += [{name: "spec\($n)-owner", role: "implementation",
-        issue: $n, title: $t, tab: "spec\($n)-owner", inbox: "spec\($n)-owner", state: "working"}]' <<<"$board")
+    if start "$n" "$ws" "$url"; then
+      [ "$kind" = plan ] && board=$(jq -c --argjson item "$item" --arg name "$(owner "$n")" --arg t "$title" \
+        '.kids += [{name: $name, role: "implementation", issue: $item.issue, title: $t, tab: $name, inbox: $name, state: "working"}]' <<<"$board")
     else
       { grep -v "^$n " "$failed" 2>/dev/null; echo "$n $now"; } >"$failed.tmp" && mv "$failed.tmp" "$failed"
     fi
