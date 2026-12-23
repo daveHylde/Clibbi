@@ -4,8 +4,10 @@
 
 - wizard: `wizard/wizard.sh` opens a wizard in its own herdr tab (a Sonnet session, the plan view and a shell) from a
   brief and a plan. Its hook records the user's approval of the plan in the question dialog, tied to the plan's exact
-  content, and the script refuses every step without it. Running steps is not built yet; the wizard skill and its
-  template work as before.
+  content, and the script refuses every step without it.
+- wizard: command steps run in the shell pane, one at a time in the plan's order, while the session waits in the
+  background. A step is ticked only when its command and its verify pass; a failure stops the run. Human and secret
+  steps do not run yet; the wizard skill and its template work as before.
 
 ## 0.34.1 - 2026-12-23
 

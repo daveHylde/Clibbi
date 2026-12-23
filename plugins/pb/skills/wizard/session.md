@@ -16,7 +16,18 @@ again after one. The plan's fields are listed at the top of `wizard.sh`.
 
 ## Run the steps
 
-`wizard.sh run <step id>`, in the plan's order. It refuses a step the approval does not cover. It does not run anything
-yet: tell the user that the plan is approved and that running steps is not built yet, then stop.
+One step at a time, in the plan's order: run `wizard.sh run <step id>` with the Bash tool and `run_in_background: true`,
+then end your turn. It types the step into the shell pane, where the user sees it and answers any prompt or sign-in,
+runs its `verify` after it, and exits when the step ends, which wakes you. Do not poll it, and never run a step's
+command or verify yourself.
+
+Its exit code says what happened:
+
+- 0: the step is done and ticked. Run the next one, or tell the user that all steps are done.
+- 5: the command or its verify failed, and the run has stopped: no further step runs. Read that step's output in `log`,
+  tell the user what went wrong and what you would do, then stop.
+- 3 or 4: nothing ran; the message says why (not approved, not its turn, a step running, a failed step, or a human or
+  secret step, which cannot run yet: tell the user).
+- 1: nothing ran; the message says why. Sort that out with the user, then run the step again.
 
 Never open the password manager or ask for its master password, and never ask for a secret in this chat.

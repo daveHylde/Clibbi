@@ -12,6 +12,8 @@ case "$1 $2" in
   "tab create") echo '{"result":{"tab":{"tab_id":"t9"},"root_pane":{"pane_id":"p1"}}}' ;;
   "pane split") n=$(grep -c '^pane split' "$T/herdr.log"); echo "{\"result\":{\"pane\":{\"pane_id\":\"p$((n + 1))\"}}}" ;;
   "agent rename") [ ! -f "$T/rename-fails" ] ;;
+  # The shell pane (p3): what is typed into it runs there, on its own, unless $T/pane-busy swallows it.
+  "pane run") if [ "$3" = p3 ] && [ ! -f "$T/pane-busy" ]; then (cd / && bash -c "$4" </dev/null >"$T/pane" 2>&1 &); fi ;;
 esac
 EOF2
   chmod +x "$T/bin/herdr"
@@ -115,9 +117,9 @@ test_the_question_shows_the_whole_plan() {
 }
 
 test_approving_in_the_dialog_lets_a_step_through() {
-  setup_wizard; start; approve
+  setup_wizard; commands true; start; approve
   expect_contains "$(context)" "approval recorded"
-  wiz run 2; [ "$CODE" = 0 ] || fail "exit $CODE: $OUT"
+  run_step 1 0
   grep -q 'plan approved' "$DIR/log" || fail "approval not logged"
 }
 
@@ -155,10 +157,10 @@ test_the_model_cannot_fill_in_the_answer_itself() {
 }
 
 test_editing_one_character_of_the_plan_refuses_again() {
-  setup_wizard; start; approve
-  sed -i 's/make deploy/make deployx/' "$DIR/plan.json"; refused 2
-  sed -i 's/make deployx/make deploy/' "$DIR/plan.json"
-  wiz run 2; [ "$CODE" = 0 ] || fail "the approved plan again: $OUT"
+  setup_wizard; commands 'echo deploy' 'echo after'; start; approve
+  sed -i 's/echo deploy/echo deployx/' "$DIR/plan.json"; refused 1
+  sed -i 's/echo deployx/echo deploy/' "$DIR/plan.json"
+  run_step 1 0
   echo >>"$DIR/plan.json"; refused 2
 }
 
@@ -194,4 +196,116 @@ test_the_watching_view_redraws_when_the_state_changes() {
   for i in {1..50}; do grep -q 'x 1' "$T/view" && break; sleep 0.1; done
   kill "$pid"
   grep -q 'x 1' "$T/view" || fail "not redrawn: $(cat "$T/view")"
+}
+
+# commands CMD[::VERIFY]...: the plan becomes command steps 1, 2, ...
+commands() {
+  local c v n=0 steps=()
+  for c in "$@"; do
+    n=$((n + 1)) v=""
+    [[ $c != *::* ]] || v=${c#*::}
+    steps+=("$(jq -n --arg id "$n" --arg c "${c%%::*}" --arg v "$v" \
+      '{id: $id, kind: "command", instruction: "Step \($id)", command: $c} + (if $v == "" then {} else {verify: $v} end)')")
+  done
+  printf '%s\n' "${steps[@]}" | jq -s '{goal: "Rotate the API key", steps: .}' >"$T/plan.json"
+}
+run_step() { wiz run "$1"; [ "$CODE" = "$2" ] || fail "run $1: expected exit $2, got $CODE: $OUT"; }
+# Waits up to 5s for a test-side condition.
+await() { local i; for i in {1..100}; do "$@" && return; sleep 0.05; done; fail "never true: $*"; }
+# Runs step 1 in the background, as the session does: its output in $T/wait, its exit code in $T/waited.
+start_wait() {
+  : >"$T/waited"
+  (cd "$T" && bash "$WIZ" run 1 >"$T/wait" 2>&1; echo $? >"$T/waited") &
+  await test -s "$DIR/runner"
+}
+
+test_a_passing_command_and_verify_tick_the_step() {
+  setup_wizard; commands "echo deploying >'$T/out.txt'; echo deployed::grep -q deploying '$T/out.txt'" true; start; approve
+  run_step 1 0
+  expect_contains "$OUT" "step 1 done"
+  [ -f "$DIR/steps/1.done" ] && [ ! -e "$DIR/running" ] || fail "state: $(ls -R "$DIR")"
+  wiz view; expect_contains "$OUT" "x 1"; expect_contains "$OUT" "> 2"
+  expect_contains "$(cat "$DIR/log")" "deployed"
+  expect_contains "$(cat "$T/pane")" "deployed"
+  run_step 2 0
+}
+
+test_a_step_runs_in_the_shell_pane_from_the_wizards_directory() {
+  setup_wizard; commands 'echo "in $PWD"'; start; approve
+  run_step 1 0
+  grep -q '^pane run p3 ' "$T/herdr.log" || fail "not typed into the shell pane: $(cat "$T/herdr.log")"
+  expect_contains "$(cat "$DIR/log")" "in $T"
+}
+
+test_a_failing_verify_leaves_the_step_unticked_and_refuses_the_next() {
+  setup_wizard; commands 'true::echo not there; false' "touch '$T/second'"; start; approve
+  run_step 1 5
+  expect_contains "$OUT" "verify exit 1"
+  [ ! -e "$DIR/steps/1.done" ] || fail "ticked"
+  wiz view; expect_contains "$OUT" "! 1"
+  run_step 2 4; expect_contains "$OUT" "step 1 failed"
+  run_step 1 4
+  [ ! -e "$T/second" ] || fail "step 2 ran"
+}
+
+test_a_failing_command_reports_its_exit_code_and_logs_its_output() {
+  setup_wizard; commands "echo boom; echo bang >&2; exit 7::touch '$T/verified'"; start; approve
+  run_step 1 5
+  expect_contains "$OUT" "command exit 7"
+  expect_contains "$OUT" "$DIR/log"
+  expect_contains "$(cat "$DIR/log")" "boom"
+  expect_contains "$(cat "$DIR/log")" "bang"
+  [ ! -e "$T/verified" ] || fail "verified a failed command"
+}
+
+test_the_wait_ends_only_when_the_step_does_and_no_second_step_starts_meanwhile() {
+  setup_wizard; commands "while [ ! -e '$T/go' ]; do sleep 0.05; done; echo ran >>'$T/runs'" true; start; approve
+  start_wait
+  expect_eq "$(cat "$DIR/running")" 1
+  run_step 2 4; expect_contains "$OUT" "step 1 is running"
+  run_step 1 4
+  wiz step "$DIR" 1; [ "$CODE" = 4 ] || fail "ran it a second time: $CODE: $OUT"
+  expect_empty "$(cat "$T/waited")"
+  touch "$T/go"
+  await test -s "$T/waited"
+  expect_eq "$(cat "$T/waited") $(wc -l <"$T/runs")" "0 1"
+}
+
+test_steps_run_in_the_plans_order_and_once() {
+  setup_wizard; commands true true; start; approve
+  run_step 2 4; expect_contains "$OUT" "step 1 comes first"
+  run_step 1 0
+  run_step 1 4
+  [ ! -e "$DIR/running" ] || fail "a refusal left the running marker"
+}
+
+test_the_shell_pane_runs_nothing_that_run_did_not_hand_it() {
+  setup_wizard; commands "touch '$T/ran'"; start; approve
+  wiz step "$DIR" 1
+  [ "$CODE" = 4 ] && [ ! -e "$T/ran" ] || fail "ran: $CODE: $OUT"
+}
+
+test_a_step_the_shell_pane_does_not_take_up_is_given_up() {
+  setup_wizard; commands true; start; approve; touch "$T/pane-busy"
+  export CLIBBI_WIZARD_START_SECONDS=1
+  run_step 1 1; expect_contains "$OUT" "did not start"
+  [ ! -e "$DIR/running" ] && [ ! -e "$DIR/steps/1.failed" ] || fail "state: $(ls -R "$DIR")"
+  rm "$T/pane-busy"
+  run_step 1 0
+}
+
+cut_off() { # cut_off SIGNAL: the runner gets it mid step
+  setup_wizard; commands "sleep 2"; start; approve; start_wait
+  kill -"$1" "$(cat "$DIR/runner")"
+  await test -s "$T/waited"
+  expect_eq "$(cat "$T/waited")" 5
+  [ -e "$DIR/steps/1.failed" ] && [ ! -e "$DIR/running" ] || fail "$1: $(ls -R "$DIR")"
+}
+test_a_step_interrupted_in_the_shell_pane_has_failed() { cut_off TERM; }
+test_a_step_whose_shell_is_gone_has_failed() { cut_off KILL; }
+
+test_a_human_step_does_not_run_yet() {
+  setup_wizard; start; approve
+  run_step 1 4; expect_contains "$OUT" "not built"
+  [ ! -e "$DIR/running" ] || fail "marked running"
 }

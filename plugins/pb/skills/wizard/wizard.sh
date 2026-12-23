@@ -4,19 +4,26 @@
 #   wizard.sh start <brief.md> <plan.json>   keep the state and open the tab wizard:<slug>: a Claude session on Sonnet
 #                                            (session.md) left, the plan view top right, the I/O shell bottom right
 #   wizard.sh question                       the text the wizard session asks the user to approve, word for word
-#   wizard.sh run <step id>                  pass the step through the gate (running it is not built yet)
-#   wizard.sh view [--watch] [<dir>]         the plan with x done, > current, and the rest remaining
+#   wizard.sh run <step id>                  type the step into the shell pane and wait for its end: the session starts
+#                                            this in the background and is woken by its exit
+#   wizard.sh step <dir> <step id>           what run types into the shell pane: runs the command, then the verify
+#   wizard.sh view [--watch] [<dir>]         the plan with x done, ! failed, > current, and the rest remaining
 #
-# All but start work on the wizard in $CLIBBI_WIZARD_DIR, which start sets for the tab.
+# All but start and step work on the wizard in $CLIBBI_WIZARD_DIR, which start sets for the tab.
+#
+# Steps run in the plan's order, one at a time, each once. A step is done when its command and then its verify, if any,
+# exit 0. A failed step stops the run: every later run is refused. Only command steps run so far.
 #
 # The plan is {"goal": "...", "steps": [{"id", "kind", "instruction", "command", "sink", "verify"}]}: kind is command
 # (needs command), human, or secret (needs sink); verify is optional; every value is one line.
 #
 # State, one directory per wizard under ${XDG_STATE_HOME:-~/.local/state}/clibbi-wizard/<slug>/, nothing else is needed
 # to go on: brief.md, plan.json, panes.json ({tab, agent, plan, io}), cwd, log, steps/<id>.done (a marker per completed
-# step), running (the id of the step running now), approval (the question the user approved, written by hook.sh alone).
+# step), steps/<id>.failed (why it failed), running (the id of the step running now), runner (the pid running it),
+# approval (the question the user approved, written by hook.sh alone).
 #
-# Exit: 1 failed (no herdr, a bad or refused plan), 2 usage, 3 the plan is not approved.
+# Exit: 1 failed (no herdr, a bad or refused plan, a step the shell pane did not take up), 2 usage, 3 the plan is not
+# approved, 4 the step may not run now (not its turn, a failed step, one is running), 5 the step ran and failed.
 set -o pipefail
 export LC_ALL=C.UTF-8
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
@@ -82,6 +89,103 @@ gate() { # gate ID: sets $step to the step's JSON
   step=$(jq -ce --arg id "$1" '.steps[] | select(.id == $id)' <<<"$plan") || die "no step $1 in the plan"
 }
 
+# Dies unless step ID is the one to run next.
+in_turn() { # in_turn ID
+  local f next
+  for f in "$dir"/steps/*.failed; do
+    [ ! -e "$f" ] || { f=${f##*/}; die "step ${f%.failed} failed: the run has stopped, and no step runs" 4; }
+  done
+  [ ! -e "$dir/steps/$1.done" ] || die "step $1 is done already" 4
+  for next in $(jq -r '.steps[].id' <<<"$plan"); do
+    [ -e "$dir/steps/$next.done" ] || break
+  done
+  [ "$1" = "$next" ] || die "step $1 is not next: step $next comes first" 4
+}
+
+# Creates FILE holding TEXT, or fails when it is there already: the lock of one step at a time.
+claim() { (set -C; echo "$2" >"$1") 2>/dev/null; }
+release() { rm -f "$dir/runner" "$dir/running"; }
+note() { echo "=== step $id $1 ===" >>"$dir/log"; }
+
+# Ends the running step: done with no REASON, else failed for it.
+end_step() { # end_step [REASON]
+  if [ -z "${1:-}" ]; then
+    note "end $(date -u +%FT%TZ): done"
+    : >"$dir/steps/$id.done"
+  else
+    note "end $(date -u +%FT%TZ): failed, $1"
+    echo "$1" >"$dir/steps/$id.failed"
+  fi
+  release
+}
+
+# Runs CMD under a pty, so prompts and sign-ins work; its output goes to the pane and, without the pty's carriage
+# returns, to the log. What is typed with echo off reaches neither.
+record() { # record CMD
+  local rc logger
+  printf '$ %s\n' "$1" | tee -a "$dir/log"
+  exec 4> >(sed -u 's/\r$//' >>"$dir/log")
+  logger=$!
+  SHELL=$BASH script -qefc "$1" /dev/null | tee /dev/fd/4
+  rc=${PIPESTATUS[0]}
+  exec 4>&-
+  wait "$logger"
+  return "$rc"
+}
+
+step_in_pane() { # step_in_pane ID, in the shell pane
+  local rc=0 verify
+  id=$1
+  [ "$(cat "$dir/running" 2>/dev/null)" = "$id" ] && claim "$dir/runner" $$ ||
+    die "step $id was not handed to this shell by 'wizard.sh run'" 4
+  trap release EXIT
+  trap 'trap "" INT TERM HUP; end_step "cut off by a signal"; exit 5' INT TERM HUP
+  # Again, on the plan as it reads now: it, or the approval, may have changed since run.
+  gate "$id"
+  in_turn "$id"
+  cd -- "$(cat "$dir/cwd")" || die "cannot enter the wizard's directory"
+  note "start $(date -u +%FT%TZ)"
+  record "$(jq -r .command <<<"$step")" || { rc=$?; end_step "command exit $rc"; exit 5; }
+  verify=$(jq -r '.verify // empty' <<<"$step")
+  [ -z "$verify" ] || record "$verify" || { rc=$?; end_step "verify exit $rc"; exit 5; }
+  end_step
+}
+
+# Hands step ID to the shell pane and waits for its end.
+run_step() { # run_step ID
+  local kind io pid waited=0 limit=$((${CLIBBI_WIZARD_START_SECONDS:-30} * 5))
+  id=$1
+  gate "$id"
+  kind=$(jq -r .kind <<<"$step")
+  claim "$dir/running" "$id" || die "step $(cat "$dir/running" 2>/dev/null) is running: one step at a time" 4
+  trap 'rm -f "$dir/running"' EXIT
+  in_turn "$id"
+  [ "$kind" = command ] || die "step $id is a $kind step: running those is not built yet, nothing was run" 4
+  io=$(jq -r .io "$dir/panes.json")
+  herdr pane run "$io" "$(printf 'bash %q step %q %q' "$here/wizard.sh" "$dir" "$id")" >/dev/null ||
+    die "could not type the step into the shell pane: nothing was run"
+  # From here the markers are the runner's to remove: this wait may die and the step go on.
+  trap - EXIT
+  while [ -e "$dir/running" ]; do
+    pid=$(cat "$dir/runner" 2>/dev/null)
+    if [ -z "$pid" ]; then
+      # Taking the runner's place keeps a late start from running a step that was given up.
+      if [ $((waited += 1)) -gt "$limit" ] && claim "$dir/runner" 0; then
+        release
+        die "step $id did not start in the shell pane: is something else running there? Nothing was run."
+      fi
+    elif ! kill -0 "$pid" 2>/dev/null && [ -e "$dir/running" ]; then
+      end_step "cut off: its shell is gone"
+    fi
+    sleep 0.2
+  done
+  [ ! -e "$dir/steps/$id.done" ] || { echo "step $id done"; return; }
+  [ -e "$dir/steps/$id.failed" ] || die "step $id did not run: the shell pane says why" 4
+  echo "step $id failed: $(cat "$dir/steps/$id.failed"). The run has stopped. Its output is in $dir/log, ending:"
+  tail -n 20 "$dir/log"
+  exit 5
+}
+
 render() {
   local state="waiting for approval" current ids id mark
   load_plan "$dir/plan.json"
@@ -95,6 +199,7 @@ render() {
   for id in $ids; do
     mark=' '
     [ "$id" != "$current" ] || mark='>'
+    [ ! -e "$dir/steps/$id.failed" ] || mark='!'
     [ ! -e "$dir/steps/$id.done" ] || mark=x
     printf '%s %s\n' "$mark" "$(jq -r --arg id "$id" '.steps[] | select(.id == $id) | "\(.id). (\(.kind)) \(.instruction)"' <<<"$plan")"
   done
@@ -153,8 +258,10 @@ case "${1:-}" in
   question) wizard_dir; load_plan "$dir/plan.json"; question ;;
   run)
     [ $# -eq 2 ] || die "usage: wizard.sh run <step id>" 2
-    wizard_dir; gate "$2"
-    echo "step $2 ($(jq -r .kind <<<"$step")) is cleared by the approved plan. Running steps is not built yet: nothing was run." ;;
+    wizard_dir; run_step "$2" ;;
+  step)
+    [ $# -eq 3 ] || die "usage: wizard.sh step <dir> <step id>" 2
+    wizard_dir "$2"; step_in_pane "$3" ;;
   view)
     shift
     watch=""
@@ -167,5 +274,5 @@ case "${1:-}" in
       [ "$now" = "$last" ] || { printf '\033[H\033[2J%s\n' "$now"; last=$now; }
       sleep 0.5
     done ;;
-  *) die "usage: wizard.sh start|question|run|view" 2 ;;
+  *) die "usage: wizard.sh start|question|run|step|view" 2 ;;
 esac
