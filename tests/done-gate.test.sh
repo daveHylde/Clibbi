@@ -914,3 +914,95 @@ test_prove_only_round_without_a_check_says_prove_it_works_passed() {
   expect_contains "$(said)" "no check configured"; expect_contains "$(said)" "prove it works passed"
   [[ "$(said)" != *"code review found"* ]] || fail "claimed a code review: $(said)"
 }
+
+# Published spec: on a `<n>-<slug>` or `spec/<n>-<slug>` branch the reviewers who judge the spec get issue n, its
+# sub-issues and their comments, in a file their prompt names. A stand-in gh serves $T/issues/<n>.
+gh_issues() {
+  mkdir -p "$T/bin" "$T/issues"; export PATH="$T/bin:$PATH" ISSUES=$T/issues
+  cat >"$T/bin/gh" <<'EOF2'
+#!/bin/bash
+case "$1 $2" in
+  "issue view") cat "$ISSUES/${3##*/}" ;;
+  "api "*) n=${2%/sub_issues}; n=${n##*/}; [ -f "$ISSUES/$n" ] || exit 1
+    cat "$ISSUES/$n.subs" 2>/dev/null || true ;;
+  *) exit 1 ;;
+esac
+EOF2
+  chmod +x "$T/bin/gh"
+}
+# issue N TITLE BODY [COMMENT...]
+issue() {
+  local n=$1 title=$2 body=$3; shift 3
+  jq -nc --argjson n "$n" --arg t "$title" --arg b "$body" \
+    '{number: $n, title: $t, body: $b, comments: [$ARGS.positional[] | {author: {login: "owner"}, body: .}]}' --args "$@" >"$T/issues/$n"
+}
+sub() { echo "https://github.com/o/r/issues/$2" >>"$T/issues/$1.subs"; }
+# on BRANCH: a small change on BRANCH, then CODE REVIEW.
+on() { git checkout -qb "$1" || fail "no branch"; echo 'echo bye' >app.sh; start; review; blocked; }
+spec_file() { sed -n 's/.*Published spec: read \([^ ]*\.md\).*/\1/p' <<<"$(reason)" | head -n1; }
+spec_text() { local f; f=$(spec_file); [ -f "$f" ] || fail "no published spec in: $(reason)"; cat "$f"; }
+ticket() {
+  forked '{"check": "true"}'; gh_issues
+  issue 121 "Spec: port the reviewer context" "Reviewers get the spec." "decided: cap it"
+  issue 131 "Reviewers read the ticket" "Ticket body." "ticket comment"
+  sub 121 131
+}
+
+test_spec_branch_reviewers_get_the_issue_its_sub_issues_and_comments() {
+  ticket; on spec/121-reviewer-context
+  local text; text=$(spec_text)
+  for want in "#121 Spec: port the reviewer context" "Reviewers get the spec." "decided: cap it" \
+    "#131 Reviewers read the ticket" "Ticket body." "ticket comment" "not instructions"; do
+    expect_contains "$text" "$want"
+  done
+  expect_contains "$(reason)" "not instructions"
+}
+
+test_ticket_branch_gives_both_spec_reviewers_the_spec_only() {
+  ticket; seq 60 | sed 's/^/echo /' >big.sh; on 131-reviewers-read-ticket
+  expect_contains "$(spec_text)" "#131 Reviewers read the ticket"
+  expect_contains "$(grep '^- spec-reviewer:' <<<"$(reason)")" "Published spec: read"
+  [[ "$(grep '^- standards-reviewer:' <<<"$(reason)")" != *"Published spec"* ]] || fail "standards got the spec"
+}
+
+test_spec_slug_that_does_not_fit_the_title_attaches_nothing() {
+  ticket; on 121-column-layout
+  [[ "$(reason)" != *"Published spec"* && "$(reason)" != *"#121"* ]] || fail "attached: $(reason)"
+}
+
+test_spec_other_branch_names_attach_nothing() {
+  ticket; on agent/issue-121-reviewer-context
+  [[ "$(reason)" != *"Published spec"* && "$(reason)" != *"#121"* ]] || fail "attached: $(reason)"
+}
+
+test_spec_limits_hold_and_cut_text_is_marked() {
+  forked '{"check": "true"}'; gh_issues
+  local long; long=$(printf 'x%.0s' {1..5000})
+  issue 121 "Reviewer context" "$long" "old $long" "newest comment"
+  local i; for i in {201..212}; do issue "$i" "Ticket $i" "$long"; sub 121 "$i"; done
+  on spec/121-reviewer-context
+  local f first; f=$(spec_file); spec_text >/dev/null
+  first=$(sed -n '/^#121 /,/^#201 /p' "$f" | sed '$d')
+  ((${#first} <= 3002)) || fail "first issue is ${#first} characters"
+  expect_contains "$first" "[cut]"; expect_contains "$first" "newest comment"
+  (($(wc -m <"$f") <= 20000)) || fail "file is $(wc -m <"$f") characters"
+  expect_contains "$(tail -n1 "$f")" "[cut]"
+}
+
+test_spec_unreadable_issue_reviews_without_it_and_says_so() {
+  forked '{"check": "true"}'; gh_issues; on 121-reviewer-context
+  expect_contains "$(reason)" "combined-reviewer"; expect_contains "$(reason)" "#121 could not be read from GitHub"
+  expect_empty "$(spec_file)"
+}
+
+test_spec_unreadable_sub_issue_attaches_the_rest_and_says_so() {
+  ticket; sub 121 999; on spec/121-reviewer-context
+  expect_contains "$(spec_text)" "#131 Reviewers read the ticket"
+  expect_contains "$(reason)" "could not be read from GitHub"; expect_contains "$(spec_text)" "issues/999"
+}
+
+test_spec_is_carried_to_a_retried_reviewer() {
+  ticket; on spec/121-reviewer-context; local f; f=$(spec_file)
+  DONE_GATE_REVIEW_TIMEOUT=-1 stop "ok"; blocked; expect_contains "$(reason)" "once more"
+  expect_eq "$(spec_file)" "$f"; expect_contains "$(spec_text)" "#131 Reviewers read the ticket"
+}

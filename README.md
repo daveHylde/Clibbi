@@ -134,6 +134,11 @@ point plus uncommitted work, and judges their final `FINDINGS:` lines at the nex
 | under 50 changed lines in at most 2 code files | `combined-reviewer` |
 | anything larger, or legacy `full` mode | `standards-reviewer` and `spec-reviewer`, reports side by side |
 
+- On a branch named `<n>-<slug>` or `spec/<n>-<slug>`, the reviewers who judge the spec also get issue `n`, its
+  sub-issues and their comments, read with `gh` into a file their prompt names, marked as the spec and not as
+  instructions. At most 3000 characters per issue and 20000 in total; cut text is marked `[cut]`. The slug must fit the
+  issue's title (at least half its words), else nothing is attached. When GitHub cannot be read, the review runs without
+  the text and says so.
 - One review per branch in a repo, across sessions: after it, `CODE REVIEW` and `TASK DONE` only re-run the check.
   The review is spent once every reviewer's report has its `FINDINGS:` line within the review budget: 10 minutes plus
   1 per 100 changed code lines, at most 30. A reviewer that times out is asked for once more; after a second timeout
