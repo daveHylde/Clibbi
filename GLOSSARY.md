@@ -18,6 +18,24 @@ Running the real thing (or following the repo's named proveItWorks skill) to sho
 The plugin that runs verification and code review when a task ends.
 _Avoid_: verify gate (its former name)
 
+**Board**:
+One list of a repo's issues grouped by priority, one row per issue.
+
+**Track**:
+Itf.Track, a self-hosted issue tracker with queues and keys such as `ABC-22`.
+
+**Queue**:
+A named set of issues on Track, whose name starts their keys (`ABC` in `ABC-22`).
+
+**Issue reference**:
+What names one issue: a GitHub number or a Track key.
+
+**Status**:
+How far an issue has come. Lowest to highest: `backlog`, `todo`, `in_progress`, `review`, `ready_deploy`, `done`; `wont_do` ends an issue without doing it.
+
+**Priority**:
+How much an issue matters: `critical`, `high`, `medium`, `low`, or none.
+
 **Slot**:
 The right to one of a limited number of places on a machine. Work without a free slot waits.
 _Avoid_: Slice, capacity, headroom

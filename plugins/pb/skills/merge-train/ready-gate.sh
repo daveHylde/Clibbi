@@ -6,14 +6,18 @@
 #   0 queued #N      CI green, no unresolved thread, the mode allows it: `gh pr merge <N> --squash --auto` ran
 #   1 not-ready #N   lists the failing, pending or missing CI runs (ci-green.sh) and the unresolved thread count
 #   3 decide #N      mailed herr-nilsson-<repo> `decide: merge #N? …`: mode none, or safe-only and a risky path
-#   4 verify #N      the PR, its spec issue (branch spec/<n>-…) or an issue it closes has needs-human:
-#                    run the verify round; nothing is queued, whatever the mode
-#   2                bad arguments, or gh, the queue or the mail failed
+#   4 verify #N      the PR or one of its issues has needs-human: run the verify round; nothing is queued,
+#                    whatever the mode
+#   2                bad arguments, or gh, tingfinn, the queue or the mail failed
+# The PR's issues are those it closes, that of its branch spec/<n>-… and, in a repo on Track, each key of the repo's
+# queue in its branch name or title. Numbers are read with gh; keys with `tingfinn issue` (tingfinn.sh), which also
+# names the queue ("" on GitHub) and is asked only when the branch or title has something shaped like a key.
 # The merge mode is merge_mode.mode in ~/.claude/herr-nilsson/<owner_repo>.decisions.json; no file or no mode reads
 # as none. safe-only's risky paths are built in (risky below); deleted public API is not detected.
 set -uo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 mail="$here/../herr-nilsson/mail.sh"
+tingfinn="$here/../herr-nilsson/tingfinn.sh"
 
 usage() { echo "usage: ready-gate.sh [--yes] <pr>" >&2; exit 2; }
 yes=0 pr=""
@@ -63,12 +67,24 @@ if [ ${#missing[@]} -gt 0 ]; then
   exit 1
 fi
 
-# needs-human on the PR, its spec issue or an issue it closes: the user verifies it first, whatever the mode.
+# needs-human on the PR or one of its issues: the user verifies it first, whatever the mode.
 issues=$(jq -r '(.headRefName | capture("^spec/(?<n>[0-9]+)-").n // empty), .closingIssuesReferences[].number' <<<"$view" | sort -u)
+keys=""
+named=$(jq -r '"\(.headRefName) \(.title)"' <<<"$view" | grep -oiE '\b[a-z]+-[0-9]+\b')
+if [ -n "$named" ]; then
+  out=$("$tingfinn" issue queue) && queue=$(jq -er '.queue | strings' <<<"$out") ||
+    { echo "cannot read the repo's queue, so not whether #$pr names an issue of it" >&2; exit 2; }
+  [ -z "$queue" ] || keys=$(grep -ix "$queue-[0-9]*" <<<"$named" | tr '[:lower:]' '[:upper:]' | sort -u)
+fi
 flagged=$(jq -r 'if any(.labels[]; .name == "needs-human") then "the PR" else empty end' <<<"$view")
 for n in $issues; do
   labels=$(gh issue view "$n" --json labels -q '.labels[].name') || { echo "cannot read issue #$n" >&2; exit 2; }
   grep -qx needs-human <<<"$labels" && flagged="${flagged:+$flagged, }issue #$n"
+done
+for k in $keys; do
+  out=$("$tingfinn" issue show "$k") && labels=$(jq -er '.labels | arrays | join("\n")' <<<"$out") ||
+    { echo "cannot read issue $k" >&2; exit 2; }
+  grep -qx needs-human <<<"$labels" && flagged="${flagged:+$flagged, }issue $k"
 done
 if [ -n "$flagged" ]; then
   echo "verify #$pr: needs-human on $flagged; run your verify round, nothing was queued"

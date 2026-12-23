@@ -15,8 +15,9 @@
 # Reports (pulled #N, merged #N) go to the PR's owner, read from the board files in
 # ~/.claude/herr-nilsson/<owner_repo>.{sessions,decisions}.json: the sessions file's kid with that pr, then its
 # owners, then the decisions file's adopted session with that pr (its inbox when it has claimed one, else its agent
-# name); else to the target enqueue recorded for the PR, else to the train's --notify, else to
-# herr-nilsson-<repo>. They are sent through ../herr-nilsson/mail.sh: into the receiver's inbox when it has claimed
+# name); else to the target enqueue recorded for the PR, else to the spec owner of the PR's branch (spec/<n>-… is
+# spec<n>-owner, spec/ABC-22-… is specabc-22-owner) when it has claimed its inbox, else to the train's --notify, else
+# to herr-nilsson-<repo>. They are sent through ../herr-nilsson/mail.sh: into the receiver's inbox when it has claimed
 # one, else through `herdr agent prompt`; one that fails (agent busy with its user) is retried next round.
 # The train writes its state to status.json in the state dir at start, after each round and on exit
 # (schema in SKILL.md); the tingfinn board (tingfinn) reads it.
@@ -103,7 +104,15 @@ write_status true
 nilsson=$("$(dirname "$mail")/name.sh" "$repo")
 board="$HOME/.claude/herr-nilsson/${repo//\//_}"
 mailroot="${XDG_STATE_HOME:-$HOME/.local/state}/herr-nilsson/mail"
-owner() { # owner N: the session that owns PR N on the board, else its enqueue target, else --notify, else herr-nilsson
+branch_box() { # branch_box N: the claimed inbox of the spec owner PR N's branch names, if any
+  local ref box
+  ref=$(gh pr view "$1" --json headRefName -q .headRefName 2>/dev/null |
+    sed -nE 's#^spec/([0-9]+|[A-Za-z]+-[0-9]+)-.*#\1#p')
+  box="spec${ref,,}-owner"
+  [ -n "$ref" ] && [ -f "$mailroot/$box/pane" ] && echo "$box"
+}
+
+owner() { # owner N: who hears about PR N, in the header's order
   local who name box
   who=$(jq -rn --argjson pr "$1" --slurpfile s <(cat "$board.sessions.json" 2>/dev/null) \
     --slurpfile d <(cat "$board.decisions.json" 2>/dev/null) '
@@ -115,6 +124,7 @@ owner() { # owner N: the session that owns PR N on the board, else its enqueue t
   [ -n "${box:-}" ] && [ -f "$mailroot/$box/pane" ] && name=$box
   [ "${name:-}" = herr-nilsson ] && name=$nilsson
   [ -n "${name:-}" ] || name=$(awk -v n="$1" '$1 == n {print $2}' "$state/targets" | tail -1)
+  [ -n "${name:-}" ] || name=$(branch_box "$1")
   echo "${name:-${notify:-$nilsson}}"
 }
 

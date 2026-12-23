@@ -4,8 +4,12 @@ DISPATCH="$REPO/plugins/pb/skills/herr-nilsson/dispatch.sh"
 CIWATCH="$REPO/plugins/pb/skills/herr-nilsson/ci-watch.sh"
 
 # A fake herdr answering list calls from $T/herdr/<verb>.json and logging every call to $T/herdr.log;
-# `agent rename` fails when $T/herdr/rename-fails exists, and `agent start` sources $T/herdr/on-start. A fake gh lists $T/gh-prs.json. The slot command is the
-# real one, on an empty machine file and records under $T, in a checkout of o/r.
+# `agent rename` fails when $T/herdr/rename-fails exists, and `agent start` sources $T/herdr/on-start. A fake gh lists
+# $T/gh-prs.json. The slot command is the real one, on an empty machine file and records under $T, in a checkout of o/r.
+# A fake tingfinn answers `issue queue` from $T/queue (none: GitHub) and `issue show <ref>` from $T/issues/<ref>:
+# JSON, or else an error on stderr; with no file, an issue with a URL and no blockers. `issue status` and
+# `issue add-missing` log "<ref> <status>" and "add-missing …" to $T/writes and exit with $T/fail-status or
+# $T/fail-add-missing when that exists.
 setup_dispatch() {
   mkdir -p "$T/bin" "$T/herdr" "$T/board"
   echo '{"result":{"agents":[{"name":"herr-nilsson-r","workspace_id":"w1","tab_id":"t1","pane_id":"p1"}]}}' >"$T/herdr/agents.json"
@@ -24,8 +28,26 @@ case "$1 $2" in
 esac
 EOF2
   printf '#!/bin/bash\ncat "$T/gh-prs.json"\n' >"$T/bin/gh"
-  chmod +x "$T/bin/herdr" "$T/bin/gh"
-  git init -q "$T" && git -C "$T" remote add origin https://github.com/o/r.git
+  mkdir -p "$T/issues"
+  cat >"$T/bin/tingfinn" <<'EOF2'
+#!/bin/bash
+echo "$*" >>"$T/tingfinn.log"
+case "$2" in
+  status | add-missing)
+    w="$3 $4"; [ "$2" = status ] || w="${*:2}"
+    echo "$w" >>"$T/writes"
+    rc=$(cat "$T/fail-$2" 2>/dev/null) && { echo "tingfinn issue: refused $rc" >&2; exit "$rc"; }
+    [ "$2" = status ] && echo '{}' || cat "$T/added" 2>/dev/null || echo '{"added":[]}' ;;
+  queue) printf '{"queue":"%s"}\n' "$(cat "$T/queue" 2>/dev/null)" ;;
+  show)
+    f=$T/issues/$3
+    [ -f "$f" ] || { printf '{"ref":"%s","url":"https://example.test/%s","blockers":[]}\n' "$3" "$3"; exit; }
+    grep -q '^{' "$f" || { cat "$f" >&2; exit 1; }
+    cat "$f" ;;
+esac
+EOF2
+  chmod +x "$T/bin/herdr" "$T/bin/gh" "$T/bin/tingfinn"
+  git init -q "$T" && git -C "$T" config remote.origin.url https://github.com/o/r.git
   mkdir -p "$T/config/slots" "$T/heavy" "$T/home"
 }
 machine() { printf '{"spec":%s,"agent":12,"heavy":2,"unfinishedSpecs":10}' "$1" >"$T/config/slots/$(uname -n).json"; }
@@ -37,7 +59,7 @@ specs_recorded() { jq -c '[.[].spec]' "$T/state/slots/specs.json" 2>/dev/null; }
 plan() { jq -n --arg i "$1" '{version: 1, repo: "o/r", plan: [{item: $i}]}' >"$T/board/decisions.json"; }
 dispatch() {
   OUT=$(cd "$T" && T="$T" PATH="$T/bin:$PATH" HOME="$T/home" XDG_STATE_HOME="$T/state" XDG_CONFIG_HOME="$T/config" \
-    SLOTS_HEAVY_DIR="$T/heavy" SLOTS_NOW="${NOW:-1800000000}" \
+    SLOTS_HEAVY_DIR="$T/heavy" SLOTS_NOW="${NOW:-1800000000}" TINGFINN="$T/bin/tingfinn" \
     bash "$DISPATCH" --notify "${NOTIFY:-herr-nilsson-r}" --decisions "$T/board/decisions.json" --sessions "$T/board/sessions.json" --once 2>&1)
   CODE=$?
 }
@@ -102,6 +124,262 @@ test_a_merged_spec_pr_keeps_its_item_from_starting() {
   dispatch
   grep -q '^agent start' "$T/herdr.log" && fail "started merged work"
   true
+}
+
+# Track: the repo's issues are keys of the queue ABC.
+setup_track() { setup_dispatch; echo ABC >"$T/queue"; }
+kids() { jq -c '[.kids[] | [.name, .issue, .branch, .pr]]' "$T/board/sessions.json"; }
+# session KEY: a sessions file with KEY's implementation session, whose agent is gone
+session() {
+  jq -n --arg k "$1" --arg n "spec${1,,}-owner" '{version: 1, repo: "o/r",
+    kids: [{name: $n, role: "implementation", issue: ($k | tonumber? // .), title: "Popover", tab: $n}]}' >"$T/board/sessions.json"
+}
+
+test_starts_a_track_item_as_its_keys_spec_owner_with_the_url_in_the_kickoff() {
+  setup_track; plan 'Popover (ABC-22)'
+  dispatch
+  [ "$CODE" = 0 ] || fail "exit $CODE: $OUT"
+  expect_eq "$(started)" "specabc-22-owner"
+  local kickoff
+  kickoff=$(grep '^agent start' "$T/herdr.log" | sed 's/\\//g')
+  expect_contains "$kickoff" "/implement-spec ABC-22 subagents — started by the dispatcher for herr-nilsson-r"
+  expect_contains "$kickoff" "claim specabc-22-owner"
+  expect_contains "$kickoff" "ABC-22: https://example.test/ABC-22"
+  expect_eq "$(kids)" '[["specabc-22-owner","ABC-22",null,null]]'
+}
+
+test_a_github_kickoff_names_the_reference_and_url() {
+  setup_dispatch; plan 'Do the thing (#42)'
+  dispatch
+  expect_contains "$(grep '^agent start' "$T/herdr.log" | sed 's/\\//g')" "#42: https://example.test/42"
+}
+
+test_a_plan_items_issue_is_its_field_else_its_last_reference_of_this_repo() {
+  local item
+  for item in '{"item": "After #5 (#7) and (ABC-22)"}' '{"item": "Popover (ABC-22) (XY-3)"}' '{"item": "Popover (#5)", "issue": "ABC-22"}'; do
+    setup_track; rm -f "$T/herdr.log" "$T/board/sessions.json"
+    jq -n --argjson i "$item" '{version: 1, plan: [$i]}' >"$T/board/decisions.json"
+    dispatch
+    expect_eq "$(started)" "specabc-22-owner"
+  done
+}
+
+test_a_key_of_another_queue_or_in_a_github_repo_is_no_issue() {
+  setup_track; plan 'Popover (XY-3)'
+  dispatch
+  expect_eq "$(started)" ""
+  setup_dispatch; rm "$T/queue"; plan 'Popover (ABC-22)'
+  dispatch
+  expect_eq "$(started)" ""
+}
+
+test_a_restarted_track_session_gets_its_branch_and_pr_and_keeps_its_name() {
+  setup_track; plan 'Popover (ABC-22)'; session ABC-22
+  echo '[{"number":5,"headRefName":"spec/ABC-22-popover","state":"OPEN"}]' >"$T/gh-prs.json"
+  dispatch
+  expect_eq "$(started)" "specabc-22-owner"
+  expect_eq "$(kids)" '[["specabc-22-owner","ABC-22","spec/ABC-22-popover",5]]'
+}
+
+test_a_merged_pr_drops_a_track_session_and_keeps_its_item_from_starting() {
+  setup_track; plan 'Popover (ABC-22)'; session ABC-22
+  echo '[{"number":5,"headRefName":"spec/ABC-22-popover","state":"MERGED"}]' >"$T/gh-prs.json"
+  dispatch
+  expect_eq "$(started)" ""
+  expect_eq "$(kids)" '[]'
+}
+
+test_a_track_session_whose_item_left_the_plan_is_dropped() {
+  setup_track; echo '{"version":1,"plan":[]}' >"$T/board/decisions.json"; session ABC-22
+  dispatch
+  expect_eq "$(started)" ""
+  expect_eq "$(kids)" '[]'
+}
+
+test_an_unreadable_queue_drops_no_session() {
+  setup_track; plan 'Popover (ABC-22)'; session ABC-22
+  sed -i 's/^  queue).*/  queue) echo "no token" >\&2; exit 1 ;;/' "$T/bin/tingfinn"
+  dispatch
+  expect_eq "$(kids)" '[["specabc-22-owner","ABC-22",null,null]]'
+  expect_contains "$OUT" "could not read the repo's queue: no token"
+}
+
+test_a_key_that_is_a_prefix_of_another_matches_nothing_of_it() {
+  setup_track; plan 'Popover (ABC-2)'
+  jq '.result.agents += [{"name":"specabc-22-owner","workspace_id":"w1","tab_id":"t1","pane_id":"p2"}]' "$T/herdr/agents.json" >"$T/a" && mv "$T/a" "$T/herdr/agents.json"
+  session ABC-22
+  echo '[{"number":5,"headRefName":"spec/ABC-22-popover","state":"MERGED"}]' >"$T/gh-prs.json"
+  dispatch
+  expect_eq "$(started)" "specabc-2-owner"
+  expect_eq "$(kids)" '[["specabc-22-owner","ABC-22","spec/ABC-22-popover",5],["specabc-2-owner","ABC-2",null,null]]'
+}
+
+test_a_blocked_item_is_skipped_for_the_next_startable_one() {
+  setup_track
+  jq -n '{version: 1, plan: [{item: "First (ABC-21)"}, {item: "Second (ABC-22)"}]}' >"$T/board/decisions.json"
+  echo '{"ref":"ABC-21","url":"u","blockers":["ABC-9"]}' >"$T/issues/ABC-21"
+  dispatch
+  expect_eq "$(started)" "specabc-22-owner"
+  expect_contains "$OUT" "ABC-21 waits: blocked by ABC-9"
+}
+
+test_a_github_issue_blocked_here_or_elsewhere_waits() {
+  setup_dispatch; plan 'Do the thing (#42)'
+  echo '{"ref":"42","url":"u","blockers":["7","o/other#3"]}' >"$T/issues/42"
+  dispatch
+  expect_eq "$(started)" ""
+  expect_contains "$OUT" "#42 waits: blocked by #7, o/other#3"
+}
+
+test_unreadable_blockers_start_nothing_that_round_and_log_why() {
+  local answer
+  for answer in 'tingfinn issue: HTTP 502' '{"message":"no blockers here"}'; do
+    setup_track; plan 'Popover (ABC-22)'
+    printf '%s\n' "$answer" >"$T/issues/ABC-22"
+    rm -f "$T/herdr.log" "$T/board/sessions.json"
+    dispatch
+    [ "$CODE" = 0 ] || fail "exit $CODE: $OUT"
+    expect_eq "$(started)" ""
+    expect_contains "$OUT" "could not read the blockers of ABC-22: $answer"
+    rm "$T/issues/ABC-22"; dispatch
+    expect_eq "$(started)" "specabc-22-owner"
+  done
+}
+
+test_without_the_tingfinn_plugin_nothing_starts_and_the_log_says_why() {
+  setup_dispatch; plan 'Do the thing (#42)'
+  OUT=$(cd "$T" && T="$T" PATH="$T/bin:$PATH" XDG_STATE_HOME="$T/state" XDG_CACHE_HOME="$T/cache" DISPATCH_CAPACITY="$T/bin/capacity" \
+    TINGFINN= bash "$DISPATCH" --notify herr-nilsson-r --decisions "$T/board/decisions.json" --sessions "$T/board/sessions.json" --once 2>&1)
+  expect_eq "$(started)" ""
+  expect_contains "$OUT" "tingfinn plugin is not installed"
+}
+
+statuses() { grep -v '^add-missing' "$T/writes" 2>/dev/null | tr '\n' ';'; } # the statuses written, in order
+pr() { printf '[{"number":5,"headRefName":"spec/%s-thing","state":"%s","isDraft":%s}]' "$1" "$2" "${3:-false}" >"$T/gh-prs.json"; }
+live() { # live NAME: NAME's agent is running
+  jq --arg n "$1" '.result.agents += [{name: $n, workspace_id: "w1", tab_id: "t1", pane_id: "p2"}]' "$T/herdr/agents.json" >"$T/a" && mv "$T/a" "$T/herdr/agents.json"
+}
+# setup_status REF: REF's session in the sessions file, its agent alive, its item on the plan
+setup_status() {
+  if [[ $1 == *-* ]]; then setup_track; else setup_dispatch; fi
+  plan "Thing ($([[ $1 == *-* ]] || printf '#')$1)"
+  session "$1"; live "spec${1,,}-owner"
+}
+
+test_a_status_follows_the_session_and_its_pr_and_is_written_once_per_change() {
+  local ref
+  for ref in 42 ABC-22; do
+    setup_status "$ref"; rm -f "$T/writes" "$T/state/herr-nilsson/dispatch/"*.status
+    dispatch; dispatch
+    expect_eq "$(statuses)" "$ref in_progress;"
+    pr "$ref" OPEN true; dispatch
+    expect_eq "$(statuses)" "$ref in_progress;"
+    pr "$ref" OPEN; dispatch; dispatch
+    expect_eq "$(statuses)" "$ref in_progress;$ref review;"
+    pr "$ref" MERGED; dispatch; dispatch
+    expect_eq "$(statuses)" "$ref in_progress;$ref review;$ref done;"
+    expect_eq "$(jq '.kids | length' "$T/board/sessions.json")" 1 # its agent still lives
+    grep -q 'status .* --forward$' "$T/tingfinn.log" || fail "not forward only: $(cat "$T/tingfinn.log")"
+    grep 'status ' "$T/tingfinn.log" | grep -qv -- '--forward' && fail "a write without --forward"
+    rm "$T/tingfinn.log"
+  done
+}
+
+test_a_started_session_is_in_progress() {
+  setup_dispatch; plan 'Do the thing (#42)'
+  dispatch
+  expect_eq "$(statuses)" "42 in_progress;"
+}
+
+test_adopted_sessions_get_their_status_and_one_without_an_issue_is_skipped() {
+  setup_dispatch
+  jq -n '{version: 1, plan: [], adopted: [{name: "kid-a", issue: 5}, {name: "kid-b", issue: "ABC-22", pr: 9}, {name: "kid-c", pr: 9}]}' \
+    >"$T/board/decisions.json"
+  echo '[{"number":9,"headRefName":"feature/b","state":"MERGED"}]' >"$T/gh-prs.json"
+  dispatch; dispatch
+  expect_eq "$(statuses)" "5 in_progress;ABC-22 done;"
+}
+
+test_a_failed_done_keeps_the_session_unrestarted_and_is_retried() {
+  local ref
+  for ref in 42 ABC-22; do
+    setup_status "$ref"; rm -f "$T/writes" "$T/herdr.log" "$T/state/herr-nilsson/dispatch/"*.status
+    jq '.result.agents |= .[:1]' "$T/herdr/agents.json" >"$T/a" && mv "$T/a" "$T/herdr/agents.json" # its agent is gone
+    pr "$ref" MERGED; echo 1 >"$T/fail-status"
+    dispatch
+    expect_contains "$OUT" "could not set $([[ $ref == *-* ]] || printf '#')$ref to done: tingfinn issue: refused 1"
+    dispatch
+    [[ $OUT != *"could not set"* ]] || fail "logged again: $OUT"
+    expect_eq "$(statuses)" "$ref done;$ref done;"
+    expect_eq "$(jq '.kids | length' "$T/board/sessions.json")" 1
+    expect_eq "$(started)" ""
+    rm "$T/fail-status"; dispatch
+    expect_eq "$(statuses)" "$ref done;$ref done;$ref done;"
+    expect_eq "$(kids)" '[]'
+  done
+}
+
+test_a_failed_write_does_not_stop_a_start() {
+  setup_dispatch; plan 'Do the thing (#42)'; echo 1 >"$T/fail-status"; echo 1 >"$T/fail-add-missing"
+  dispatch
+  [ "$CODE" = 0 ] || fail "exit $CODE: $OUT"
+  expect_eq "$(started)" "spec42-owner"
+  expect_eq "$(kids)" '[["spec42-owner",42,null,null]]'
+  expect_contains "$OUT" "could not add issues to the project: tingfinn issue: refused 1"
+  dispatch
+  [[ $OUT != *"could not"* ]] || fail "logged again: $OUT"
+}
+
+test_without_a_project_writes_are_skipped_logged_once_and_the_session_is_dropped() {
+  setup_status 42; echo 3 >"$T/fail-status"; echo 3 >"$T/fail-add-missing"
+  dispatch
+  expect_eq "$(grep -c 'statuses are not written' <<<"$OUT")" 1
+  dispatch
+  [[ $OUT != *"not written"* ]] || fail "logged again: $OUT"
+  expect_eq "$(grep -c '^add-missing' "$T/writes")" 1 # not asked again within the retry window
+  pr 42 MERGED
+  jq '.result.agents |= .[:1]' "$T/herdr/agents.json" >"$T/a" && mv "$T/a" "$T/herdr/agents.json"
+  dispatch
+  [[ $OUT != *"not written"* ]] || fail "logged again: $OUT"
+  expect_eq "$(statuses)" "42 in_progress;42 done;"
+  expect_eq "$(kids)" '[]'
+}
+
+test_statuses_are_written_again_once_the_repo_gets_its_project() {
+  setup_status 42; echo 3 >"$T/fail-status"; echo 3 >"$T/fail-add-missing"
+  dispatch
+  rm "$T/fail-status" "$T/fail-add-missing"
+  DISPATCH_RETRY_S=0 dispatch
+  expect_eq "$(statuses)" "42 in_progress;42 in_progress;"
+}
+
+# The project is there but lacks an option: add-missing works, a status write exits 3.
+test_a_skipped_status_is_retried_at_the_retry_pace_and_each_outage_logged_once() {
+  setup_status 42; echo 3 >"$T/fail-status"
+  dispatch
+  expect_eq "$(grep -c 'statuses are not written' <<<"$OUT")" 1
+  dispatch
+  expect_eq "$(statuses)" "42 in_progress;" # not asked again inside the retry window
+  DISPATCH_RETRY_S=0 dispatch
+  [[ $OUT != *"not written"* ]] || fail "logged again: $OUT"
+  rm "$T/fail-status"
+  DISPATCH_RETRY_S=0 dispatch
+  expect_eq "$(statuses)" "42 in_progress;42 in_progress;42 in_progress;"
+  DISPATCH_RETRY_S=0 dispatch
+  expect_eq "$(statuses)" "42 in_progress;42 in_progress;42 in_progress;" # written: nothing more to do
+  echo 3 >"$T/fail-status"; pr 42 OPEN
+  dispatch
+  expect_eq "$(grep -c 'statuses are not written' <<<"$OUT")" 1
+}
+
+test_missing_issues_are_asked_for_in_full_once_then_only_the_changed_ones() {
+  setup_dispatch; echo '{"version":1,"plan":[]}' >"$T/board/decisions.json"
+  echo '{"added":["7"]}' >"$T/added"
+  dispatch
+  expect_contains "$OUT" "added #7 to the project"
+  rm "$T/added"; dispatch
+  expect_eq "$(sed -n 1p "$T/writes")" "add-missing"
+  [[ $(sed -n 2p "$T/writes") =~ ^add-missing\ --since\ [0-9-]+T[0-9:]+Z$ ]] || fail "second read: $(cat "$T/writes")"
 }
 
 test_one_round_fills_every_free_slot_in_plan_order() {
@@ -207,6 +485,55 @@ test_a_change_to_the_machine_file_applies_in_the_next_round() {
   dispatch; expect_eq "$(started)" ""
   machine 1
   dispatch; expect_eq "$(started)" "spec1-owner"
+}
+
+# Track and the slots together.
+test_a_track_item_claims_its_keys_spec_slot_and_a_failed_start_gives_it_back() {
+  setup_track; machine 1; plan 'Popover (ABC-22)'; touch "$T/herdr/rename-fails"
+  dispatch
+  expect_eq "$(specs_recorded)" "[]"
+  rm "$T/herdr/rename-fails"
+  DISPATCH_RETRY_S=0 dispatch
+  expect_eq "$(specs_recorded)" '["ABC-22"]'
+}
+
+test_a_live_track_session_holds_its_item() {
+  setup_track; plan 'Popover (ABC-22)'; live_agent specabc-22-owner w1
+  dispatch
+  expect_eq "$(started)" ""
+}
+
+test_a_blocked_item_claims_no_slot_and_the_items_below_it_fill_the_free_ones() {
+  setup_track; machine 2
+  jq -n '{version: 1, repo: "o/r", plan: [{item: "a (ABC-1)"}, {item: "b (ABC-2)"}, {item: "c (ABC-3)"}]}' >"$T/board/decisions.json"
+  mkdir -p "$T/issues"; echo '{"ref":"ABC-1","url":"u","blockers":["ABC-9"]}' >"$T/issues/ABC-1"
+  dispatch
+  expect_eq "$(started)" "specabc-2-owner specabc-3-owner"
+  expect_eq "$(specs_recorded)" '["ABC-2","ABC-3"]'
+  expect_eq "$(kids | jq -c '[.[][1]]')" '["ABC-2","ABC-3"]'
+}
+
+test_a_blocked_item_is_logged_once_until_its_blockers_change() {
+  setup_dispatch; plan 'Do the thing (#42)'; mkdir -p "$T/issues"
+  echo '{"url":"u","blockers":["7"]}' >"$T/issues/42"
+  dispatch
+  expect_contains "$OUT" "#42 waits: blocked by #7"
+  dispatch
+  [[ $OUT != *"waits"* ]] || fail "logged again: $OUT"
+  echo '{"url":"u","blockers":["7","8"]}' >"$T/issues/42"
+  dispatch
+  expect_contains "$OUT" "#42 waits: blocked by #7, #8"
+  echo '{"url":"u","blockers":[]}' >"$T/issues/42"; touch "$T/herdr/rename-fails"
+  dispatch
+  echo '{"url":"u","blockers":["7","8"]}' >"$T/issues/42"
+  DISPATCH_RETRY_S=0 dispatch
+  expect_contains "$OUT" "#42 waits: blocked by #7, #8"
+}
+
+test_a_first_round_says_nothing_of_its_missing_state_files() {
+  setup_dispatch; plan 'Do the thing (#42)'
+  dispatch
+  [[ $OUT != *"No such file"* ]] || fail "$OUT"
 }
 
 ciwatch() { OUT=$(env -u HERDR_PANE_ID T="$T" PATH="$T/bin:$PATH" CI_WATCH_DIR="$T" XDG_STATE_HOME="$T/state" bash "$CIWATCH" "$@" 2>&1); CODE=$?; }

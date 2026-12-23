@@ -8,9 +8,7 @@ import (
 	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/x/ansi"
-	"github.com/muesli/termenv"
 
 	"github.com/daveHylde/Clibbi/plugins/tingfinn/internal/gh"
 	"github.com/daveHylde/Clibbi/plugins/tingfinn/internal/nilsson"
@@ -36,7 +34,7 @@ func TestDashCardsCollapseOnANarrowPane(t *testing.T) {
 		apart   [2]string
 		apartOK bool
 	}{
-		{100, []string{"CAPACITY", "MERGE MODE", "MERGE TRAIN", "WORK"}, [2]string{}, false},
+		{100, []string{"CAPACITY", "MERGE MODE", "MERGE TRAIN"}, [2]string{}, false},
 		{60, []string{"CAPACITY", "MERGE MODE"}, [2]string{"MERGE MODE", "MERGE TRAIN"}, true},
 		{30, []string{"CAPACITY"}, [2]string{"CAPACITY", "MERGE MODE"}, true},
 	} {
@@ -171,23 +169,6 @@ func TestTrainCard(t *testing.T) {
 	}
 }
 
-func TestWorkCard(t *testing.T) {
-	m, _, _ := overviewTest(t)
-	m.ov.tabs = map[string][]nilsson.Tab{"": {{Pos: 1, Label: "shell"}}}
-	m.ov.prs = nil
-	m.ovRebuild()
-	if s := screenText(m); !strings.Contains(s, "no agents") || !strings.Contains(s, "PRs loading…") || !strings.Contains(s, "  [1] shell\n") {
-		t.Errorf("work card or plain tab:\n%s", s)
-	}
-	m.ov.prs = []gh.OpenPR{}
-	m.ov.tabs[""] = append(m.ov.tabs[""], nilsson.Tab{Pos: 2, Label: "b", Status: "blocked"}, nilsson.Tab{Pos: 3, Label: "d", Status: "done"})
-	m.ov.doc.Plan = append(m.ov.doc.Plan, nilsson.Plan{Item: "more"})
-	m.ovRebuild()
-	if s := screenText(m); !strings.Contains(s, "no open PRs") || !strings.Contains(s, "▲ 1 blocked  ✔ 1 done") || !strings.Contains(s, "2 steps planned") {
-		t.Errorf("work card:\n%s", s)
-	}
-}
-
 // A label that fills the line leaves no room for the kid's title.
 func TestTabLineLongLabel(t *testing.T) {
 	b := &ovBuilder{w: 20}
@@ -203,50 +184,12 @@ func TestKidDesc(t *testing.T) {
 		want string
 	}{
 		{nil, ""},
-		{&nilsson.Kid{Issue: 5}, "#5"},
-		{&nilsson.Kid{Issue: 5, Title: "Search"}, "Search"},
+		{&nilsson.Kid{Issue: "5"}, "#5"},
+		{&nilsson.Kid{Issue: "5", Title: "Search"}, "Search"},
 		{&nilsson.Kid{Role: "spec"}, "spec:"},
 	} {
 		if got := kidDesc(c.k); got != c.want {
 			t.Errorf("kidDesc(%+v) = %q, want %q", c.k, got, c.want)
-		}
-	}
-}
-
-// A plan step keeps its prose plain and dims the references at its end, on
-// every line it wraps to.
-func TestPlanLineDimsTrailingRefs(t *testing.T) {
-	b := &ovBuilder{w: 30}
-	b.planLine("p", 1, nilsson.Plan{Item: "Back up the database every night (t2986; after #3006) (#3021)", ParallelWith: []string{"#2957"}})
-	lines := b.rows[0].lines
-	got := ansi.Strip(strings.Join(lines, "\n"))
-	if want := "2. Back up the database\n   every night (t2986; after\n   #3006) (#3021) (parallel\n   with #2957)"; got != want {
-		t.Errorf("plan line =\n%s\nwant\n%s", got, want)
-	}
-	old := lipgloss.ColorProfile()
-	defer lipgloss.SetColorProfile(old)
-	lipgloss.SetColorProfile(termenv.ANSI)
-	b = &ovBuilder{w: 30}
-	b.planLine("p", 1, nilsson.Plan{Item: "Back up the database every night (t2986; after #3006) (#3021)"})
-	lines = b.rows[0].lines
-	faint := "\x1b[2m"
-	if strings.Contains(lines[0], faint) || !strings.Contains(lines[1], faint+" (t2986") || !strings.HasPrefix(lines[1], "   every night") || !strings.HasPrefix(lines[2], "   "+faint+"#3006)") {
-		t.Errorf("refs not dimmed alone: %q", lines)
-	}
-}
-
-func TestRefsStart(t *testing.T) {
-	for s, want := range map[string]int{
-		"plain prose":           11,
-		"go (a) then (b)":       len("go (a) then "),
-		"nested (a (b) c)":      len("nested "),
-		"(all refs)":            len("(all refs)"),
-		"unbalanced b)":         len("unbalanced b)"),
-		"word(x) ":              len("word"),
-		"(lead) body (t1) (t2)": len("(lead) body "),
-	} {
-		if got := refsStart(s); got != want {
-			t.Errorf("refsStart(%q) = %d, want %d", s, got, want)
 		}
 	}
 }
@@ -257,8 +200,5 @@ func TestBarAndPlural(t *testing.T) {
 	}
 	if b := ansi.Strip(bar(2, 7, okSt)); b != "███████" {
 		t.Errorf("over full: %q", b)
-	}
-	if plural(1, "step") != "1 step" || plural(3, "step") != "3 steps" {
-		t.Error("plural")
 	}
 }

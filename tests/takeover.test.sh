@@ -36,3 +36,11 @@ test_splits_the_old_board_and_prompts_live_sessions_once() {
   grep -q '^agent prompt' "$T/herdr.log" && fail "prompted twice"
   true
 }
+
+test_a_live_track_session_is_taken_over_with_its_key() {
+  setup_takeover
+  jq '.result.agents += [{"name":"specabc-22-owner","workspace_id":"w1","pane_id":"p2"}]' "$T/agents.json" >"$T/a" && mv "$T/a" "$T/agents.json"
+  echo '{"repo":"o/r"}' >"$T/board/o_r.nilsson.json"
+  takeover
+  expect_eq "$(jq -c '[.kids[] | [.name, .issue]]' "$T/board/o_r.sessions.json")" '[["specabc-22-owner","ABC-22"]]'
+}

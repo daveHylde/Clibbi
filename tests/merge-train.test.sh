@@ -313,3 +313,35 @@ test_a_saved_dotted_outbox_line_reaches_the_dashed_name_and_other_receivers_stay
   grep -q '^agent prompt herr-nilsson-itf-tollservice old news' "$T/herdr.log" || fail "saved line not delivered: $OUT $(cat "$T/herdr.log" 2>/dev/null)"
   grep -q '^agent prompt Kid.9 other news' "$T/herdr.log" || fail "other receiver changed: $(cat "$T/herdr.log")"
 }
+
+# claim_box NAME: NAME's session has claimed its inbox
+claim_box() { XDG_STATE_HOME="$T/state" HERDR_PANE_ID=w1:p3 "$REPO/plugins/pb/skills/herr-nilsson/mail.sh" claim "$1"; }
+box() { XDG_STATE_HOME="$T/state" "$REPO/plugins/pb/skills/herr-nilsson/mail.sh" take "$1"; }
+
+test_a_report_for_a_key_branch_goes_into_the_spec_owners_inbox() {
+  setup_train; claim_box specabc-22-owner
+  echo "[$(pr 9 DIRTY)]" >"$T/gh/prs.json"; echo '{"headRefName":"spec/ABC-22-thing"}' >"$T/gh/view-9.json"
+  run_owned --notify overseer
+  OUT=$(box specabc-22-owner)
+  expect_contains "$OUT" "pulled #9"
+}
+
+test_a_merged_number_branch_is_reported_into_its_spec_owners_inbox() {
+  setup_train; claim_box spec42-owner
+  mkdir -p "$T/state/merge-train/o_r"; echo 9 >"$T/state/merge-train/o_r/tracked"
+  echo '[]' >"$T/gh/prs.json"; echo '{"state":"MERGED","headRefName":"spec/42-thing"}' >"$T/gh/view-9.json"
+  run_owned --notify overseer
+  OUT=$(box spec42-owner)
+  expect_contains "$OUT" "merged #9"
+}
+
+test_a_recorded_owner_beats_the_branch_and_an_unclaimed_branch_inbox_is_skipped() {
+  setup_train; claim_box specabc-22-owner
+  echo '{"owners":{"9":"spec4-owner"}}' >"$(board_dir).sessions.json"
+  echo "[$(pr 9 DIRTY), $(pr 12 DIRTY)]" >"$T/gh/prs.json"
+  echo '{"headRefName":"spec/ABC-22-thing"}' >"$T/gh/view-9.json"
+  echo '{"headRefName":"spec/ABC-23-thing"}' >"$T/gh/view-12.json"
+  run_owned --notify overseer
+  grep -q '^agent prompt spec4-owner .*pulled #9' "$T/herdr.log" || fail "not sent to owners[9]: $(cat "$T/herdr.log")"
+  grep -q '^agent prompt overseer .*pulled #12' "$T/herdr.log" || fail "not sent to --notify: $(cat "$T/herdr.log")"
+}
