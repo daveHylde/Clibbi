@@ -1,10 +1,15 @@
 # Changelog
 
-## 0.33.2 - 2026-12-22
+## 0.34.1 - 2026-12-23
 
 - herr-nilsson, merge-train: a repo name with a dot (or any character outside `[a-z0-9_-]`) gets `-` there in
   `herr-nilsson-<repo>`, so the train's, the ready gate's and the dispatcher's mail arrives. `herr-nilsson/name.sh`
   prints the name.
+
+## 0.34.0 - 2026-12-22
+
+- `spin-up-local`: when the user works over SSH, it asks to open a tunnel from their machine, a herdr tab there
+  running `ssh -N -L` per port, so `localhost` URLs open in their browser; `stop-local` closes that tab.
 
 ## 0.33.1 - 2026-12-22
 
