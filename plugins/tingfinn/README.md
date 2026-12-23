@@ -208,7 +208,7 @@ Needs triage · herr-nilsson puts these to you
   for you, the longest wait first, as `▶ [n] <tab> · <agent>: <what about>` over its kind and how long it has waited
   (`attention`'s rules decide who waits; tingfinn has none of its own); last, blocked tabs and wizard tabs that neither
   lists. A session in an item's tab is that item's row. herr-nilsson's session has no row of its own while the file's
-  items explain its wait. `enter` goes to the tab. When `attention` fails the rest shows as usual and the status line
+  items explain its wait (its queue, or a question card it has open). `attention` is read every 15 seconds. `enter` goes to the tab. When `attention` fails the rest shows as usual and the status line
   (in `snapshot`, a line under the heading) says why.
 - **The issues**, one row each, grouped **Critical**, **High**, **Medium**, **Low** and **No priority** (an empty group
   is left out) and sorted by status (ready to deploy, review, in progress, todo, backlog), then by plan order, then by

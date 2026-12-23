@@ -103,6 +103,37 @@ func TestWaitingMergesAndOrders(t *testing.T) {
 	}
 }
 
+// herr-nilsson puts the top item to the user on a card, which blocks its tab:
+// still the item's row alone. A permission dialog is a wait of its own.
+func TestWaitingHerrNilssonsCardIsTheItems(t *testing.T) {
+	for kind, want := range map[string]int{"question": 1, "permission": 2} {
+		m, _ := waitingBoard(t, list(waits("herr-nilsson-r", "w", "w:t1", kind, "its own words", time.Minute)))
+		m.ov.tabs[""][0].Status = "blocked"
+		m.ovRebuild()
+		s := screenText(m)
+		if !strings.Contains(s, fmt.Sprintf("▶ Waiting on you · %d", want)) || strings.Contains(s, "▶ [1] herr-nilsson-r") != (want == 2) {
+			t.Errorf("%s: want %d rows:\n%s", kind, want, s)
+		}
+	}
+}
+
+// attention costs more than herdr's tabs, so it runs on fewer ticks.
+func TestAttentionRunsEveryFifteenTicks(t *testing.T) {
+	m, _ := waitingBoard(t, "[]")
+	runs := 0
+	for range 30 {
+		m.ov.ticks++
+		m.ov.busyAttn = false
+		m.ovLoad(m.ov.ticks%ovLocalEvery == 0, m.ov.ticks%ovSlowEvery == 0)
+		if m.ov.busyAttn {
+			runs++
+		}
+	}
+	if runs != 2 {
+		t.Errorf("attention ran %d times in 30 ticks, want 2", runs)
+	}
+}
+
 // With nothing in the queue's list, herr-nilsson's queue wait is all there is
 // to show of it.
 func TestWaitingShowsAnUnlistedQueueWait(t *testing.T) {

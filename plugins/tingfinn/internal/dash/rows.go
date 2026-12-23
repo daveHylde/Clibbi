@@ -23,11 +23,12 @@ import (
 // status.json and needs-triage issues.
 
 // Refresh cadence: files are checked every tick and redraw on change; herdr
-// on this machine every ovLocalEvery ticks, other machines and GitHub every
-// ovSlowEvery ticks.
+// on this machine every ovLocalEvery ticks, attention, which takes about half a
+// second of CPU, every ovAttnEvery, other machines and GitHub every ovSlowEvery.
 const (
 	ovTick       = time.Second
 	ovLocalEvery = 5
+	ovAttnEvery  = 15 // a multiple of ovLocalEvery
 	ovSlowEvery  = 30
 )
 
@@ -138,7 +139,7 @@ func (m *Model) ovLoad(local, slow bool) tea.Cmd {
 			})
 		})
 	}
-	if local {
+	if slow || local && m.ov.ticks%ovAttnEvery == 0 {
 		cmds = append(cmds, m.attentionLoad())
 	}
 	if slow {

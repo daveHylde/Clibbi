@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os/exec"
 	"strings"
+	"time"
 )
 
 // Session is one Claude session that waits for the user, as `attention --json`
@@ -26,6 +27,8 @@ func Attention(ctx context.Context, script string) ([]Session, error) {
 	var out, errb bytes.Buffer
 	cmd := exec.CommandContext(ctx, script, "--json")
 	cmd.Stdout, cmd.Stderr = &out, &errb
+	// A herdr call it started can outlive it and hold the pipes open.
+	cmd.WaitDelay = 2 * time.Second
 	if err := cmd.Run(); err != nil {
 		if msg := strings.TrimSpace(errb.String()); msg != "" {
 			return nil, fmt.Errorf("%w: %s", err, msg)

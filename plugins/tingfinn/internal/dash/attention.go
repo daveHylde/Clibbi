@@ -41,11 +41,18 @@ type detected struct {
 
 // detectedWaiting is the sessions attention lists in the repo's workspace that
 // no listed item stands for (covered holds the items' tab ids), the longest
-// wait first. herr-nilsson's own queue wait is the listed items'.
+// wait first. herr-nilsson ending its turn on the queue, or asking about its
+// top item on a card, is the listed items' wait: no row, and its tab is added
+// to covered. A permission dialog of its is not.
 func (m *Model) detectedWaiting(listed int, covered map[string]bool) []detected {
 	var out []detected
+	explained := ""
 	for _, s := range m.ov.waiters {
-		if covered[s.Tab] || s.Kind == "queue" && listed > 0 {
+		if covered[s.Tab] {
+			continue
+		}
+		if listed > 0 && (s.Kind == "queue" || s.Kind == "question" && strings.EqualFold(s.Name, m.nilssonAgent())) {
+			explained = s.Tab
 			continue
 		}
 		for _, t := range m.ov.tabs[""] {
@@ -54,6 +61,9 @@ func (m *Model) detectedWaiting(listed int, covered map[string]bool) []detected 
 				break
 			}
 		}
+	}
+	if explained != "" {
+		covered[explained] = true
 	}
 	slices.SortStableFunc(out, func(a, b detected) int { return int(a.Since - b.Since) })
 	return out
