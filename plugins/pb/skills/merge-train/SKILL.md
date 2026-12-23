@@ -40,9 +40,15 @@ first word is the outcome, and exits with that outcome's code:
 | 0 | `queued #N: …` | CI green, no unresolved thread, and the mode allows it (`all`; `safe-only` with no risky path; any mode with `--yes` or an approval), and no hold applies | it ran `gh pr merge <N> --squash --auto`; the train has it |
 | 1 | `not-ready #N: CI: …; <k> unresolved review threads` | `ci-green.sh` exits 1 (it names each failing, running or missing run) or a review thread is open | fix what it names, run the gate again |
 | 3 | `decide #N: …` | mode `none` (or unset), or `safe-only` and the PR touches a risky path | it mailed `herr-nilsson-<repo>` `decide: merge #N? …`; wait for the yes |
-| 4 | `verify #N: … on change <id>, …` | `needs-human` on the PR, on its spec issue (branch `spec/<n>-…`) or on an issue it closes, or the PR is not the approved change, whatever the mode, `--yes` included | run your verify round; nothing is queued |
+| 4 | `verify #N: … on change <id>, …` | `needs-human` on the PR or on one of its issues (below), or the PR is not the approved change, whatever the mode, `--yes` included | run your verify round; nothing is queued |
 | 5 | `held #N: hold: …` | a `- hold:` line in herr-nilsson's standing orders covers a file the PR touches, or its files cannot all be listed (`/herr-nilsson`, Standing orders), whatever the mode; `--yes` excepted | nothing is queued; mail herr-nilsson `stuck: …` with the line, and run the gate again once it says the hold is lifted |
-| 2 | (stderr) | bad arguments, or `gh` (in `ci-green.sh` too), the queue or the mail failed, or the standing orders cannot be read | |
+| 2 | (stderr) | bad arguments, or `gh` (in `ci-green.sh` too), `tingfinn`, the queue or the mail failed, or the standing orders cannot be read | |
+
+The PR's issues are those it closes, that of its branch `spec/<number>-…` and, in a repo on Track, each key of the repo's
+queue (`ABC-22`, any case) in its branch name or title; another queue's key is ignored. Numbers are read with `gh`,
+keys with `tingfinn issue show`, so those need the `tingfinn` plugin and a valid token. `tingfinn issue queue` is
+asked whenever the branch or title has something shaped like a key (`utf-8` too), on either tracker. An issue or queue
+that cannot be read exits 2 and queues nothing.
 
 `<id>` is the PR's change id: 12 hex characters over its diff, not its head commit, so merging the base branch leaves
 it alone unless that changed the lines around the PR's own. After the user approves in a verify round, pass
@@ -107,7 +113,8 @@ gone means the train died.
 
 Reports arrive as `from merge-train (<repo>): …`, to the PR's owning session (the sessions file's `owners`, then its
 kid, then the decisions file's `adopted`; an `owners` entry naming herr-nilsson only after those), else to the PR's
-recorded enqueue target, else to a `spec/<n>-…` branch's claimed `spec<n>-owner` inbox, else to `--notify`, else to
+recorded enqueue target, else to the claimed inbox of its branch's spec owner (`spec/ABC-22-…`: `specabc-22-owner`;
+`spec/42-…`: `spec42-owner`), else to `--notify`, else to
 `herr-nilsson-<repo>`: as mail when the receiver (a session's `inbox`, else its `name`) has claimed an inbox with
 `../herr-nilsson/mail.sh`, so nothing is typed into its input field, else as a prompt; one refused while the receiver
 waits on its user is resent next round.

@@ -391,3 +391,29 @@ test_a_marked_pr_is_kept_while_github_cannot_be_read() {
   run_train
   grep -q 'merged #9' "$T/herdr.log" || fail "merge lost: $OUT"
 }
+
+test_a_report_for_a_key_branch_goes_into_the_spec_owners_inbox() {
+  setup_train; claim specabc-22-owner
+  echo "[$(branch_pr 9 DIRTY spec/ABC-22-thing)]" >"$T/gh/prs.json"
+  run_owned --notify overseer
+  OUT=$(taken specabc-22-owner)
+  expect_contains "$OUT" "pulled #9"
+}
+
+test_a_merged_number_branch_is_reported_into_its_spec_owners_inbox() {
+  setup_train; claim spec42-owner
+  mkdir -p "$T/state/merge-train/o_r"; echo 9 >"$T/state/merge-train/o_r/tracked"
+  echo '[]' >"$T/gh/prs.json"; echo '{"state":"MERGED","headRefName":"spec/42-thing"}' >"$T/gh/view-9.json"
+  run_owned --notify overseer
+  OUT=$(taken spec42-owner)
+  expect_contains "$OUT" "merged #9"
+}
+
+test_a_recorded_owner_beats_the_branch_and_an_unclaimed_branch_inbox_is_skipped() {
+  setup_train; claim specabc-22-owner
+  echo '{"owners":{"9":"spec4-owner"}}' >"$(board_dir).sessions.json"
+  echo "[$(branch_pr 9 DIRTY spec/ABC-22-thing), $(branch_pr 12 DIRTY spec/ABC-23-thing)]" >"$T/gh/prs.json"
+  run_owned --notify overseer
+  grep -q '^agent prompt spec4-owner .*pulled #9' "$T/herdr.log" || fail "not sent to owners[9]: $(cat "$T/herdr.log")"
+  grep -q '^agent prompt overseer .*pulled #12' "$T/herdr.log" || fail "not sent to --notify: $(cat "$T/herdr.log")"
+}

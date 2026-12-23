@@ -16,8 +16,9 @@
 # ~/.claude/herr-nilsson/<owner_repo>.{sessions,decisions}.json: the sessions file's owners entry (one naming
 # herr-nilsson only after the sessions below), then its kid with that pr, then the decisions file's adopted session
 # with that pr (a kid's or adopted session's inbox when it has claimed one, else its agent name); else to the target
-# enqueue recorded for the PR, else to a spec/<n>-… branch's spec<n>-owner when it has claimed its inbox, else to the
-# train's --notify, else to herr-nilsson-<repo>. Each merge is reported once; one the ready gate queued is reported
+# enqueue recorded for the PR, else to the spec owner of the PR's branch (spec/<n>-… is spec<n>-owner,
+# spec/ABC-22-… is specabc-22-owner) when it has claimed its inbox, else to the train's --notify, else to
+# herr-nilsson-<repo>. Each merge is reported once; one the ready gate queued is reported
 # even when it merged before the first poll (the gate's queued-<pr> marker, removed here). They are sent through ../herr-nilsson/mail.sh: into the receiver's inbox when it has claimed
 # one, else through `herdr agent prompt`; one that fails (agent busy with its user) is retried next round.
 # The train writes its state to status.json in the state dir at start, after each round and on exit
@@ -122,8 +123,8 @@ owner() { # owner N [BRANCH]: the session that owns PR N (head BRANCH) on the bo
   [ "${name:-}" = herr-nilsson ] && name=$nilsson
   [ -n "${name:-}" ] || name=$(awk -v n="$1" '$1 == n {print $2}' "$state/targets" | tail -1)
   # On no record: a spec branch's implementation session, when it claimed its inbox (else nobody would read it).
-  if [ -z "$name" ] && [[ ${2:-} =~ ^spec/([0-9]+)- ]]; then
-    spec=spec${BASH_REMATCH[1]}-owner
+  if [ -z "$name" ] && [[ ${2:-} =~ ^spec/([0-9]+|[A-Za-z]+-[0-9]+)- ]]; then
+    spec=${BASH_REMATCH[1]} spec=spec${spec,,}-owner
     [ -f "$mailroot/$spec/pane" ] && name=$spec
   fi
   echo "${name:-${notify:-$nilsson}}"
