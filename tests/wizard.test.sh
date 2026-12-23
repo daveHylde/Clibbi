@@ -38,14 +38,14 @@ wiz() { OUT=$(cd "$T" && bash "$WIZ" "$@" 2>&1); CODE=$?; }
 start() { wiz start "$T/brief.md" "$T/plan.json"; [ "$CODE" = 0 ] || fail "start: exit $CODE: $OUT"; export CLIBBI_WIZARD_DIR="$DIR"; }
 
 # What Claude Code hands the AskUserQuestion hooks (PostToolUse: the answers keyed by question text).
-asked() { # asked QUESTION ANSWER
-  jq -n --arg q "$1" --arg a "$2" '{questions: [{question: $q, header: "Plan", multiSelect: false,
-    options: [{label: "Approve", description: "Run it"}, {label: "Decline", description: "Change it"}]}]} as $in
+asked() { # asked QUESTION ANSWER [OPTIONS]
+  jq -n --arg q "$1" --arg a "$2" --arg o "${3:-Approve Decline}" '{questions: [{question: $q, header: "Plan", multiSelect: false,
+    options: ($o | split(" ") | map({label: ., description: .}))}]} as $in
     | {session_id: "s1", transcript_path: "/tmp/t.jsonl", cwd: "/tmp", permission_mode: "default",
        hook_event_name: "PostToolUse", tool_name: "AskUserQuestion", tool_use_id: "toolu_1",
        tool_input: ($in + {answers: {($q): $a}}), tool_response: ($in + {answers: {($q): $a}, annotations: {}})}'
 }
-answer() { run_hook pb PostToolUse AskUserQuestion <<<"$(asked "$1" "$2")"; [ "$CODE" = 0 ] || fail "hook: exit $CODE: $ERR"; }
+answer() { run_hook pb PostToolUse AskUserQuestion <<<"$(asked "$@")"; [ "$CODE" = 0 ] || fail "hook: exit $CODE: $ERR"; }
 question() { wiz question; [ "$CODE" = 0 ] || fail "question: exit $CODE: $OUT"; Q=$OUT; }
 approve() { question; answer "$Q" Approve; }
 refused() { wiz run "${1:-1}"; [ "$CODE" = 3 ] || fail "expected a refusal, got $CODE: $OUT"; expect_contains "$OUT" "not approved"; }
@@ -125,7 +125,7 @@ test_approving_in_the_dialog_lets_a_step_through() {
   setup_wizard; commands true; start; approve
   expect_contains "$(context)" "approval recorded"
   run_step 1 0
-  grep -q 'plan approved' "$DIR/log" || fail "approval not logged"
+  grep -q 'approved: the plan' "$DIR/log" || fail "approval not logged"
 }
 
 test_declining_approves_nothing_and_withdraws_an_approval() {
@@ -181,11 +181,14 @@ test_an_unknown_step_is_refused() {
   wiz run 9; [ "$CODE" != 0 ] || fail "ran step 9"
 }
 
+# tick ID: marks the step done as it reads now.
+tick() { jq -cS --arg id "$1" '.steps[] | select(.id == $id)' "$DIR/plan.json" >"$DIR/steps/$1.done"; }
+
 test_the_view_marks_done_current_and_remaining_steps() {
   setup_wizard; start
   wiz view; expect_contains "$OUT" "waiting for approval"; expect_contains "$OUT" "> 1"
   approve
-  touch "$DIR/steps/1.done"
+  tick 1
   wiz view
   expect_contains "$OUT" "approved"
   expect_contains "$OUT" "x 1"; expect_contains "$OUT" "> 2"; expect_contains "$OUT" "  3"
@@ -197,7 +200,7 @@ test_the_watching_view_redraws_when_the_state_changes() {
   setup_wizard; start
   bash "$WIZ" view --watch >"$T/view" 2>&1 & local pid=$!
   local i; for i in {1..50}; do grep -q '> 1' "$T/view" && break; sleep 0.1; done
-  touch "$DIR/steps/1.done"
+  tick 1
   for i in {1..50}; do grep -q 'x 1' "$T/view" && break; sleep 0.1; done
   kill "$pid"
   grep -q 'x 1' "$T/view" || fail "not redrawn: $(cat "$T/view")"
@@ -477,4 +480,156 @@ test_a_verify_script_the_command_changed_is_refused_before_it_runs() {
   run_step 1 5
   expect_contains "$OUT" "refused"
   [ ! -e "$T/verified" ] || fail "the verify ran"
+}
+
+# fix_step ID COMMAND: the agent's proposal for the failed step.
+fix_step() { jq -n --arg id "$1" --arg c "$2" '{id: $id, kind: "command", instruction: "Repair it", command: $c}' >"$DIR/fix.json"; }
+ask() { wiz question "$@"; [ "$CODE" = 0 ] || fail "question $*: exit $CODE: $OUT"; Q=$OUT; }
+approve_fix() { ask fix; answer "$Q" Approve 'Approve Edit Abort'; }
+approve_skip() { ask skip "$1"; answer "$Q" Approve 'Approve Decline Abort'; }
+# Step 1 fails its verify until $T/ok is there; step 2 touches $T/second.
+stopped() {
+  setup_wizard; commands "echo ran >>'$T/runs'::test -e '$T/ok'" "touch '$T/second'"; start; approve
+  run_step 1 5
+}
+
+test_an_unapproved_fix_is_refused() {
+  stopped; fix_step 1a "touch '$T/ok'"
+  run_step 1a 3; expect_contains "$OUT" "not approved"
+  ask fix
+  for s in "step 1" "verify exit 1" "Repair it" "touch '$T/ok'"; do expect_contains "$Q" "$s"; done
+  answer "$Q" Edit 'Approve Edit Abort'; run_step 1a 3
+  answer "$Q" "use another path" 'Approve Edit Abort'; run_step 1a 3
+  answer "$Q" Approve; run_step 1a 3 # not offered as Approve, Edit or Abort
+  [ ! -e "$T/ok" ] && [ ! -e "$DIR/running" ] || fail "ran"
+}
+
+test_after_an_approved_fix_and_a_passing_verify_the_run_goes_on() {
+  stopped; fix_step 1a "touch '$T/ok'"; approve_fix
+  expect_contains "$(context)" "approval recorded"
+  run_step 1a 0; expect_contains "$OUT" "fix step 1a done"
+  expect_contains "$(cat "$DIR/log")" "$ touch '$T/ok'"
+  wiz view; expect_contains "$OUT" "> 1"
+  run_step 2 4
+  wiz verify 1; [ "$CODE" = 0 ] || fail "verify: $CODE: $OUT"
+  expect_eq "$(wc -l <"$T/runs")" 1
+  wiz view; expect_contains "$OUT" "x 1"
+  run_step 2 0
+}
+
+test_the_failed_step_can_run_again_after_the_fix() {
+  stopped; fix_step 1a "touch '$T/ok'"; approve_fix; run_step 1a 0
+  run_step 1 0
+  expect_eq "$(wc -l <"$T/runs")" 2
+}
+
+test_nothing_is_verified_again_before_a_fix() {
+  stopped; touch "$T/ok"
+  wiz verify 1; [ "$CODE" = 4 ] || fail "verified: $CODE: $OUT"
+  wiz view; expect_contains "$OUT" "! 1"
+}
+
+test_approval_of_a_fix_covers_no_other_and_no_edited_one() {
+  stopped; fix_step 1a "touch '$T/ok'"; approve_fix
+  fix_step 1a "touch '$T/ok' '$T/more'"; run_step 1a 3
+  fix_step 1b "touch '$T/ok'"; run_step 1b 3
+  fix_step 1a "touch '$T/ok'"; echo >>"$DIR/fix.json"; run_step 1a 3
+  [ ! -e "$T/ok" ] || fail "ran"
+}
+
+test_a_fix_approval_is_for_one_run_and_a_failed_fix_leaves_the_step_failed() {
+  stopped; fix_step 1a "echo tried >>'$T/tries'; false"; approve_fix
+  run_step 1a 5; expect_contains "$OUT" "fix step 1a failed"
+  run_step 1a 3
+  expect_eq "$(wc -l <"$T/tries")" 1
+  wiz view; expect_contains "$OUT" "! 1"
+  run_step 2 4
+  fix_step 1b "touch '$T/ok'"; approve_fix; run_step 1b 0
+}
+
+test_a_fix_step_is_checked_like_any_step() {
+  stopped
+  fix_step 1a 'keepassxc-cli show db'; wiz question fix
+  [ "$CODE" != 0 ] || fail "asked: $OUT"; expect_contains "$OUT" "refused"
+  echo 'open x.kdbx' >"$T/unlock.sh"; fix_step 1a 'bash unlock.sh'; wiz question fix
+  [ "$CODE" != 0 ] || fail "asked: $OUT"; expect_contains "$OUT" "unlock.sh"
+  fix_step 2 true; wiz question fix; [ "$CODE" != 0 ] || fail "took a plan step's id"
+  fix_step 1a true; jq '.extra = 1' "$DIR/fix.json" >"$DIR/f" && mv "$DIR/f" "$DIR/fix.json"
+  wiz question fix; [ "$CODE" != 0 ] || fail "took a bad step"
+}
+
+test_a_secret_fix_step_leaks_nothing() {
+  stopped
+  jq -n --arg s "cat >'$T/got'; touch '$T/ok'" '{id: "1a", kind: "secret", instruction: "New key", name: "K", sink: $s}' >"$DIR/fix.json"
+  approve_fix; at_keyboard 1a; type_at 'press Enter' "$VALUE"; ended 0
+  expect_contains "$OUT" "received K, ${#VALUE} chars, sink exit 0"
+  leaked
+}
+
+test_an_unapproved_skip_is_refused() {
+  stopped
+  wiz skip 1; [ "$CODE" = 3 ] || fail "skipped: $CODE: $OUT"
+  ask skip 1; answer "$Q" Decline 'Approve Decline Abort'
+  wiz skip 1; [ "$CODE" = 3 ] || fail "skipped: $CODE: $OUT"
+  run_step 2 4
+  wiz question skip 2; [ "$CODE" = 4 ] || fail "asked to skip past the failed step: $CODE: $OUT"
+}
+
+test_a_skipped_step_is_shown_as_skipped_and_the_next_one_runs() {
+  stopped; approve_skip 1
+  wiz skip 1; [ "$CODE" = 0 ] || fail "skip: $CODE: $OUT"
+  wiz view; expect_contains "$OUT" "- 1"; expect_contains "$OUT" "[skipped]"; expect_contains "$OUT" "> 2"
+  [[ $OUT != *"x 1"* ]] || fail "shown as done"
+  run_step 1 4; expect_contains "$OUT" "skipped"
+  run_step 2 0
+}
+
+test_approval_to_skip_one_step_covers_no_other() {
+  setup_wizard; commands true true; start; approve
+  approve_skip 1
+  wiz skip 2; [ "$CODE" != 0 ] || fail "skipped 2"
+  wiz skip 1; [ "$CODE" = 0 ] || fail "skip: $CODE: $OUT"
+  wiz skip 2; [ "$CODE" = 3 ] || fail "skipped 2: $CODE: $OUT"
+}
+
+# refused_all: nothing runs, is verified, skipped or proposed any more.
+refused_all() {
+  local args
+  for args in 'run 1' 'run 2' 'run 1a' 'verify 1' 'skip 1' 'question fix' 'question skip 1'; do
+    wiz $args; [ "$CODE" = 4 ] || fail "$args: $CODE: $OUT"
+    expect_contains "$OUT" "aborted at step 1"
+  done
+  [ ! -e "$T/second" ] || fail "step 2 ran"
+}
+
+test_after_abort_every_step_is_refused_and_the_state_names_step_and_reason() {
+  stopped; fix_step 1a "touch '$T/ok'"; approve_fix; ask fix
+  answer "$Q" Abort 'Approve Edit Abort'
+  refused_all
+  expect_eq "$(jq -r .step "$DIR/aborted")" 1
+  expect_contains "$(jq -r .reason "$DIR/aborted")" "verify exit 1"
+  wiz view; expect_contains "$OUT" "aborted at step 1"; expect_contains "$OUT" "verify exit 1"
+  [ ! -e "$T/ok" ] || fail "the fix ran"
+  grep -q 'aborted at step 1' "$DIR/log" || fail "not logged"
+}
+
+test_the_user_can_abort_from_the_skip_dialog_or_in_words() {
+  stopped; ask skip 1; answer "$Q" Abort 'Approve Decline Abort'; refused_all
+  rm "$DIR/aborted"
+  wiz abort "the user said stop"; [ "$CODE" = 0 ] || fail "abort: $CODE: $OUT"
+  expect_eq "$(jq -r '"\(.step) \(.reason)"' "$DIR/aborted")" "1 the user said stop"
+}
+
+test_a_tick_belongs_to_the_step_as_it_read_when_it_ran() {
+  setup_wizard; commands "echo one >>'$T/runs'" "echo two >>'$T/runs'" true; start; approve
+  run_step 1 0; run_step 2 0
+  sed -i 's/echo one/echo uno/' "$DIR/plan.json"
+  wiz view; expect_contains "$OUT" "waiting for approval"
+  approve
+  wiz view; expect_contains "$OUT" "> 1"; expect_contains "$OUT" "x 2"
+  run_step 3 4
+  run_step 1 0
+  run_step 2 4
+  run_step 3 0
+  expect_eq "$(tr '\n' ' ' <"$T/runs")" "one two uno "
 }

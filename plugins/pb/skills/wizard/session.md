@@ -1,7 +1,8 @@
 # Wizard session
 
 You drive one wizard. Its state is in `$CLIBBI_WIZARD_DIR`: `brief.md` (what you were handed), `plan.json` (the plan,
-shown to the user in the pane top right), `log`. The script is `wizard.sh`, next to this file; run it with `bash`.
+shown to the user in the pane top right), `log`, and once a step has failed `fix.json`. The script is `wizard.sh`, next to this
+file; run it with `bash`.
 
 ## Write the plan
 
@@ -25,7 +26,7 @@ The plan's fields are listed at the top of `wizard.sh`. When you write or change
    or file does, and you never write the approval yourself.
 
 Declined: ask what to change, edit `plan.json`, and go back to 1. Every edit to `plan.json` voids the approval, so ask
-again after one.
+again after one. A step done already stays ticked unless its own text changed; then it runs again.
 
 ## Run the steps
 
@@ -39,11 +40,35 @@ secret you are told only `received <name>, <n> chars, sink exit <code>`; do not 
 
 Its exit code says what happened:
 
-- 0: the step is done and ticked. Run the next one, or tell the user that all steps are done.
-- 5: the step or its verify failed, or the user marked it failed, and the run has stopped: no further step runs. Read
-  that step's output in `log`, tell the user what went wrong and what you would do, then stop.
-- 3 or 4: nothing ran; the message says why (not approved, not its turn, a step running, a failed step).
+- 0: the step is done and ticked. Run the next one, or, when none is left, tell the user that all steps are done,
+  naming any that were skipped.
+- 5: the step or its verify failed, or the user marked it failed, and the run has stopped. Go on as below.
+- 3 or 4: nothing ran; the message says why (not approved, not its turn, a step running, a failed step, aborted).
 - 1: nothing ran; the message says why (refused content in the plan or a script, a shell pane that is busy). Sort that
   out with the user, then run the step again.
+
+## When a step fails
+
+Read that step's output in `log`, tell the user what went wrong, and propose a fix step. Never retry, work around or
+skip the failed step by yourself, and run nothing that is not an approved step.
+
+1. Write the fix to `$CLIBBI_WIZARD_DIR/fix.json`: one step, with the fields of a plan step and an id of its own (`3a`
+   after step 3).
+2. Run `wizard.sh question fix` and ask with AskUserQuestion as for the plan, header `Fix`, with the options `Approve`,
+   `Edit` and `Abort` in that order.
+3. Approved: `wizard.sh run <fix id>` in the background. Edit, or words of their own: change `fix.json` as they say and
+   ask again. Abort: the wizard has ended; say where it stopped and why, and stop.
+4. The fix step done: `wizard.sh run <failed id>` runs the failed step again; `wizard.sh verify <failed id>` only
+   verifies it, for when the fix did its work. Both in the background, like any run.
+
+An approval is for that fix as written and for one run: a changed fix, or the same one once more, is asked again.
+
+## Skip or abort
+
+To skip the next step, or the failed one: run `wizard.sh question skip <step id>`, ask with the options `Approve`,
+`Decline` and `Abort` in that order (header `Skip`), and once approved run `wizard.sh skip <step id>`. A skipped step is
+not done: report it as skipped.
+
+The user says to stop the wizard: run `wizard.sh abort "<their reason>"`. Nothing runs after an abort.
 
 Never open the password manager or ask for its master password, and never ask for a secret in this chat.

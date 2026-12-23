@@ -3,18 +3,26 @@
 #
 #   wizard.sh start <brief.md> <plan.json>   keep the state and open the tab wizard:<slug>: a Claude session on Sonnet
 #                                            (session.md) left, the plan view top right, the I/O shell bottom right
-#   wizard.sh question                       the text the wizard session asks the user to approve, word for word
+#   wizard.sh question [fix | skip <step id>]  the text the wizard session asks the user to approve, word for word:
+#                                            the plan, the fix step in fix.json, or the skipping of a step
 #   wizard.sh run <step id>                  type the step into the shell pane and wait for its end: the session starts
 #                                            this in the background and is woken by its exit
-#   wizard.sh step <dir> <step id>           what run types into the shell pane: runs the command, then the verify
-#   wizard.sh view [--watch] [<dir>]         the plan with x done, ! failed, > current, and the rest remaining
+#   wizard.sh verify <step id>               as run, but only the verify of a failed step whose fix step is done
+#   wizard.sh skip <step id>                 pass over the next step, or the failed one, once the user approved that
+#   wizard.sh abort <reason>                 end the wizard: nothing runs after this
+#   wizard.sh step <dir> <step id> [verify]  what run and verify type into the shell pane: the command, then the verify
+#   wizard.sh view [--watch] [<dir>]         the plan with x done, - skipped, ! failed, > current, the rest remaining
 #
 # All but start and step work on the wizard in $CLIBBI_WIZARD_DIR, which start sets for the tab.
 #
 # Steps run in the plan's order, one at a time, each once. A command step runs its command; a human step shows its
 # instruction and ends when the user types done or failed; a secret step reads a value with echo off and pipes it to
 # its sink (a command reading stdin, or env:<file>, which sets the name in a 0600 file). A step is done when that and
-# then its verify, if any, succeed. A failed step stops the run: every later run is refused.
+# then its verify, if any, succeed. A tick or a skip belongs to the step as it read then: edited, it is to be done again.
+#
+# A failed step stops the run. It goes on with a fix step (fix.json: one step as in the plan, with an id of its own),
+# approved for that exact text and for one run, after which the failed step runs or is verified again; or by skipping
+# the failed step, approved in the same way. After abort nothing runs.
 #
 # The plan is {"goal": "...", "steps": [{"id", "kind", "instruction", "command", "name", "sink", "verify"}]}: kind is
 # command (needs command), human, or secret (needs name and sink); verify is optional; every value is one line.
@@ -23,11 +31,14 @@
 #
 # State, one directory per wizard under ${XDG_STATE_HOME:-~/.local/state}/clibbi-wizard/<slug>/, nothing else is needed
 # to go on: brief.md, plan.json, panes.json ({tab, agent, plan, io}), cwd, log, steps/<id>.done (a marker per completed
-# step), steps/<id>.failed (why it failed), steps/<id>.received (a secret's name, length and sink exit), running (the id of the step running now), runner (the pid running it),
-# approval (the question the user approved, written by hook.sh alone).
+# step: the step as it ran), steps/<id>.skipped (the same, of a skipped one), steps/<id>.failed (why it failed),
+# steps/<id>.fixed (why it had failed; its fix step is done), steps/<id>.received (a secret's name, length and sink
+# exit), fix.json (the proposed fix step), fixes/<id>.{done,failed,received} (the same markers, of fix steps), aborted
+# ({step, reason}), running (the id of the step running now), runner (the pid running it), approval, approval.fix and
+# approval.skip (the question the user approved, written by hook.sh alone).
 #
 # Exit: 1 failed (no herdr, a bad or refused plan, a step the shell pane did not take up), 2 usage, 3 the plan is not
-# approved, 4 the step may not run now (not its turn, a failed step, one is running), 5 the step ran and failed.
+# approved, 4 the step may not run now (not its turn, a failed step, one is running, aborted), 5 the step ran and failed.
 set -o pipefail
 set +xva # no trace or echo of a secret, and nothing exported unasked
 export LC_ALL=C.UTF-8
@@ -75,16 +86,14 @@ scripts_clean() {
   done
 }
 
-# What of the plan's steps that match the jq FILTER could name a script.
-step_texts() { jq -r ".steps[] | select($1) | .instruction, .command, .sink, .verify | values" <<<"$plan"; }
+# What of the step or steps on stdin could name a script.
+step_texts() { jq -r '.instruction, .command, .sink, .verify | values'; }
 
 refusal() { echo "refused: the script $refused_in mentions keepassxc-cli, kdbx or a master password. $refused_advice"; }
 
-# load_plan FILE: sets $plan to the file's exact text, or dies: not a plan, or refused content.
-load_plan() {
+# checked WHAT TEXT: dies unless TEXT is a plan without refused content.
+checked() {
   local problems
-  plan=$(cat -- "$1" && echo .) || die "cannot read the plan $1"
-  plan=${plan%.}
   problems=$(jq -rs '
     def line: type == "string" and test("\\S")
       and (test("[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2066-\u2069]") | not);
@@ -111,51 +120,186 @@ load_plan() {
       (if (.steps | type == "array" and length > 0) then
          (.steps[] | step), ([.steps[] | objects | .id] | if length != (unique | length) then "two steps share an id" else empty end)
        else "a plan needs at least one step" end)
-    end' <<<"$plan" 2>/dev/null) || die "bad plan $1: not JSON"
+    end' <<<"$2" 2>/dev/null) || die "bad $1: not JSON"
   # The decoded strings too: JSON escapes must not hide a word.
-  if { printf '%s' "$plan"; jq -r '.. | strings, (objects | keys[])' <<<"$plan"; } | grep -iE "$refused_words" >/dev/null; then
-    die "refused: the plan mentions keepassxc-cli, kdbx or a master password. $refused_advice"
+  if { printf '%s' "$2"; jq -r '.. | strings, (objects | keys[])' <<<"$2"; } | grep -iE "$refused_words" >/dev/null; then
+    die "refused: the ${1%% *} mentions keepassxc-cli, kdbx or a master password. $refused_advice"
   fi
-  [ -z "$problems" ] || die "bad plan $1: $problems"
+  [ -z "$problems" ] || die "bad $1: $problems"
 }
+
+# exact FILE: the file's text, to the last newline, then a dot.
+exact() { cat -- "$1" && echo .; }
+
+# load_plan FILE: sets $plan to the file's exact text, or dies: not a plan, or refused content.
+load_plan() {
+  plan=$(exact "$1") || die "cannot read the plan $1"
+  plan=${plan%.}
+  checked "plan $1" "$plan"
+}
+
+# Sets $step to the proposed fix step, held to the rules of a plan's step, and $fix to its file's exact text.
+load_fix() {
+  [ -f "$dir/fix.json" ] || die "no fix step: write it to $dir/fix.json"
+  fix=$(exact "$dir/fix.json") || die "cannot read $dir/fix.json"
+  fix=${fix%.}
+  step=$(jq -cs 'if length == 1 then .[0] else error("not one") end' <<<"$fix" 2>/dev/null) || die "bad fix step: not one JSON object"
+  # The raw text too: what a repeated key hides is still in the file.
+  ! grep -qiE "$refused_words" <<<"$fix" || die "refused: the fix step mentions keepassxc-cli, kdbx or a master password. $refused_advice"
+  checked "fix step" "$(jq -n --argjson s "$step" '{goal: "fix", steps: [$s]}')"
+  ! in_plan "$(jq -r .id <<<"$step")" || die "bad fix step: its id is a step of the plan; give it one of its own"
+}
+
+in_plan() { jq -e --arg id "$1" 'any(.steps[]; .id == $id)' "$dir/plan.json" >/dev/null; }
+# The plan's step ID, or nothing and a failure.
+plan_step() { jq -ce --arg id "$1" '.steps[] | select(.id == $id)' <<<"$plan"; }
 
 wizard_dir() {
   dir=${1:-${CLIBBI_WIZARD_DIR:-}}
   [ -n "$dir" ] && [ -f "$dir/plan.json" ] || die "no wizard here: CLIBBI_WIZARD_DIR names no wizard state" 2
 }
 
-# The approval text of $plan. The hash of its exact bytes makes any edit a different question.
+step_shown='def shown: "\(.id). (\(.kind)) \(.instruction)",
+  (("command", "name", "sink", "verify") as $f | select(has($f)) | "   \($f): \(.[$f])");'
+
+digest() { printf '%s\0' "$@" | sha256sum | cut -d' ' -f1; }
+
+# question [fix | skip ID]: the approval text, of $plan or of a way on from it. The hash of the exact bytes makes any
+# edit a different question.
 question() {
-  local hash
-  hash=$(printf '%s' "$plan" | sha256sum | cut -d' ' -f1)
-  printf 'Wizard %s, plan %s\n' "$(basename "$dir")" "$hash"
-  jq -r '"Goal: \(.goal)", "",
-    (.steps[] | "\(.id). (\(.kind)) \(.instruction)",
-      (("command", "name", "sink", "verify") as $f | select(has($f)) | "   \($f): \(.[$f])")),
-    "", "Approve this plan?"' <<<"$plan"
+  local id failed why slug
+  slug=$(basename "$dir")
+  case ${1:-} in
+    '')
+      printf 'Wizard %s, plan %s\n' "$slug" "$(printf '%s' "$plan" | sha256sum | cut -d' ' -f1)"
+      jq -r "$step_shown"' "Goal: \(.goal)", "", (.steps[] | shown), "", "Approve this plan?"' <<<"$plan" ;;
+    fix)
+      not_aborted
+      failed=$(failed_step)
+      [ -n "$failed" ] || die "no step has failed: there is nothing to fix" 4
+      load_fix
+      scripts_clean "$(cat "$dir/cwd")" "$(step_texts <<<"$step")" || die "$(refusal)"
+      why=$(cat "$dir/steps/$failed.failed")
+      printf 'Wizard %s, fix for step %s, %s\n' "$slug" "$failed" "$(digest "$plan" "$fix")"
+      printf 'Step %s failed: %s\n\n' "$failed" "$why"
+      jq -r "$step_shown"' shown, "", "Run this fix step?"' <<<"$step" ;;
+    skip)
+      id=${2:-}
+      not_aborted
+      step=$(plan_step "$id") || die "no step $id in the plan"
+      skippable "$id"
+      printf 'Wizard %s, skip step %s, %s\n' "$slug" "$id" "$(digest "$plan")"
+      [ ! -e "$dir/steps/$id.failed" ] || printf 'Step %s failed: %s\n' "$id" "$(cat "$dir/steps/$id.failed")"
+      echo
+      jq -r "$step_shown"' shown, "", "Skip this step? It is shown as skipped, not done."' <<<"$step" ;;
+    *) die "usage: wizard.sh question [fix | skip <step id>]" 2 ;;
+  esac
 }
 
-approved() { [ -f "$dir/approval" ] && [ "$(question)" = "$(cat "$dir/approval")" ]; }
+# approved [fix | skip ID]: the user approved that very question.
+approved() {
+  local file=$dir/approval${1:+.$1} want
+  [ -f "$file" ] && want=$(question "$@" 2>/dev/null) && [ "$want" = "$(cat "$file")" ]
+}
 
-# The one way to a step, of every kind: a valid plan and scripts without refused content, approved as it now reads.
-gate() { # gate ID: sets $step to the step's JSON
+not_aborted() {
+  [ ! -e "$dir/aborted" ] ||
+    die "the wizard was aborted at step $(jq -r '"\(.step): \(.reason)"' "$dir/aborted"). Nothing runs." 4
+}
+
+# The plan, valid, approved as it now reads, of a wizard that was not aborted.
+ready() {
   load_plan "$dir/plan.json"
+  not_aborted
   approved || die "not approved: the user has not approved the plan as it now reads. Ask them with the text of 'wizard.sh question'; nothing runs before that." 3
-  step=$(jq -ce --arg id "$1" '.steps[] | select(.id == $id)' <<<"$plan") || die "no step $1 in the plan"
-  scripts_clean "$(cat "$dir/cwd")" "$(step_texts ".id == \"$(jq -r .id <<<"$step")\"")" || die "$(refusal)"
+}
+
+# The one way to a step, of every kind: a ready plan, for a fix step its own approval, and no refused content.
+gate() { # gate ID: sets $step to the step's JSON
+  ready
+  if ! step=$(plan_step "$1"); then
+    [ -f "$dir/fix.json" ] || die "no step $1 in the plan"
+    load_fix
+    [ "$(jq -r .id <<<"$step")" = "$1" ] || die "not approved: $1 is no step of the plan and not the fix step in fix.json" 3
+    [ -n "$(failed_step)" ] || die "no step has failed: there is nothing to fix" 4
+    approved fix || die "not approved: the user has not approved this fix step. Ask them with the text of 'wizard.sh question fix'." 3
+  fi
+  scripts_clean "$(cat "$dir/cwd")" "$(step_texts <<<"$step")" || die "$(refusal)"
+}
+
+failed_step() {
+  local f
+  for f in "$dir"/steps/*.failed; do
+    [ ! -e "$f" ] || { f=${f##*/}; echo "${f%.failed}"; return; }
+  done
+}
+
+# mark ID: x done, - skipped, or nothing, for the step as $plan now reads it. With $as_ran empty, as it read then.
+as_ran=1
+mark() {
+  local kind now
+  now=$(jq -cS --arg id "$1" '.steps[] | select(.id == $id)' <<<"$plan")
+  for kind in done skipped; do
+    [ -e "$dir/steps/$1.$kind" ] && { [ -z "$as_ran" ] || [ "$(cat "$dir/steps/$1.$kind")" = "$now" ]; } || continue
+    [ "$kind" = done ] && echo x || echo -
+    return
+  done
+}
+
+# The first step neither done nor skipped, if any.
+next_step() {
+  local id
+  for id in $(jq -r '.steps[].id' <<<"$plan"); do
+    [ -n "$(mark "$id")" ] || { echo "$id"; return; }
+  done
 }
 
 # Dies unless step ID is the one to run next.
 in_turn() { # in_turn ID
-  local f next
-  for f in "$dir"/steps/*.failed; do
-    [ ! -e "$f" ] || { f=${f##*/}; die "step ${f%.failed} failed: the run has stopped, and no step runs" 4; }
-  done
-  [ ! -e "$dir/steps/$1.done" ] || die "step $1 is done already" 4
-  for next in $(jq -r '.steps[].id' <<<"$plan"); do
-    [ -e "$dir/steps/$next.done" ] || break
-  done
+  local failed next
+  failed=$(failed_step)
+  [ -z "$failed" ] || die "step $failed failed: the run has stopped. Only an approved fix step runs, or the failed step is skipped." 4
+  case $(mark "$1") in
+    x) die "step $1 is done already" 4 ;;
+    -) die "step $1 was skipped" 4 ;;
+  esac
+  next=$(next_step)
   [ "$1" = "$next" ] || die "step $1 is not next: step $next comes first" 4
+}
+
+# Dies unless step ID may be skipped: the failed step, else the next one.
+skippable() { # skippable ID
+  local failed
+  failed=$(failed_step)
+  [ -n "$failed" ] && [ "$1" = "$failed" ] || in_turn "$1"
+}
+
+skip_step() { # skip_step ID
+  id=$1
+  ready
+  step=$(plan_step "$id") || die "no step $id in the plan"
+  claim "$dir/running" "$id" || die "step $(cat "$dir/running" 2>/dev/null) is running: one step at a time" 4
+  trap release EXIT
+  skippable "$id"
+  approved skip "$id" || die "not approved: the user has not approved skipping step $id. Ask them with the text of 'wizard.sh question skip $id'." 3
+  jq -cS . <<<"$step" >"$dir/steps/$id.skipped"
+  rm -f "$dir/approval.skip" "$dir/approval.fix" "$dir/steps/$id".{done,failed,fixed}
+  note "skipped $(date -u +%FT%TZ): approved by the user"
+  echo "step $id skipped"
+}
+
+abort() { # abort REASON
+  local at reason
+  [ ! -e "$dir/aborted" ] || not_aborted
+  plan=$(cat "$dir/plan.json")
+  at=$(cat "$dir/running" 2>/dev/null)
+  [ -n "$at" ] || at=$(failed_step)
+  [ -n "$at" ] || at=$(next_step)
+  [ -n "$at" ] || at=$(jq -r '.steps[-1].id' <<<"$plan")
+  reason=$(tr '\n' ' ' <<<"$1" | sed 's/ *$//')
+  jq -n --arg step "$at" --arg reason "$reason" '{step: $step, reason: $reason}' >"$dir/aborted"
+  echo "$(date -u +%FT%TZ) aborted at step $at: $reason" >>"$dir/log"
+  echo "wizard aborted at step $at"
 }
 
 # Creates FILE holding TEXT, or fails when it is there already: the lock of one step at a time.
@@ -163,15 +307,23 @@ claim() { (set -C; echo "$2" >"$1") 2>/dev/null; }
 release() { rm -f "$dir/runner" "$dir/running"; }
 note() { echo "=== step $id $1 ===" >>"$dir/log"; }
 
-# Ends the running step: done with no REASON, else failed for it.
+# Where the markers of step ID go: a fix step's apart, so that its failure is not one more failed step.
+markers() { in_plan "$1" && echo "$dir/steps" || echo "$dir/fixes"; }
+
+# Ends the running step, its markers in $m: done with no REASON, else failed for it. A fix step that is done hands the
+# failed step back to the run.
 end_step() { # end_step [REASON]
+  local failed
   if [ -z "${1:-}" ]; then
     note "end $(date -u +%FT%TZ): done"
-    : >"$dir/steps/$id.done"
+    jq -cS . <<<"$step" >"$m/$id.done"
+    failed=$(failed_step)
+    [ "$m" != "$dir/fixes" ] || [ -z "$failed" ] || mv "$dir/steps/$failed.failed" "$dir/steps/$failed.fixed"
   else
     note "end $(date -u +%FT%TZ): failed, $1"
-    echo "$1" >"$dir/steps/$id.failed"
+    echo "$1" >"$m/$id.failed"
   fi
+  [ "$m" != "$dir/steps" ] || rm -f "$m/$id.fixed"
   release
 }
 
@@ -269,25 +421,26 @@ ask_secret() {
   report="received $name, ${#secret_value} chars, sink exit $rc"
   secret_value=""
   restore_tty
-  echo "$report" | tee -a "$dir/log" "$dir/steps/$id.received"
+  echo "$report" | tee -a "$dir/log" "$m/$id.received"
   [ "$rc" = 0 ] || fail_step "sink exit $rc"
 }
 
 restore_tty() { [ -z "${tty:-}" ] || stty "$tty"; tty=""; }
 
-step_in_pane() { # step_in_pane ID, in the shell pane
-  local rc=0 verify
+step_in_pane() { # step_in_pane ID [verify], in the shell pane
+  local rc=0 verify mode=${2:-}
   id=$1
+  m=$(markers "$id")
   [ "$(cat "$dir/running" 2>/dev/null)" = "$id" ] && claim "$dir/runner" $$ ||
     die "step $id was not handed to this shell by 'wizard.sh run'" 4
   trap 'restore_tty; release' EXIT
   trap 'trap "" INT TERM HUP; restore_tty; end_step "cut off by a signal"; exit 5' INT TERM HUP
   # Again, on the plan as it reads now: it, or the approval, may have changed since run.
   gate "$id"
-  in_turn "$id"
+  if [ "$m" = "$dir/steps" ]; then in_turn "$id"; else rm -f "$dir/approval.fix"; fi # a fix approval is for one run
   cd -- "$(cat "$dir/cwd")" || die "cannot enter the wizard's directory"
   note "start $(date -u +%FT%TZ)"
-  case $(jq -r .kind <<<"$step") in
+  [ "$mode" = verify ] || case $(jq -r .kind <<<"$step") in
     command) record "$(jq -r .command <<<"$step")" || { rc=$?; end_step "command exit $rc"; exit 5; } ;;
     human) ask_user ;;
     secret) ask_secret ;;
@@ -315,15 +468,23 @@ ask_user() {
 }
 
 # Hands step ID to the shell pane and waits for its end.
-run_step() { # run_step ID
-  local io pid waited=0 limit=$((${CLIBBI_WIZARD_START_SECONDS:-30} * 5))
+run_step() { # run_step ID [verify]
+  local io pid typed failed mode=${2:-} waited=0 limit=$((${CLIBBI_WIZARD_START_SECONDS:-30} * 5))
   id=$1
   gate "$id"
   claim "$dir/running" "$id" || die "step $(cat "$dir/running" 2>/dev/null) is running: one step at a time" 4
   trap 'rm -f "$dir/running"' EXIT
-  in_turn "$id"
+  m=$(markers "$id")
+  [ "$m" != "$dir/steps" ] || in_turn "$id"
+  if [ "$mode" = verify ]; then
+    [ -e "$dir/steps/$id.fixed" ] || die "step $id is verified alone only after it failed and its fix step is done" 4
+    [ -n "$(jq -r '.verify // empty' <<<"$step")" ] || die "step $id has no verify: run it again" 4
+  fi
+  # A tick of the step as it once read must not pass for this run's.
+  mkdir -p "$m" && rm -f "$m/$id".{done,skipped,failed,received}
   io=$(jq -r .io "$dir/panes.json")
-  herdr pane run "$io" "$(printf 'bash %q step %q %q' "$here/wizard.sh" "$dir" "$id")" >/dev/null ||
+  typed=$(printf 'bash %q step %q %q' "$here/wizard.sh" "$dir" "$id")
+  herdr pane run "$io" "$typed${mode:+ $mode}" >/dev/null ||
     die "could not type the step into the shell pane: nothing was run"
   # From here the markers are the runner's to remove: this wait may die and the step go on.
   trap - EXIT
@@ -340,38 +501,52 @@ run_step() { # run_step ID
     fi
     sleep 0.2
   done
-  [ ! -e "$dir/steps/$id.received" ] || cat "$dir/steps/$id.received"
-  [ ! -e "$dir/steps/$id.done" ] || { echo "step $id done"; return; }
-  [ -e "$dir/steps/$id.failed" ] || die "step $id did not run: the shell pane says why" 4
-  echo "step $id failed: $(cat "$dir/steps/$id.failed"). The run has stopped. Its output is in $dir/log, ending:"
+  [ ! -e "$m/$id.received" ] || cat "$m/$id.received"
+  failed=$(failed_step)
+  if [ -e "$m/$id.done" ]; then
+    [ "$m" = "$dir/steps" ] && echo "step $id done" && return
+    for failed in "$dir"/steps/*.fixed; do failed=${failed##*/} failed=${failed%.fixed}; done
+    echo "fix step $id done. Run step $failed again ('wizard.sh run $failed'), or only its verify ('wizard.sh verify $failed')."
+    return
+  fi
+  [ -e "$m/$id.failed" ] || die "step $id did not run: the shell pane says why" 4
+  if [ "$m" = "$dir/steps" ]; then
+    echo "step $id failed: $(cat "$m/$id.failed"). The run has stopped. Its output is in $dir/log, ending:"
+  else
+    echo "fix step $id failed: $(cat "$m/$id.failed"). Step $failed stays failed. Its output is in $dir/log, ending:"
+  fi
   tail -n 20 "$dir/log"
   exit 5
 }
 
 render() {
-  local state="waiting for approval" current ids id mark
+  local state="waiting for approval" current id tick skipped
   load_plan "$dir/plan.json"
-  approved && state=approved
+  # A changed step counts as not done only once the plan that changed it is approved.
+  as_ran=""
+  ! approved || { state=approved; as_ran=1; }
+  [ ! -e "$dir/aborted" ] || state=$(jq -r '"aborted at step \(.step): \(.reason)"' "$dir/aborted")
   printf '%s  [%s]\n\n' "$(jq -r .goal <<<"$plan")" "$state"
-  ids=$(jq -r '.steps[].id' <<<"$plan")
   current=$(cat "$dir/running" 2>/dev/null)
-  if [ -z "$current" ]; then
-    for id in $ids; do [ -e "$dir/steps/$id.done" ] || { current=$id; break; }; done
-  fi
-  for id in $ids; do
-    mark=' '
-    [ "$id" != "$current" ] || mark='>'
-    [ ! -e "$dir/steps/$id.failed" ] || mark='!'
-    [ ! -e "$dir/steps/$id.done" ] || mark=x
-    printf '%s %s\n' "$mark" "$(jq -r --arg id "$id" '.steps[] | select(.id == $id) | "\(.id). (\(.kind)) \(.instruction)"' <<<"$plan")"
+  [ -n "$current" ] || current=$(next_step)
+  for id in $(jq -r '.steps[].id' <<<"$plan"); do
+    tick=$(mark "$id") skipped=""
+    [ "$tick" != - ] || skipped=" [skipped]"
+    if [ -z "$tick" ]; then
+      tick=' '
+      [ "$id" != "$current" ] || tick='>'
+      [ ! -e "$dir/steps/$id.failed" ] || tick='!'
+    fi
+    printf '%s %s%s\n' "$tick" "$(jq -r --arg id "$id" '.steps[] | select(.id == $id) | "\(.id). (\(.kind)) \(.instruction)"' <<<"$plan")" "$skipped"
   done
+  [ -z "$current" ] || in_plan "$current" || echo "> fix step $current"
 }
 
 start() { # start BRIEF PLAN
   local brief=$1 slug base root n=1 workspace out tab agent view io name kickoff
   [ -f "$brief" ] || die "no brief $brief" 2
   load_plan "$2"
-  scripts_clean "$PWD" "$(step_texts true)" || die "$(refusal)"
+  scripts_clean "$PWD" "$(jq '.steps[]' <<<"$plan" | step_texts)" || die "$(refusal)"
   [ "${HERDR_ENV:-}" = 1 ] && command -v herdr >/dev/null ||
     die "a wizard needs herdr: nothing was started. Give the user the steps as a numbered list instead."
   base=$(jq -r .goal <<<"$plan" | LC_ALL=C tr '[:upper:]' '[:lower:]' | LC_ALL=C sed -E 's/[^a-z0-9]+/-/g; s/^-//' | cut -c1-22 | sed 's/-$//')
@@ -418,13 +593,22 @@ start() { # start BRIEF PLAN
 
 case "${1:-}" in
   start) [ $# -eq 3 ] || die "usage: wizard.sh start <brief.md> <plan.json>" 2; start "$2" "$3" ;;
-  question) wizard_dir; load_plan "$dir/plan.json"; question ;;
+  question) wizard_dir; load_plan "$dir/plan.json"; question "${@:2}" ;;
   run)
     [ $# -eq 2 ] || die "usage: wizard.sh run <step id>" 2
     wizard_dir; run_step "$2" ;;
+  verify)
+    [ $# -eq 2 ] || die "usage: wizard.sh verify <step id>" 2
+    wizard_dir; run_step "$2" verify ;;
+  skip)
+    [ $# -eq 2 ] || die "usage: wizard.sh skip <step id>" 2
+    wizard_dir; skip_step "$2" ;;
+  abort)
+    [ $# -eq 2 ] || die "usage: wizard.sh abort <reason>" 2
+    wizard_dir; abort "$2" ;;
   step)
-    [ $# -eq 3 ] || die "usage: wizard.sh step <dir> <step id>" 2
-    wizard_dir "$2"; step_in_pane "$3" ;;
+    [ $# -eq 3 ] || { [ $# -eq 4 ] && [ "$4" = verify ]; } || die "usage: wizard.sh step <dir> <step id> [verify]" 2
+    wizard_dir "$2"; step_in_pane "$3" "${4:-}" ;;
   view)
     shift
     watch=""
@@ -437,5 +621,5 @@ case "${1:-}" in
       [ "$now" = "$last" ] || { printf '\033[H\033[2J%s\n' "$now"; last=$now; }
       sleep 0.5
     done ;;
-  *) die "usage: wizard.sh start|question|run|step|view" 2 ;;
+  *) die "usage: wizard.sh start|question|run|verify|skip|abort|step|view" 2 ;;
 esac
