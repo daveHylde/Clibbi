@@ -443,3 +443,11 @@ test_spec_skills_take_any_issue_reference() {
 test_spec_owner_knows_what_to_do_with_a_held_pr() {
   grep -q '`held` (exit 5).*`stuck: …`' "$SKILLS/spec-owner/SKILL.md" || fail "spec-owner does not handle held"
 }
+
+test_a_quiet_ticket_agent_does_not_idle() {
+  local of; of=$(flat_skill spec-owner)
+  grep -qF 'final check in the foreground (Bash `timeout` up to 600000 ms)' <<<"$of" || fail "the brief lets a ticket agent background its final check"
+  grep -qF 'only with a background job whose exit wakes it' <<<"$of" || fail "a ticket agent may end its turn with nothing to wake it"
+  grep -qF '`sleep 1200`' <<<"$of" || fail "the owner keeps no timer over its ticket agents"
+  grep -qF 'no new commit or file change' <<<"$of" || fail "the owner does not look at a quiet ticket agent"
+}
