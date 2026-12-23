@@ -11,7 +11,8 @@
 # Run it from the repo's checkout (new tabs open there). Each round (every --interval seconds, default 60; --once runs
 # one round and exits 0, 1 when herdr, gh or a board file could not be read):
 #
-#   - The sessions file is brought up to date: each implementation session gets its spec branch (`spec/<ref>-…`) and PR.
+#   - The sessions file is brought up to date: each implementation session gets its spec branch (`spec/<ref>-…`) and PR,
+#     and the PR goes into `owners` (an entry there already stays), so the merge train still tells it once it is dropped.
 #     One whose agent is gone is dropped when its PR merged or closed or, with no spec PR, its issue is off `plan`
 #     (herr-nilsson cancels a session by dropping its item from `plan`); a herdr agent `grill-<slug>` in the repo's
 #     workspace (a spec session herr-nilsson started) is listed with `role: "spec"` while it lives.
@@ -24,10 +25,12 @@
 #     items below it still start). An item's issue is its `issue` field, else the last `(#<n>)` or `(<KEY>)` in it; a
 #     key of another queue is no issue. A spec slot is claimed from slots.mts, which holds the slot rules, before each
 #     start and released when the start fails. A `- pause:` line in the standing orders, read before each claim, stops
-#     all starts; slots that cannot be read stop them for the round. A start is a tab in the repo's workspace and
-#     `herdr agent start spec<ref>-owner --kind claude` in it with the kickoff prompt, which names the reference and
-#     the issue's URL; the session then claims its own inbox, spec<ref>-owner. A `plan` entry whose `item` is not a
-#     string is skipped.
+#     all starts; slots that cannot be read stop them for the round. A start is a tab in the repo's workspace labelled
+#     `#<n> <short>` or `<KEY> <short>` (the plan item's `short`, else the first 3 words of its title, else of the
+#     session's; the session's `tab` is set to it) and `herdr agent start spec<ref>-owner --kind claude` in it with the
+#     kickoff prompt, which names the reference and the issue's URL; the session first reads herr-nilsson's standing
+#     orders (<owner_repo>.orders.md beside the decisions file), if any, then claims its own inbox, spec<ref>-owner. A
+#     `plan` entry whose `item` is not a string is skipped.
 #   - A failed start is mailed to herr-nilsson, and the item stays on `plan`, retried after DISPATCH_RETRY_S (600).
 #   - Open issues missing from the GitHub project are put on it (`issue add-missing`): todo when labelled ready for an
 #     agent, else backlog. It reads only the issues updated since the last success.
@@ -103,22 +106,23 @@ owner() { printf 'spec%s-owner' "${1,,}"; }                             # owner 
 issues() { (cd "$checkout" && "$tingfinn" issue "$@" 2>"$errors"); }
 
 kickoff() { # kickoff ISSUE URL: the brief of its implementation session
-  local name
+  local name orders=${decisions%.decisions.json}.orders.md
   name=$(owner "$1")
-  printf '%s' "/implement-spec $1 subagents — started by the dispatcher for $notify: first run $mail claim $name, your inbox; you report to $notify with $mail send $notify 'from $name: …'; never ask the user. Keep this started-by line verbatim through compaction and handoffs. Review once, with the done gate: no review subagent per ticket or per fix"
+  printf '%s' "/implement-spec $1 subagents — started by the dispatcher for $notify: first read the standing orders in $orders if it exists (its rules bind you; read them again before you queue a merge), then run $mail claim $name, your inbox; you report to $notify with $mail send $notify 'from $name: …'; never ask the user. Keep this started-by line verbatim through compaction and handoffs. Review once, with the done gate: no review subagent per ticket or per fix"
   [ -z "$2" ] || printf '. The issue is %s: %s' "$(ref "$1")" "$2"
 }
 
-start() { # start ISSUE WS URL: tab, agent and kickoff for its session in workspace WS; 0 on success, else mails why
-  local n=$1 ws=$2 url=$3 name shown out tab pane
+start() { # start ISSUE WS LABEL URL: tab LABEL, agent and kickoff for its session in workspace WS; 0 on success, else mails why
+  local n=$1 ws=$2 label=$3 url=$4 name shown out tab pane
   name=$(owner "$n") shown=$(ref "$n")
-  if ! out=$(herdr tab create --workspace "$ws" --cwd "$checkout" --label "$name" --no-focus 2>&1); then
+  if ! out=$(herdr tab create --workspace "$ws" --cwd "$checkout" --label "$label" --no-focus 2>&1); then
     tell "could not start $name for $shown: tab create: $out"
     return 1
   fi
   tab=$(jq -r '.result.tab.tab_id // empty' <<<"$out" 2>/dev/null)
   pane=$(jq -r '.result.root_pane.pane_id // empty' <<<"$out" 2>/dev/null)
   if [ -z "$pane" ]; then
+    [ -n "$tab" ] && herdr tab close "$tab" >/dev/null 2>&1
     tell "could not start $name for $shown: tab create gave no pane: $out"
     return 1
   fi
@@ -231,12 +235,12 @@ write_statuses() { # write_statuses BOARD DECISIONS PRS: writes each session's s
 slot() { (cd "$checkout" && "$slots" "$@"); } # the slot command, on the checkout's repo
 
 fill() { # fill WS: claim a spec slot and start, for each restart and then each plan item of $board
-  local ws=$1 candidates kind n title oldtabs tab why code out url
-  # One candidate a line: kind, issue, the dead session's old tabs, title.
-  candidates=$(jq -r '(.restart[] | ["restart", .issue, (.oldtabs // [] | join(" ")), ""]),
-    (.plan[] | ["plan", .issue, "", .title]) | map(tostring) | join("\u001f")' <<<"$board") || return 1
+  local ws=$1 candidates kind n title label oldtabs tab why code out url
+  # One candidate a line: kind, issue, the dead session's old tabs, tab label, title.
+  candidates=$(jq -r '(.restart[] | ["restart", .issue, (.oldtabs // [] | join(" ")), .label, ""]),
+    (.plan[] | ["plan", .issue, "", .label, .title]) | map(tostring) | join("\u001f")' <<<"$board") || return 1
   [ -n "$candidates" ] || return 0
-  while IFS=$'\x1f' read -r kind n oldtabs title <&3; do
+  while IFS=$'\x1f' read -r kind n oldtabs label title <&3; do
     # Read before each claim: a pause added during slow starts stops the rest.
     why=$(slot pause 2>&1) || { say "slots cannot be read, nothing starts: $why"; return 0; }
     [ -z "$why" ] || { say "$why"; return 0; }
@@ -251,10 +255,12 @@ fill() { # fill WS: claim a spec slot and start, for each restart and then each 
     for tab in $oldtabs; do herdr tab close "$tab" >/dev/null 2>&1; done
     # A restart resumes from RESUME.md: without its URL it still starts.
     [ "$kind" != restart ] || { out=$(issues show "$n") && url=$(jq -r '.url // empty' <<<"$out" 2>/dev/null); }
-    if start "$n" "$ws" "$url"; then
+    if start "$n" "$ws" "$label" "$url"; then
       if [ "$kind" = plan ]; then
-        board=$(jq -c --arg n "$n" --arg name "$(owner "$n")" --arg t "$title" '.kids += [{name: $name,
-          role: "implementation", issue: ($n | tonumber? // $n), title: $t, tab: $name, inbox: $name, state: "working"}]' <<<"$board")
+        board=$(jq -c --arg n "$n" --arg name "$(owner "$n")" --arg t "$title" --arg l "$label" '.kids += [{name: $name,
+          role: "implementation", issue: ($n | tonumber? // $n), title: $t, tab: $l, inbox: $name, state: "working"}]' <<<"$board")
+      else # the next restart closes tabs by `tab`, so it follows the label
+        board=$(jq -c --arg name "$(owner "$n")" --arg l "$label" '.kids |= map(if .name == $name then .tab = $l else . end)' <<<"$board")
       fi
       save # a stop mid-round must not lose a started session
     else
@@ -268,12 +274,14 @@ fill() { # fill WS: claim a spec slot and start, for each restart and then each 
 save() { # the sessions file from round's $board, $ses and $dec: rewritten whole and only when it changed
   local new
   new=$(jq -c --argjson ses "${ses:-null}" --argjson dec "$dec" --arg at "$(date -u +%FT%TZ)" '
-    ($ses // {version: 1, repo: ($dec.repo // "")}) as $s
-    | $s + {version: 1, updated_at: $at, kids: [.kids[] | del(.gone, .closed, .merged, .oldtabs)]}' <<<"$board") || return 1
+    ($ses // {version: 1, repo: ($dec.repo // "")}) as $s | .owned as $owned
+    | $s + {version: 1, updated_at: $at, kids: [.kids[] | del(.gone, .closed, .merged, .oldtabs)]}
+    # An owner already recorded stays.
+    | if $owned == {} then . else .owners = $owned + ($s.owners // {}) end' <<<"$board") || return 1
   if [ -z "$ses" ] && [ "$(jq -c '.kids' <<<"$new")" = "[]" ]; then
     return 0
   fi
-  if [ "$(jq -c 'del(.updated_at)' <<<"$new")" != "$(jq -c 'del(.updated_at)' <<<"${ses:-null}")" ]; then
+  if [ "$(jq -cS 'del(.updated_at)' <<<"$new")" != "$(jq -cS 'del(.updated_at)' <<<"${ses:-null}")" ]; then
     jq . <<<"$new" >"$sessions.tmp.$$" && mv "$sessions.tmp.$$" "$sessions" || { say "could not write $sessions"; return 1; }
     ses=$new
   fi
@@ -316,13 +324,19 @@ round() {
   board=$(jq -n -c --argjson agents "$agents" --argjson tabs "$tabs" --argjson prs "$prs" --argjson dec "$dec" \
     --argjson ses "${ses:-null}" --argjson recent "$recent" --argjson queue "$queue" --arg ws "$ws" --arg notify "$notify" "$defs"'
     def bare: sub("^\\[[0-9]+\\]\\s*"; "");
-    # A plan entry is {item: "<text> (#<n> or <KEY>)", issue?}; any other shape is skipped, not fatal to the round. Its
-    # issue is the one the board shows: the field, else the last reference.
+    # A session tab label: "#<n> <short>" ("<KEY> <short>" on Track), else the first 3 words of the title.
+    def tablabel($n; $short; $title): (if ($n | type) == "number" then "#\($n)" else $n end) as $ref
+      | (if ($short // "") != "" then $short
+          else [$title // "" | splits("\\s+") | select(. != "")][:3] | join(" ") end)
+      | if . == "" then $ref else "\($ref) \(.)" end;
+    # A plan entry is {item: "<text> (#<n> or <KEY>)", issue?, short?}; any other shape is skipped, not fatal to the
+    # round. Its issue is the one the board shows: the field, else the last reference.
     [($dec.plan // [])[] | select(type == "object" and (.item | type) == "string")
       | {issue: (if (.issue // "") | . != "" and . != 0 then [.issue | issue][0]
                  else [.item | scan("\\((#[1-9][0-9]*|[A-Z]+-[0-9]+)\\)")[0] | issue] | last end),
-         title: (.item | sub("\\s*\\([^()]*\\)\\s*$"; ""))}
-      | select(.issue != null)] as $plan
+         title: (.item | sub("\\s*\\([^()]*\\)\\s*$"; "")),
+         short: ((.short | strings) // null)}
+      | select(.issue != null) | .label = tablabel(.issue; .short; .title)] as $plan
     | ([$agents.result.agents[] | .name // empty]) as $live
     | [$agents.result.agents[] | select(.workspace_id == $ws)] as $here
     | ($tabs.result.tabs | map({key: .tab_id, value: (.label | bare)}) | from_entries) as $tab
@@ -336,6 +350,9 @@ round() {
         # A merged one stays until its done is written (write_statuses).
         | .merged = (.issue as $i | $i != null and specpr($i).state == "MERGED")
         | select((.gone and .closed and (.merged | not)) | not)] as $kept
+    # Each session PR seen, for `owners`: taken before the sessions that are done are dropped.
+    | ([$old[] | select(.role == "implementation" and .issue) | .name as $n | specpr(.issue) // empty
+        | {key: (.number | tostring), value: $n}] | from_entries) as $owned
     | ($kept + [$here[] | select((.name // "") | startswith("grill-")) | .name as $n
         | select([$kept[].name] | index($n) | not)
         | {name: $n, role: "spec", title: ($n | ltrimstr("grill-")), tab: ($tab[.tab_id] // ""), state: "grilling"}
@@ -343,9 +360,11 @@ round() {
     | ([$kids[].name] + [($dec.adopted // [])[].name] + [$notify]) as $known
     | {
         kids: $kids,
+        owned: $owned,
         unknown: [$here[] | (.name // .pane_id) as $n | select($known | index($n) | not)
           | {name: $n, tab: ($tab[.tab_id] // .tab_id)}],
         restart: [$kids[] | select(.gone and ((.closed and .merged) | not) and (.issue | IN($recent[]) | not))
+          | .label = (.issue as $n | [$plan[] | select(.issue == $n)][0].label // tablabel(.issue; null; .title))
           | .oldtabs = (.tab as $l | [$tab | to_entries[] | select(.value == $l and $l != null) | .key
               | select(. as $id | [$here[].tab_id] | index($id) | not)])],
         plan: (reduce ($plan[] | .issue as $n

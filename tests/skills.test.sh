@@ -74,8 +74,35 @@ test_shippediduda_hands_review_to_the_done_gate_and_bounds_its_loop() {
   grep -q 'sixth round overall' "$f" || fail "shippediduda lacks the overall bound"
   grep -q '.claude/skills/shippediduda/SKILL.md' "$f" || fail "shippediduda lacks the local-wins override"
   grep -q -- '--match-head-commit' "$f" || fail "shippediduda does not merge on one head SHA"
-  grep -q 'wt remove' "$f" || fail "shippediduda does not remove the worktree with wt"
   if grep -qiE 'pibbi|verify_gate' "$f"; then fail "shippediduda refers back to Pibbi"; fi
+}
+
+test_shippediduda_cleanup_mode_alone_removes_a_merged_pr_worktree() {
+  local f="$SKILLS/shippediduda/SKILL.md" c="$SKILLS/shippediduda/CLEANUP.md" flat
+  grep -qF '[green|auto|draft|cleanup] [#PR]' "$f" || fail "shippediduda does not take cleanup [#PR]"
+  grep -qF '](CLEANUP.md)' "$f" || fail "shippediduda does not link CLEANUP.md"
+  if grep -qF 'wt remove' "$f"; then fail "shippediduda removes the worktree outside cleanup"; fi
+  flat=$(tr '\n' ' ' <"$c" | tr -s ' ')
+  grep -qF "current branch's PR" <<<"$flat" || fail "cleanup does not default to the current branch's PR"
+  grep -qF 'wt remove' <<<"$flat" || fail "cleanup does not remove the worktree with wt"
+  grep -qF 'only the dev servers and watchers this session started' <<<"$flat" || fail "cleanup stops others' processes"
+  grep -qF 'remove nothing and give the reason' <<<"$flat" || fail "cleanup does not stop with a reason"
+  for s in 'not `MERGED`' 'Uncommitted' 'Unmerged' 'Not its own'; do
+    grep -qF "$s" <<<"$flat" || fail "cleanup does not keep on: $s"
+  done
+}
+
+test_shippediduda_failures_are_linked_from_where_they_occur() {
+  local f="$SKILLS/shippediduda/SKILL.md" d="$SKILLS/shippediduda/FAILURES.md" a flat
+  for a in checks conflicts ci merge-gate merge; do
+    grep -qF "](FAILURES.md#$a)" "$f" || fail "shippediduda does not link FAILURES.md#$a"
+    sed -n 's/^## //p' "$d" | tr 'A-Z ' 'a-z-' | grep -qx "$a" || fail "FAILURES.md has no $a section"
+  done
+  flat=$(tr '\n' ' ' <"$d" | tr -s ' ')
+  for a in 'never skip, disable or loosen' 'ask before widening the PR' 'rather than aborting' '--log-failed' \
+    '`BEHIND` or `DIRTY`' 'base branch policy prohibits' 'squash not allowed' 'match-head-commit'; do
+    grep -qF -- "$a" <<<"$flat" || fail "FAILURES.md lost: $a"
+  done
 }
 
 test_spec_n_ticket_stops_on_cancel_at_the_spec_step() {
@@ -376,6 +403,13 @@ test_spin_up_local_offers_a_herdr_tunnel_over_ssh() {
   grep -qF 'tab close' "$down" || fail "stop-local leaves the tunnel open"
 }
 
+test_a_verify_round_approves_the_id_the_user_approved() {
+  local of; of=$(tr '\n' ' ' <"$SKILLS/spec-owner/SKILL.md" | tr -s ' ')
+  grep -qF '`<gate> --approved <CHANGE> <pr>` with the id the user approved' <<<"$of" || fail "the verify round approves no change id"
+  grep -qF 'VERIFY_CHANGE=<change>' <<<"$of" || fail "the wizard is not given the change id"
+  grep -qF 'with the id the user approved' <<<"$(tr '\n' ' ' <"$SKILLS/merge-train/SKILL.md")" || fail "merge-train does not say which id"
+}
+
 test_skills_say_to_declare_before_ending_a_turn_that_waits() {
   local s
   for s in spec-owner spec-branch merge-train shippediduda; do
@@ -404,4 +438,8 @@ test_spec_skills_take_any_issue_reference() {
   for s in herr-nilsson spec-n-ticket spec-branch spec-owner merge-train to-spec to-tickets implement-spec implement; do
     expect_empty "$(grep -nE '#<[nti]>|<n>|spec<n>|gh issue edit|Urgent|issue number \(' "$SKILLS/$s/SKILL.md" | sed "s/^/$s:/")"
   done
+}
+
+test_spec_owner_knows_what_to_do_with_a_held_pr() {
+  grep -q '`held` (exit 5).*`stuck: …`' "$SKILLS/spec-owner/SKILL.md" || fail "spec-owner does not handle held"
 }

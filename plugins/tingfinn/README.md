@@ -304,7 +304,7 @@ herr-nilsson.
       "since": "2026-12-18T09:00:00Z", "pr": 43, "mail": "spec7-owner 2026-12-18 schema question" }
   ],
   "upcoming": [ { "what": "wizard: stripe keys", "waits_for": "spec7-owner PR #44 merged", "issue": 9 } ],
-  "plan": [ { "item": "work not yet started (#12)", "parallel_with": ["what can run beside it"], "issue": 12 } ],
+  "plan": [ { "item": "work not yet started (#12)", "short": "tab words", "parallel_with": ["what can run beside it"], "issue": 12 } ],
   "adopted": [
     { "name": "kid-a", "machine": "", "issue": 5, "title": "Dashboard", "state": "working", "pr": 43,
       "tab": "kid-a", "inbox": "kid-a", "asks": "what the issue asks", "next": "what the kid does next" }
@@ -342,7 +342,8 @@ herr-nilsson.
   references (issues, tickets) in parentheses at the end. The dispatcher starts an item by its
   `issue` field, else the last `(#<n>)` or `(<KEY>)` in it (a key of the repo's own queue), the spec or ticket, once no
   session in the sessions file has that `issue`, no `spec/<n>-…` (on Track `spec/<KEY>-…`) PR has merged and no open
-  issue blocks it; an item with no such reference is never started. An item stays on `plan` until herr-nilsson drops it.
+  issue blocks it; an item with no such reference is never started. `short`, optional, labels the session's
+  tab `<ref> <short>`, else the reference and the first three words of the title. An item stays on `plan` until herr-nilsson drops it.
 - `kids` (sessions file) and `adopted` (decisions file) list the live sessions, in one shape; the board shows the
   sessions file's first, then the adopted ones (`adopted` in `snapshot`). `name` is its herdr agent name, `tab` its
   work tab's label, `inbox` its `mail.sh` inbox name, `state` where it stands. An implementation session the
@@ -350,11 +351,12 @@ herr-nilsson.
   and `pr` the spec PR. Its ticket subagents are its own business and not on the board. A spec session started for a
   grilling (`grill-<slug>`) has `role: "spec"`, shown as `spec session` in `snapshot` and `spec:` before its title on
   the screen. An adopted session has no `role`. Omit `issue`, `pr`, `asks`, `next`, `role`, `branch`, `tab`,
-  `inbox` when unknown. The dispatcher adds an implementation session when it starts one (`tab` and `inbox` its name,
-  `state` `working`), fills in its `branch` and `pr` from the spec branch's PR, and drops it once its agent is gone
+  `inbox` when unknown. The dispatcher adds an implementation session when it starts one (`tab` the tab's label, `inbox`
+  its name, `state` `working`), fills in its `branch` and `pr` from the spec branch's PR, and drops it once its agent is gone
   and the PR merged or closed, or with no spec PR its issue is off `plan` (else it closes the old `tab` and restarts
   it); it lists a live `grill-<slug>` agent in the repo's workspace as a spec session.
-- `owners`: who holds an open PR no session lists (a session's name, `"herr-nilsson"`), by PR number. Optional.
+- `owners`: whom the merge train tells about a PR (a session's name, `"herr-nilsson"`), by PR number: each session's
+  own, kept after the session is dropped, and any open PR no session lists. Optional.
 
 ## Develop
 
