@@ -28,6 +28,9 @@
 - `/pb:shippediduda cleanup [#PR]` removes a merged PR's worktree, branch and the dev servers the session started, and
   keeps anything unmerged, uncommitted or not its own, with the reason. `auto` no longer removes the worktree.
 - The ship skill's failure handling moved to `FAILURES.md`, read only when a step fails.
+- A `gh api` call that replies to a review comment or resolves a review thread is blocked while its branch (that of
+  the last `cd` before it, else the working directory) was never pushed or is ahead of its push target. Push first,
+  then reply. Reading comments is not touched.
 
 ## 0.35.0 - 2026-12-23
 
