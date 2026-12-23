@@ -177,7 +177,7 @@ test_code_runs_operations_and_sessions_report_to_herr_nilsson() {
   local f="$SKILLS/herr-nilsson/SKILL.md" o="$SKILLS/spec-owner/SKILL.md"
   local flat of; flat=$(tr '\n' ' ' <"$f" | tr -s ' '); of=$(tr '\n' ' ' <"$o" | tr -s ' ')
   grep -qF 'Operations run in **code** beside you, no model in them' <<<"$flat" || fail "operations are not code"
-  grep -qF 'you never start an implementation session or check capacity yourself' <<<"$flat" || fail "herr-nilsson starts sessions itself"
+  grep -qF 'you never start an implementation session or claim a slot yourself' <<<"$flat" || fail "herr-nilsson starts sessions itself"
   grep -qF 'Routine events (merges, starts, restarts, cleanups) stay with the code' <<<"$flat" || fail "routine events reach herr-nilsson"
   grep -q '^### Started for herr-nilsson: report and escalate to herr-nilsson only' "$o" || fail "spec-owner lacks the herr-nilsson mode"
   grep -qF '**Mode is `subagents`**, without the ask card' <<<"$of" || fail "spec-owner still asks the mode"
@@ -273,15 +273,16 @@ test_issues_split_by_readiness_and_specs_start_only_on_the_users_yes() {
   grep -qF '`start spec #<n>? <title>, Priority <level or unset>`' <<<"$ff" || fail "herr-nilsson does not put start-spec to the user"
 }
 
-test_capacity_replaces_fixed_caps() {
-  local o="$SKILLS/spec-owner/SKILL.md" c="$SKILLS/herr-nilsson/capacity.sh"
+test_slots_replace_the_session_ceiling_and_one_ticket_at_a_time() {
+  local o="$SKILLS/spec-owner/SKILL.md" h="$SKILLS/herr-nilsson"
   local of; of=$(tr '\n' ' ' <"$o" | tr -s ' ')
-  [ -x "$c" ] || fail "capacity.sh missing or not executable"
-  grep -qiE 'at most (2|two|\*\*2\*\*|\*\*3\*\*)|~3 ' "$o" "$SKILLS/implement-spec/SKILL.md" && fail "a fixed concurrency cap is left"
-  grep -qF '<pb skills>/herr-nilsson/capacity.sh --ticket' <<<"$of" || fail "implementation sessions do not check capacity"
-  grep -qF 'sleep 270; <capacity.sh> --ticket' <<<"$of" || fail "a hold has no bounded wait"
-  grep -qF '**One ticket agent at a time**' <<<"$of" || fail "tickets are not run one at a time"
-  grep -qF 'while capacity.sh says go' "$SKILLS/herr-nilsson/SKILL.md" || fail "the dispatcher is not paced by capacity"
+  [ -x "$h/slots.mts" ] || fail "slots.mts missing or not executable"
+  grep -qF '**Tickets run side by side:** start every ticket whose blockers are done' <<<"$of" || fail "tickets do not run side by side"
+  grep -qF 'capacity' "$o" && fail "spec-owner still checks capacity"
+  grep -rqiE 'session ceiling|usage reserve|one ticket( agent)? at a time|CAPACITY_|sessions_max' "$SKILLS" &&
+    fail "a removed hold is still mentioned"
+  grep -qF 'say the machine'"'"'s spec slots pace it' "$h/SKILL.md" || fail "herr-nilsson's plan is not paced by spec slots"
+  grep -qF 'as spec slots come free' "$h/SKILL.md" || fail "the dispatcher is not paced by spec slots"
 }
 
 test_implement_is_internal_to_implement_spec() {

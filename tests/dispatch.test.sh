@@ -4,7 +4,8 @@ DISPATCH="$REPO/plugins/pb/skills/herr-nilsson/dispatch.sh"
 CIWATCH="$REPO/plugins/pb/skills/herr-nilsson/ci-watch.sh"
 
 # A fake herdr answering list calls from $T/herdr/<verb>.json and logging every call to $T/herdr.log;
-# `agent rename` fails when $T/herdr/rename-fails exists. A fake gh lists $T/gh-prs.json. Capacity always says go.
+# `agent rename` fails when $T/herdr/rename-fails exists. A fake gh lists $T/gh-prs.json. The slot command is the
+# real one, on an empty machine file and records under $T, in a checkout of o/r.
 setup_dispatch() {
   mkdir -p "$T/bin" "$T/herdr" "$T/board"
   echo '{"result":{"agents":[{"name":"herr-nilsson-r","workspace_id":"w1","tab_id":"t1","pane_id":"p1"}]}}' >"$T/herdr/agents.json"
@@ -22,12 +23,20 @@ case "$1 $2" in
 esac
 EOF2
   printf '#!/bin/bash\ncat "$T/gh-prs.json"\n' >"$T/bin/gh"
-  printf '#!/bin/bash\nexit 0\n' >"$T/bin/capacity"
-  chmod +x "$T/bin/herdr" "$T/bin/gh" "$T/bin/capacity"
+  chmod +x "$T/bin/herdr" "$T/bin/gh"
+  git init -q "$T" && git -C "$T" remote add origin https://github.com/o/r.git
+  mkdir -p "$T/config/slots" "$T/heavy" "$T/home"
 }
+machine() { printf '{"spec":%s,"agent":12,"heavy":2,"unfinishedSpecs":10}' "$1" >"$T/config/slots/$(uname -n).json"; }
+plans() { # plans N...: plan items in this order
+  jq -n '{version: 1, repo: "o/r", plan: [$ARGS.positional[] | {item: "Do \(.) (#\(.))"}]}' --args "$@" >"$T/board/decisions.json"
+}
+started() { grep -o '^agent start [^ ]*' "$T/herdr.log" 2>/dev/null | awk '{print $3}' | xargs; }
+specs_recorded() { jq -c '[.[].spec]' "$T/state/slots/specs.json" 2>/dev/null; }
 plan() { jq -n --arg i "$1" '{version: 1, repo: "o/r", plan: [{item: $i}]}' >"$T/board/decisions.json"; }
 dispatch() {
-  OUT=$(cd "$T" && T="$T" PATH="$T/bin:$PATH" XDG_STATE_HOME="$T/state" DISPATCH_CAPACITY="$T/bin/capacity" \
+  OUT=$(cd "$T" && T="$T" PATH="$T/bin:$PATH" HOME="$T/home" XDG_STATE_HOME="$T/state" XDG_CONFIG_HOME="$T/config" \
+    SLOTS_HEAVY_DIR="$T/heavy" SLOTS_NOW="${NOW:-1800000000}" \
     bash "$DISPATCH" --notify "${NOTIFY:-herr-nilsson-r}" --decisions "$T/board/decisions.json" --sessions "$T/board/sessions.json" --once 2>&1)
   CODE=$?
 }
@@ -92,6 +101,67 @@ test_a_merged_spec_pr_keeps_its_item_from_starting() {
   dispatch
   grep -q '^agent start' "$T/herdr.log" && fail "started merged work"
   true
+}
+
+test_one_round_fills_every_free_slot_in_plan_order() {
+  setup_dispatch; machine 3; plans 3 1 2 4
+  dispatch
+  [ "$CODE" = 0 ] || fail "exit $CODE: $OUT"
+  expect_eq "$(started)" "spec3-owner spec1-owner spec2-owner"
+  expect_eq "$(specs_recorded)" "[3,1,2]"
+  expect_eq "$(jq -c '[.kids[].issue]' "$T/board/sessions.json")" "[3,1,2]"
+}
+
+test_a_dead_session_takes_the_last_free_slot_before_a_new_plan_item() {
+  setup_dispatch; machine 1; plans 1 2
+  echo '{"version":1,"repo":"o/r","kids":[{"name":"spec2-owner","role":"implementation","issue":2,"title":"b","tab":"spec2-owner"}]}' >"$T/board/sessions.json"
+  dispatch
+  expect_eq "$(started)" "spec2-owner"
+}
+
+test_cpu_memory_usage_and_a_waiting_heavy_job_hold_nothing() {
+  setup_dispatch; machine 2; plans 1 2
+  # Every heavy slot busy with a job in line, a full usage window; the capacity script's old signals hold nothing.
+  touch "$T/heavy/slot.1" "$T/heavy/slot.2" "$T/heavy/queue"
+  exec 7<"$T/heavy/slot.1" 8<"$T/heavy/slot.2" 9<"$T/heavy/queue"; flock 7; flock 8; flock 9
+  mkdir -p "$T/home/.claude" "$T/proc/pressure"
+  echo '{"used_percentage":100,"resets_at":9999999999}' >"$T/home/.claude/usage-window.json"
+  echo 'some avg10=99 avg60=99.00 avg300=99 total=1' >"$T/proc/pressure/cpu"
+  echo 'MemAvailable: 1 kB' >"$T/proc/meminfo"
+  export CAPACITY_PROC="$T/proc" CAPACITY_HEAVY_DIR="$T/heavy"
+  dispatch
+  expect_eq "$(started)" "spec1-owner spec2-owner"
+}
+
+test_a_pause_line_starts_nothing() {
+  setup_dispatch; plans 1
+  mkdir -p "$T/home/.claude/herr-nilsson"
+  echo '- pause: release freeze' >"$T/home/.claude/herr-nilsson/o_r.orders.md"
+  dispatch
+  expect_eq "$(started)" ""
+  expect_contains "$OUT" "paused: release freeze"
+}
+
+test_unreadable_slots_start_nothing_and_the_reason_is_logged() {
+  setup_dispatch; plans 1
+  mkdir -p "$T/state/slots"; echo garbage >"$T/state/slots/specs.json"
+  dispatch
+  expect_eq "$(started)" ""
+  expect_contains "$OUT" "slots cannot be read"
+  expect_contains "$OUT" "specs.json"
+}
+
+test_a_failed_start_gives_its_slot_back() {
+  setup_dispatch; machine 1; plans 1; touch "$T/herdr/rename-fails"
+  dispatch
+  expect_eq "$(specs_recorded)" "[]"
+}
+
+test_a_change_to_the_machine_file_applies_in_the_next_round() {
+  setup_dispatch; machine 0; plans 1
+  dispatch; expect_eq "$(started)" ""
+  machine 1
+  dispatch; expect_eq "$(started)" "spec1-owner"
 }
 
 ciwatch() { OUT=$(env -u HERDR_PANE_ID T="$T" PATH="$T/bin:$PATH" CI_WATCH_DIR="$T" XDG_STATE_HOME="$T/state" bash "$CIWATCH" "$@" 2>&1); CODE=$?; }

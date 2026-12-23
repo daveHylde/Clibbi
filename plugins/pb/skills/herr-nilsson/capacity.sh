@@ -1,143 +1,17 @@
 #!/bin/bash
-# capacity.sh: does this machine have headroom for more agent work? Prints one line and a verdict, e.g.
-#   heavy 1/2 busy, 0 waiting, recent wait 0s · cpu psi some avg60 12% · mem avail 35G · agents.slice 21G · sessions 1/3 · verdict: go
-# and exits 0 on go, 1 on hold, so `capacity.sh >/dev/null && start-more` works. A hold names its reasons:
-#   … · verdict: hold (heavy line, cpu psi 72%, sessions 3/3)
-#
-# Hold when: heavy jobs wait in line for a slot now, or the median wait of the heavy jobs logged in the last
-# 30 minutes (at most the last 10) is over CAPACITY_WAIT_MAX_S (60): gates queueing means more workers only lengthen
-# the line; CPU pressure (PSI `some` avg60) is over CAPACITY_PSI_MAX (60 %); memory available is under
-# CAPACITY_MEM_MIN_GB (8); the implementation sessions (local herdr agents named spec<n>-owner) are at or over
-# CAPACITY_SESSIONS_MAX (3): the 5-hour token quota is shared, and the machine signals do not see it; the 5-hour
-# usage window is at or over 100 minus CAPACITY_RESERVE_PCT (30) used, --ticket included, so the user keeps a reserve
-# (the file is CAPACITY_USAGE, below). A signal it cannot read is left out of the line and the verdict; it never fails.
-#
-# A `- pause: <why>` line in herr-nilsson's standing orders file also holds ("paused"), --ticket included: the user
-# stopped new work. Removing the line resumes. The file is CAPACITY_ORDERS, default
-# ~/.claude/herr-nilsson/<owner_repo>.orders.md from the checkout's origin remote.
-#
-# --ticket: the caller is an implementation session about to start a ticket subagent, already counted: the sessions
-# part is shown but its ceiling skipped.
-#
-# Where it reads (override for tests): CAPACITY_PROC (/proc: pressure/cpu, meminfo, locks), CAPACITY_HEAVY_DIR
-# (/run/heavy when it exists, else ${XDG_RUNTIME_DIR}/heavy: slot.N and queue, flocked by `heavy`), CAPACITY_HEAVY_LOG
-# (${XDG_STATE_HOME:-~/.local/state}/heavy/jobs.log), HEAVY_SLOTS (2), CAPACITY_CGROUP (the user's agents.slice),
-# CAPACITY_ORDERS (the orders file), CAPACITY_AGENTS (a file standing in for `herdr agent list` output), CAPACITY_NOW (epoch seconds, default now),
-# CAPACITY_USAGE (~/.claude/usage-window.json: {"used_percentage": 0-100, "resets_at": epoch
-# seconds}, the shape of a statusline `rate_limits.five_hour`; the statusline plugin writes it, and a file
-# whose resets_at is past is stale and ignored).
-set -u
-
-ticket=0
-[ "${1:-}" = --ticket ] && ticket=1
-
-uid=$(id -u)
-proc=${CAPACITY_PROC:-/proc}
-hdir=${CAPACITY_HEAVY_DIR:-$([ -e /run/heavy ] && echo /run/heavy || echo "${XDG_RUNTIME_DIR:-/run/user/$uid}/heavy")}
-hlog=${CAPACITY_HEAVY_LOG:-${XDG_STATE_HOME:-$HOME/.local/state}/heavy/jobs.log}
-slots=${HEAVY_SLOTS:-2}
-cgroup=${CAPACITY_CGROUP:-/sys/fs/cgroup/user.slice/user-$uid.slice/user@$uid.service/agents.slice}
-now=${CAPACITY_NOW:-$(date +%s)}
-psi_max=${CAPACITY_PSI_MAX:-60}
-mem_min=${CAPACITY_MEM_MIN_GB:-8}
-wait_max=${CAPACITY_WAIT_MAX_S:-60}
-sessions_max=${CAPACITY_SESSIONS_MAX:-3}
-reserve=${CAPACITY_RESERVE_PCT:-30}
-usage=${CAPACITY_USAGE:-$HOME/.claude/usage-window.json}
-
-parts=()
-why=()
-
-# flocks FILE: "<held> <waiting>" flocks on FILE's inode in /proc/locks ("->" marks a waiter).
-flocks() {
-  local ino held=0 waiting=0 line
-  ino=$(stat -c %i "$1" 2>/dev/null) || { echo "0 0"; return; }
-  while IFS= read -r line; do
-    case "$line " in
-      *" -> FLOCK "*":$ino "*) waiting=$((waiting + 1)) ;;
-      *" FLOCK "*":$ino "*) held=$((held + 1)) ;;
-    esac
-  done <"$proc/locks"
-  echo "$held $waiting"
-}
-
-# Heavy: slots held, jobs in line (the head of the line holds the queue lock while it polls the slots, the rest wait
-# on it), and the recent median wait from heavy's log.
-if [ -x "$hdir" ] && [ -r "$proc/locks" ]; then
-  busy=0
-  for i in $(seq 1 "$slots"); do
-    read -r held _ < <(flocks "$hdir/slot.$i")
-    [ "$held" -gt 0 ] && busy=$((busy + 1))
-  done
-  read -r held waiting < <(flocks "$hdir/queue")
-  line=$((held + waiting))
-  h="heavy $busy/$slots busy, $line waiting"
-  [ "$line" -gt 0 ] && why+=("heavy line")
-  if [ -r "$hlog" ]; then
-    med=$(tail -n 200 "$hlog" | while read -r d t rest; do
-      s=$(date -d "$d $t" +%s 2>/dev/null) || continue
-      [ "$s" -ge $((now - 1800)) ] || continue
-      w=${rest#*waited=}
-      [ "$w" != "$rest" ] && echo "${w%%s*}"
-    done | tail -n 10 | sort -n | awk '{a[NR] = $1} END {if (NR) print a[int((NR + 1) / 2)]}')
-    if [ -n "$med" ]; then
-      h+=", recent wait ${med}s"
-      [ "$med" -gt "$wait_max" ] && why+=("heavy waits ${med}s")
-    fi
-  fi
-  parts+=("$h")
-fi
-
-# CPU pressure.
-psi=$(awk '/^some/ {for (i = 1; i <= NF; i++) if ($i ~ /^avg60=/) {sub("avg60=", "", $i); printf "%d", $i}}' "$proc/pressure/cpu" 2>/dev/null)
-if [ -n "$psi" ]; then
-  parts+=("cpu psi some avg60 ${psi}%")
-  [ "$psi" -gt "$psi_max" ] && why+=("cpu psi ${psi}%")
-fi
-
-# Memory.
-kb=$(awk '/^MemAvailable:/ {print $2}' "$proc/meminfo" 2>/dev/null)
-if [ -n "$kb" ]; then
-  gb=$((kb / 1048576))
-  parts+=("mem avail ${gb}G")
-  [ "$gb" -lt "$mem_min" ] && why+=("mem ${gb}G")
-fi
-cur=$(cat "$cgroup/memory.current" 2>/dev/null)
-[ -n "$cur" ] && parts+=("agents.slice $((cur / 1073741824))G")
-
-# Implementation sessions: the dispatcher names each spec<n>-owner.
-if [ -n "${CAPACITY_AGENTS:-}" ]; then
-  agents=$(cat "$CAPACITY_AGENTS" 2>/dev/null)
-else
-  agents=$(herdr agent list 2>/dev/null)
-fi
-k=$(jq '[.result.agents[].name | strings | select(test("^spec[0-9]+-owner$"))] | length' <<<"$agents" 2>/dev/null)
-if [ -n "$k" ]; then
-  parts+=("sessions $k/$sessions_max")
-  [ "$ticket" = 0 ] && [ "$k" -ge "$sessions_max" ] && why+=("sessions $k/$sessions_max")
-fi
-
-# 5-hour usage window: hold while the used share is within the reserve of 100 %, tickets too.
-u=$(jq -r --argjson now "$now" 'select((.resets_at // 0) > $now) | .used_percentage // empty | floor' "$usage" 2>/dev/null)
-if [ -n "$u" ]; then
-  parts+=("usage window ${u}%")
-  [ "$u" -ge $((100 - reserve)) ] && why+=("usage window ${u}%, reserve ${reserve}%")
-fi
-
-# Standing orders: a pause line holds everything, tickets too.
-orders=${CAPACITY_ORDERS:-}
-if [ -z "$orders" ]; then
-  repo=$(git remote get-url origin 2>/dev/null | sed -E 's#^.*[:/]([^/:]+/[^/]+)$#\1#; s#\.git$##; s#/#_#')
-  [ -n "$repo" ] && orders=$HOME/.claude/herr-nilsson/$repo.orders.md
-fi
-[ -n "$orders" ] && grep -qE '^[-*] *pause:' "$orders" 2>/dev/null && why+=("paused")
-
-out=""
-for p in "${parts[@]}"; do out+="$p · "; done
-if [ ${#why[@]} -eq 0 ]; then
-  echo "${out}verdict: go"
+# capacity.sh: the slots line on tingfinn's board. Prints one line from slots.mts, which holds the rules, e.g.
+#   spec slots 1/5 · heavy slots 0/2 · verdict: go
+# and exits 0 on go, 1 on hold: the standing orders pause the repo, or no spec slot is free:
+#   spec slots 5/5 · heavy slots 2/2 · verdict: hold (no free spec slot)
+# Exit 2, saying so, when the slots cannot be read. It goes with tingfinn's card (#154).
+slots=$(dirname "$0")/slots.mts
+status=$("$slots" status --json) && paused=$("$slots" pause) || { echo "slots cannot be read"; exit 2; }
+line=$(jq -r '"spec slots \(.spec.used)/\(.spec.total) · heavy slots \(.heavy.used)/\(.heavy.total)"' <<<"$status")
+why=$paused
+[ -n "$why" ] || { jq -e '.spec.used >= .spec.total' <<<"$status" >/dev/null && why="no free spec slot"; }
+if [ -z "$why" ]; then
+  echo "$line · verdict: go"
   exit 0
 fi
-reasons=$(printf '%s, ' "${why[@]}")
-echo "${out}verdict: hold (${reasons%, })"
+echo "$line · verdict: hold ($why)"
 exit 1
