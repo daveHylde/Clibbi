@@ -49,18 +49,25 @@ tingfinn=$("${XDG_CACHE_HOME:-$HOME/.cache}/tingfinn/plugin/build.sh")
 "$tingfinn" issue list [--label <label>]
 "$tingfinn" issue queue
 "$tingfinn" issue status <ref> <status> [--forward]
+"$tingfinn" issue add-missing [--since <time>]
 "$tingfinn" issue priority <ref> <priority|none>
 "$tingfinn" issue label <ref> --add <label> | --remove <label>
 ```
 
 One command to read and change the repo's issues, for scripts and agents. Every subcommand takes
-`--repo owner/name` and `--project <n>`. It prints JSON on stdout; errors go to stderr with a non-zero exit (2 for
-bad arguments, which call nothing).
+`--repo owner/name` and `--project <n>`. It prints JSON on stdout; errors go to stderr with a non-zero exit: 2 for
+bad arguments, which call nothing; 3 for a write that cannot work until the repo is set up (on GitHub: no project, no
+field or option for the value, or a token without the `project` scope or permission), so a script can skip it; 1 for
+anything else, such as no network or a rejected or expired token, which may work later.
 
 - `<ref>` is an issue number (`143`, no `#`) on GitHub and a key (`ABC-22`) on Track.
 - Statuses, lowest to highest: `backlog`, `todo`, `in_progress`, `review`, `ready_deploy`, `done`; and `wont_do`.
   Priorities: `critical`, `high`, `medium`, `low`, or none (`""` in output). Track's issues cannot be set to none:
   `priority <ref> none` fails there.
+- `add-missing` puts on the GitHub project each open issue that is not on it, or has no status there: `todo` when
+  labelled ready for an agent (as `setup-project.sh` reads it), else `backlog`. It prints `{"added": ["12"]}`.
+  `--since 2026-01-02T15:04:05Z` reads only the issues updated since then. On Track there is nothing to add and nothing
+  is asked.
 - `queue` prints `{"queue": "ABC"}`, the Track queue the issues are in; `""` on GitHub.
 - `show` prints `ref`, `title`, `url`, `open`, `status`, `priority`, `labels`, `parent` (`""` for none), `blockers`
   (open ones) and `updated`. `list` prints `{"issues": [...]}`, the open issues with the same fields, newest first
@@ -132,6 +139,12 @@ ten minutes old, so a link added or removed can take that long to show.
 
 A blocker is an open issue with a `blocks` link to this one. An open issue whose status tingfinn does not know
 counts as `backlog`.
+
+### Who writes statuses
+
+`/pb:herr-nilsson`'s dispatcher is the only automatic writer. For each session with an issue it writes `in_progress`
+when the session starts, `review` while its PR is open and not a draft, and `done` once the PR merged, always with
+`--forward`, so a status set further along by hand stays. It also runs `add-missing` each round.
 
 ## Snapshot
 

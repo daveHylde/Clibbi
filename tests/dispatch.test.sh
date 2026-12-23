@@ -6,7 +6,9 @@ CIWATCH="$REPO/plugins/pb/skills/herr-nilsson/ci-watch.sh"
 # A fake herdr answering list calls from $T/herdr/<verb>.json and logging every call to $T/herdr.log;
 # `agent rename` fails when $T/herdr/rename-fails exists. A fake gh lists $T/gh-prs.json. Capacity always says go.
 # A fake tingfinn answers `issue queue` from $T/queue (none: GitHub) and `issue show <ref>` from $T/issues/<ref>:
-# JSON, or else an error on stderr; with no file, an issue with a URL and no blockers.
+# JSON, or else an error on stderr; with no file, an issue with a URL and no blockers. `issue status` and
+# `issue add-missing` log "<ref> <status>" and "add-missing …" to $T/writes and exit with $T/fail-status or
+# $T/fail-add-missing when that exists.
 setup_dispatch() {
   mkdir -p "$T/bin" "$T/herdr" "$T/board"
   echo '{"result":{"agents":[{"name":"herr-nilsson-r","workspace_id":"w1","tab_id":"t1","pane_id":"p1"}]}}' >"$T/herdr/agents.json"
@@ -30,6 +32,11 @@ EOF2
 #!/bin/bash
 echo "$*" >>"$T/tingfinn.log"
 case "$2" in
+  status | add-missing)
+    w="$3 $4"; [ "$2" = status ] || w="${*:2}"
+    echo "$w" >>"$T/writes"
+    rc=$(cat "$T/fail-$2" 2>/dev/null) && { echo "tingfinn issue: refused $rc" >&2; exit "$rc"; }
+    [ "$2" = status ] && echo '{}' || cat "$T/added" 2>/dev/null || echo '{"added":[]}' ;;
   queue) printf '{"queue":"%s"}\n' "$(cat "$T/queue" 2>/dev/null)" ;;
   show)
     f=$T/issues/$3
@@ -116,7 +123,7 @@ kids() { jq -c '[.kids[] | [.name, .issue, .branch, .pr]]' "$T/board/sessions.js
 # session KEY: a sessions file with KEY's implementation session, whose agent is gone
 session() {
   jq -n --arg k "$1" --arg n "spec${1,,}-owner" '{version: 1, repo: "o/r",
-    kids: [{name: $n, role: "implementation", issue: $k, title: "Popover", tab: $n}]}' >"$T/board/sessions.json"
+    kids: [{name: $n, role: "implementation", issue: ($k | tonumber? // .), title: "Popover", tab: $n}]}' >"$T/board/sessions.json"
 }
 
 test_starts_a_track_item_as_its_keys_spec_owner_with_the_url_in_the_kickoff() {
@@ -236,6 +243,115 @@ test_without_the_tingfinn_plugin_nothing_starts_and_the_log_says_why() {
     TINGFINN= bash "$DISPATCH" --notify herr-nilsson-r --decisions "$T/board/decisions.json" --sessions "$T/board/sessions.json" --once 2>&1)
   expect_eq "$(started)" ""
   expect_contains "$OUT" "tingfinn plugin is not installed"
+}
+
+statuses() { grep -v '^add-missing' "$T/writes" 2>/dev/null | tr '\n' ';'; } # the statuses written, in order
+pr() { printf '[{"number":5,"headRefName":"spec/%s-thing","state":"%s","isDraft":%s}]' "$1" "$2" "${3:-false}" >"$T/gh-prs.json"; }
+live() { # live NAME: NAME's agent is running
+  jq --arg n "$1" '.result.agents += [{name: $n, workspace_id: "w1", tab_id: "t1", pane_id: "p2"}]' "$T/herdr/agents.json" >"$T/a" && mv "$T/a" "$T/herdr/agents.json"
+}
+# setup_status REF: REF's session in the sessions file, its agent alive, its item on the plan
+setup_status() {
+  if [[ $1 == *-* ]]; then setup_track; else setup_dispatch; fi
+  plan "Thing ($([[ $1 == *-* ]] || printf '#')$1)"
+  session "$1"; live "spec${1,,}-owner"
+}
+
+test_a_status_follows_the_session_and_its_pr_and_is_written_once_per_change() {
+  local ref
+  for ref in 42 ABC-22; do
+    setup_status "$ref"; rm -f "$T/writes" "$T/state/herr-nilsson/dispatch/"*.status
+    dispatch; dispatch
+    expect_eq "$(statuses)" "$ref in_progress;"
+    pr "$ref" OPEN true; dispatch
+    expect_eq "$(statuses)" "$ref in_progress;"
+    pr "$ref" OPEN; dispatch; dispatch
+    expect_eq "$(statuses)" "$ref in_progress;$ref review;"
+    pr "$ref" MERGED; dispatch; dispatch
+    expect_eq "$(statuses)" "$ref in_progress;$ref review;$ref done;"
+    expect_eq "$(jq '.kids | length' "$T/board/sessions.json")" 1 # its agent still lives
+    grep -q 'status .* --forward$' "$T/tingfinn.log" || fail "not forward only: $(cat "$T/tingfinn.log")"
+    grep 'status ' "$T/tingfinn.log" | grep -qv -- '--forward' && fail "a write without --forward"
+    rm "$T/tingfinn.log"
+  done
+}
+
+test_a_started_session_is_in_progress() {
+  setup_dispatch; plan 'Do the thing (#42)'
+  dispatch
+  expect_eq "$(statuses)" "42 in_progress;"
+}
+
+test_adopted_sessions_get_their_status_and_one_without_an_issue_is_skipped() {
+  setup_dispatch
+  jq -n '{version: 1, plan: [], adopted: [{name: "kid-a", issue: 5}, {name: "kid-b", issue: "ABC-22", pr: 9}, {name: "kid-c", pr: 9}]}' \
+    >"$T/board/decisions.json"
+  echo '[{"number":9,"headRefName":"feature/b","state":"MERGED"}]' >"$T/gh-prs.json"
+  dispatch; dispatch
+  expect_eq "$(statuses)" "5 in_progress;ABC-22 done;"
+}
+
+test_a_failed_done_keeps_the_session_unrestarted_and_is_retried() {
+  local ref
+  for ref in 42 ABC-22; do
+    setup_status "$ref"; rm -f "$T/writes" "$T/herdr.log" "$T/state/herr-nilsson/dispatch/"*.status
+    jq '.result.agents |= .[:1]' "$T/herdr/agents.json" >"$T/a" && mv "$T/a" "$T/herdr/agents.json" # its agent is gone
+    pr "$ref" MERGED; echo 1 >"$T/fail-status"
+    dispatch
+    expect_contains "$OUT" "could not set $([[ $ref == *-* ]] || printf '#')$ref to done: tingfinn issue: refused 1"
+    dispatch
+    [[ $OUT != *"could not set"* ]] || fail "logged again: $OUT"
+    expect_eq "$(statuses)" "$ref done;$ref done;"
+    expect_eq "$(jq '.kids | length' "$T/board/sessions.json")" 1
+    expect_eq "$(started)" ""
+    rm "$T/fail-status"; dispatch
+    expect_eq "$(statuses)" "$ref done;$ref done;$ref done;"
+    expect_eq "$(kids)" '[]'
+  done
+}
+
+test_a_failed_write_does_not_stop_a_start() {
+  setup_dispatch; plan 'Do the thing (#42)'; echo 1 >"$T/fail-status"; echo 1 >"$T/fail-add-missing"
+  dispatch
+  [ "$CODE" = 0 ] || fail "exit $CODE: $OUT"
+  expect_eq "$(started)" "spec42-owner "
+  expect_eq "$(kids)" '[["spec42-owner",42,null,null]]'
+  expect_contains "$OUT" "could not add issues to the project: tingfinn issue: refused 1"
+  dispatch
+  [[ $OUT != *"could not"* ]] || fail "logged again: $OUT"
+}
+
+test_without_a_project_writes_are_skipped_logged_once_and_the_session_is_dropped() {
+  setup_status 42; echo 3 >"$T/fail-status"; echo 3 >"$T/fail-add-missing"
+  dispatch
+  expect_eq "$(grep -c 'statuses are not written' <<<"$OUT")" 1
+  dispatch
+  [[ $OUT != *"not written"* ]] || fail "logged again: $OUT"
+  expect_eq "$(grep -c '^add-missing' "$T/writes")" 1 # not asked again within the retry window
+  pr 42 MERGED
+  jq '.result.agents |= .[:1]' "$T/herdr/agents.json" >"$T/a" && mv "$T/a" "$T/herdr/agents.json"
+  dispatch
+  [[ $OUT != *"not written"* ]] || fail "logged again: $OUT"
+  expect_eq "$(statuses)" "42 in_progress;42 done;"
+  expect_eq "$(kids)" '[]'
+}
+
+test_statuses_are_written_again_once_the_repo_gets_its_project() {
+  setup_status 42; echo 3 >"$T/fail-status"; echo 3 >"$T/fail-add-missing"
+  dispatch
+  rm "$T/fail-status" "$T/fail-add-missing"
+  DISPATCH_RETRY_S=0 dispatch
+  expect_eq "$(statuses)" "42 in_progress;42 in_progress;"
+}
+
+test_missing_issues_are_asked_for_in_full_once_then_only_the_changed_ones() {
+  setup_dispatch; echo '{"version":1,"plan":[]}' >"$T/board/decisions.json"
+  echo '{"added":["7"]}' >"$T/added"
+  dispatch
+  expect_contains "$OUT" "added #7 to the project"
+  rm "$T/added"; dispatch
+  expect_eq "$(sed -n 1p "$T/writes")" "add-missing"
+  [[ $(sed -n 2p "$T/writes") =~ ^add-missing\ --since\ [0-9-]+T[0-9:]+Z$ ]] || fail "second read: $(cat "$T/writes")"
 }
 
 ciwatch() { OUT=$(env -u HERDR_PANE_ID T="$T" PATH="$T/bin:$PATH" CI_WATCH_DIR="$T" XDG_STATE_HOME="$T/state" bash "$CIWATCH" "$@" 2>&1); CODE=$?; }

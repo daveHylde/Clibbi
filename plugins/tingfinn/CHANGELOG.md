@@ -20,6 +20,8 @@
 - `setup-project.sh` gives a repo that project: it creates and links one when there is none, adds the Status and
   Priority fields or their missing options and puts the open issues on it, without changing a value already set.
 - `tingfinn issue queue` prints the Track queue the repo's issues are in, `""` on GitHub, for the dispatcher.
+- `tingfinn issue add-missing` puts the open issues missing from the GitHub project on it, `todo` when labelled ready
+  for an agent, else `backlog`. A write the repo has no project or token scope for exits 3.
 
 ## 1.0.1 - 2026-12-22
 

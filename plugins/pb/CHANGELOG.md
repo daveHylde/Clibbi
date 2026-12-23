@@ -7,6 +7,9 @@
   session is `spec<key>-owner` on `spec/<KEY>-…`. The kickoff names the issue's URL. An item with open blockers is
   skipped. It reads issues through the `tingfinn` plugin (`herr-nilsson/tingfinn.sh`), so without it nothing starts.
 - herr-nilsson: `capacity.sh` counts and `takeover.sh` adopts `spec<key>-owner` sessions.
+- herr-nilsson: the dispatcher keeps each session's issue status current, forward only: `in_progress` when it starts,
+  `review` while its PR is open and not a draft, `done` once merged, before the session is dropped. It puts open issues
+  missing from the GitHub project on it. Without a project or the scope this is skipped and logged once.
 
 ## 0.34.1 - 2026-12-23
 

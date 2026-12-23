@@ -9,6 +9,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"time"
 
 	"github.com/daveHylde/Clibbi/plugins/tingfinn/internal/tracker"
 )
@@ -19,6 +20,7 @@ const usage = `usage: tingfinn issue <command> [--repo owner/name] [--project <n
   list [--label <label>]
   queue
   status <ref> <status> [--forward]
+  add-missing [--since <time>]
   priority <ref> <priority|none>
   label <ref> --add <label> | --remove <label>`
 
@@ -26,7 +28,7 @@ const usage = `usage: tingfinn issue <command> [--repo owner/name] [--project <n
 type Open func(project int) (tracker.Tracker, error)
 
 // Run runs `tingfinn issue args` and returns its exit code: JSON on stdout,
-// errors on stderr. Nothing is opened or called for arguments it rejects.
+// errors on stderr. Exit 3 is a write that returned tracker.ErrNoBoard. Nothing is opened or called for arguments it rejects.
 // --repo is for the caller, which reads it through Repo to open the tracker.
 func Run(ctx context.Context, args []string, open Open, stdout, stderr io.Writer) int {
 	do, project, err := parse(args)
@@ -44,6 +46,9 @@ func Run(ctx context.Context, args []string, open Open, stdout, stderr io.Writer
 	}
 	if err != nil {
 		fmt.Fprintln(stderr, "tingfinn issue:", err)
+		if errors.Is(err, tracker.ErrNoBoard) {
+			return 3
+		}
 		return 1
 	}
 	return 0
@@ -57,6 +62,7 @@ func Repo(args []string) string {
 
 type options struct {
 	repo, label, add, remove string
+	since                    string
 	project                  int
 	forward                  bool
 }
@@ -71,6 +77,7 @@ func flags(args []string) (options, []string, error) {
 	fs.StringVar(&o.label, "label", "", "")
 	fs.StringVar(&o.add, "add", "", "")
 	fs.StringVar(&o.remove, "remove", "", "")
+	fs.StringVar(&o.since, "since", "", "")
 	fs.BoolVar(&o.forward, "forward", false, "")
 	var rest []string
 	for {
@@ -103,7 +110,7 @@ func parse(args []string) (action, int, error) {
 		return nil, 0, errors.New("no command")
 	}
 	cmd, rest := rest[0], rest[1:]
-	want := map[string]int{"show": 1, "list": 0, "queue": 0, "status": 2, "priority": 2, "label": 1}
+	want := map[string]int{"show": 1, "list": 0, "queue": 0, "add-missing": 0, "status": 2, "priority": 2, "label": 1}
 	n, known := want[cmd]
 	if !known || len(rest) != n {
 		return nil, 0, fmt.Errorf("bad command: %s %v", cmd, rest)
@@ -126,6 +133,27 @@ func parse(args []string) (action, int, error) {
 			return struct {
 				Queue string `json:"queue"`
 			}{queue}, nil
+		}, o.project, nil
+	}
+	if cmd == "add-missing" {
+		var since time.Time
+		if o.since != "" {
+			if since, err = time.Parse(time.RFC3339, o.since); err != nil {
+				return nil, 0, fmt.Errorf("--since %q is not a time like 2026-01-02T15:04:05Z", o.since)
+			}
+		}
+		return func(ctx context.Context, t tracker.Tracker) (any, error) {
+			// Only a tracker with a board apart from its issues can miss one.
+			added := []tracker.Ref{}
+			var err error
+			if a, ok := t.(interface {
+				AddMissing(context.Context, time.Time) ([]tracker.Ref, error)
+			}); ok {
+				added, err = a.AddMissing(ctx, since)
+			}
+			return struct {
+				Added []tracker.Ref `json:"added"`
+			}{added}, err
 		}, o.project, nil
 	}
 	ref, err := tracker.ParseRef(rest[0])

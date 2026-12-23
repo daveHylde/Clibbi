@@ -4,12 +4,12 @@
 #
 #   dispatch.sh --notify <herr-nilsson agent> --decisions <file> --sessions <file> [--interval <s>] [--once]
 #
-# Run it from the repo's checkout (new tabs open there). Each round (every --interval seconds, default 60; --once runs
-# one round and exits 0, 1 when herdr, gh or a board file could not be read):
-#
 # An issue is a GitHub number, written `#42`, or a Track key of the repo's own queue, written `ABC-22`. In the names
 # below <ref> is the number or the key: `spec/42-…` and spec42-owner, `spec/ABC-22-…` and specabc-22-owner (the key in
 # lower case). Issues are read through `tingfinn issue` alone (tingfinn.sh), never from a tracker here.
+#
+# Run it from the repo's checkout (new tabs open there). Each round (every --interval seconds, default 60; --once runs
+# one round and exits 0, 1 when herdr, gh or a board file could not be read):
 #
 #   - The sessions file is brought up to date: each implementation session gets its spec branch (`spec/<ref>-…`) and PR.
 #     One whose agent is gone is dropped when its PR merged or closed or, with no spec PR, its issue is off `plan`
@@ -26,6 +26,12 @@
 #     the reference and the issue's URL; the session then claims its own inbox, spec<ref>-owner. A `plan` entry whose
 #     `item` is not a string is skipped.
 #   - A failed start is mailed to herr-nilsson, and the item stays on `plan`, retried after DISPATCH_RETRY_S (600).
+#   - Open issues missing from the GitHub project are put on it (`issue add-missing`): todo when labelled ready for an
+#     agent, else backlog. It reads only the issues updated since the last success.
+#   - Each session with an issue (the sessions file's and the adopted ones) has its status written, forward only
+#     (`issue status --forward`), when it changes: done once its PR merged, review while its PR is open and no draft,
+#     else in_progress. Its session is dropped only once done is written. A write that fails is logged once and tried
+#     next round; without a GitHub project or the token's scope (exit 3) writes are skipped, logged once.
 # It is the only writer of the sessions file (schema: tingfinn/README.md, The board files), rewritten whole (a temp
 # file, then mv) only when it changed. It never writes the decisions file.
 #
@@ -75,6 +81,10 @@ flock -n 9 || { echo "dispatch: another dispatcher runs for $notify" >&2; exit 3
 reported=$state/$notify.reported # agents mailed as new, one per line
 failed=$state/$notify.failed     # "<ref> <epoch>" per failed start
 errors=$state/$notify.error      # the last tingfinn call's stderr
+written=$state/$notify.status    # "<ref> <status> <ok|failed>": what the last round wrote for each session's issue
+added=$state/$notify.added       # "<ok|skip> <epoch>": the last add-missing that worked, or found no board
+noboard=$state/$notify.noboard   # there while it is logged that no status can be written
+addfail=$state/$notify.addfailed # there while add-missing keeps failing
 checkout=$PWD
 
 say() { printf '%s dispatch: %s\n' "$(date -u +%FT%TZ)" "$*"; }
@@ -135,8 +145,75 @@ unblocked() { # unblocked BOARD: the first of BOARD's plan items with no open bl
   done < <(jq -c '.plan[]' <<<"$1")
 }
 
+# jq: the PR of the spec branch of issue $n (open, else merged, else closed), and the issue a value names.
+defs='
+  def specpr($n): [$prs[] | select(.headRefName | ascii_downcase | startswith("spec/\($n)-" | ascii_downcase))]
+    | (map(select(.state == "OPEN")) + map(select(.state == "MERGED")) + map(select(.state == "CLOSED")))[0];
+  # A number, or a key of this queue; of any queue while that is unknown, so no session is taken for cancelled.
+  def issue: if type == "number" then select(. > 0)
+    else strings | ltrimstr("#")
+      | if test("^[1-9][0-9]*$") then tonumber
+        else select(test("^[A-Z]+-[0-9]+$") and ($queue == null or startswith("\($queue)-"))) end
+    end;'
+
+no_board() { # no_board: logs once that the repo has nowhere to write a status
+  [ -e "$noboard" ] || say "statuses are not written: $(cat "$errors")" >&2
+  : >"$noboard"
+}
+
+add_missing() { # add_missing NOW: puts open issues missing from the project on it; a repo without one is asked rarely
+  local now=$1 was='' at=0 since=() out rc n
+  read -r was at <"$added" 2>/dev/null
+  [ "$was" != skip ] || [ $((now - at)) -ge "$retry" ] || return 0
+  # Five minutes of overlap: the clocks differ, and GitHub's filter lags.
+  [ "$was" != ok ] || since=(--since "$(date -u -d "@$((at - 300))" +%FT%TZ)")
+  out=$(issues add-missing "${since[@]}")
+  rc=$?
+  case $rc in
+    0)
+      # The project is new: the statuses skipped until now are written again.
+      [ "$was" != skip ] || rm -f "$noboard" "$written"
+      rm -f "$addfail"
+      echo "ok $now" >"$added"
+      for n in $(jq -r '.added[]?' <<<"$out" 2>/dev/null); do say "added $(ref "$n") to the project"; done
+      ;;
+    3) no_board && echo "skip $now" >"$added" ;;
+    *)
+      [ -e "$addfail" ] || say "could not add issues to the project: $(cat "$errors")" >&2
+      : >"$addfail"
+      ;;
+  esac
+}
+
+write_statuses() { # write_statuses BOARD DECISIONS PRS: writes each session's status where it changed
+  local list n want had was next=''
+  list=$(jq -r --argjson dec "$2" --argjson prs "$3" --argjson queue null "$defs"'
+    ["in_progress", "review", "done"] as $order
+    | [(.kids[], ($dec.adopted // [])[]) | .pr as $pr | [.issue | issue][0] as $n | select($n != null)
+        | ([$prs[] | select(.number == $pr)][0] // specpr($n)) as $p
+        | {n: $n, rank: (if $p.state == "MERGED" then 2 elif $p.state == "OPEN" and ($p.isDraft | not) then 1 else 0 end)}]
+    | group_by(.n)[] | max_by(.rank) | "\(.n) \($order[.rank])"' <<<"$1") || return 1
+  while read -r -u 3 n want; do
+    [ -n "$n" ] || continue
+    read -r had was <<<"$(awk -v n="$n" '$1 == n {print $2, $3}' "$written" 2>/dev/null)"
+    if [ "$had $was" != "$want ok" ]; then
+      issues status "$n" "$want" --forward >/dev/null
+      case $? in
+        0) was=ok ;;
+        3) no_board && was=ok ;;
+        *)
+          [ "$was" = failed ] || say "could not set $(ref "$n") to $want: $(cat "$errors")" >&2
+          was=failed
+          ;;
+      esac
+    fi
+    next+="$n $want $was"$'\n'
+  done 3<<<"$list"
+  printf '%s' "$next" >"$written.tmp" && mv "$written.tmp" "$written"
+}
+
 round() {
-  local agents ws tabs prs dec ses now recent queue out board unknown n name kind title url new item
+  local owed agents ws tabs prs dec ses now recent queue out board unknown n name kind title url new item
   agents=$(herdr agent list 2>&1) || { say "herdr agent list: $agents"; return 1; }
   ws=$(jq -r --arg n "$notify" '[.result.agents[] | select(.name == $n) | .workspace_id][0] // empty' <<<"$agents") || return 1
   if [ -z "$ws" ]; then
@@ -151,7 +228,7 @@ round() {
   fi
   [ -n "$ws" ] || { say "no herdr workspace for $notify yet"; return 0; }
   tabs=$(herdr tab list --workspace "$ws" 2>&1) || { say "herdr tab list: $tabs"; return 1; }
-  prs=$(gh pr list --state all --limit 200 --json number,headRefName,state 2>&1) || { say "gh pr list: $prs"; return 1; }
+  prs=$(gh pr list --state all --limit 200 --json number,headRefName,state,isDraft 2>&1) || { say "gh pr list: $prs"; return 1; }
   dec=$(jq -c 'if .version == 1 then . else error("decisions file: schema version \(.version)") end' "$decisions" 2>&1) ||
     { [ -e "$decisions" ] && { say "$dec"; return 1; }; dec='{}'; }
   [ -n "$dec" ] || dec='{}'
@@ -170,16 +247,8 @@ round() {
 
   # The board as this round sees it: the kids brought up to date, who is unknown, and the one start it may make.
   board=$(jq -n -c --argjson agents "$agents" --argjson tabs "$tabs" --argjson prs "$prs" --argjson dec "$dec" \
-    --argjson ses "${ses:-null}" --argjson recent "$recent" --argjson queue "$queue" --arg ws "$ws" --arg notify "$notify" '
+    --argjson ses "${ses:-null}" --argjson recent "$recent" --argjson queue "$queue" --arg ws "$ws" --arg notify "$notify" "$defs"'
     def bare: sub("^\\[[0-9]+\\]\\s*"; "");
-    def specpr($n): [$prs[] | select(.headRefName | ascii_downcase | startswith("spec/\($n)-" | ascii_downcase))]
-      | (map(select(.state == "OPEN")) + map(select(.state == "MERGED")) + map(select(.state == "CLOSED")))[0];
-    # A number, or a key of this queue; of any queue while that is unknown, so no session is taken for cancelled.
-    def issue: if type == "number" then select(. > 0)
-      else strings | ltrimstr("#")
-        | if test("^[1-9][0-9]*$") then tonumber
-          else select(test("^[A-Z]+-[0-9]+$") and ($queue == null or startswith("\($queue)-"))) end
-      end;
     # A plan entry is {item: "<text> (#<n> or <KEY>)", issue?}; any other shape is skipped, not fatal to the round. Its
     # issue is the one the board shows: the field, else the last reference.
     [($dec.plan // [])[] | select(type == "object" and (.item | type) == "string")
@@ -197,7 +266,9 @@ round() {
             | .gone = (.name as $n | $live | index($n) | not)
             | .closed = (if $p then $p.state != "OPEN" else (.issue | IN($plan[].issue) | not) end)
           else .gone = (.name as $n | $live | index($n) | not) | .closed = true end
-        | select((.gone and .closed) | not)] as $kept
+        # A merged one stays until its done is written (write_statuses).
+        | .merged = (.issue as $i | $i != null and specpr($i).state == "MERGED")
+        | select((.gone and .closed and (.merged | not)) | not)] as $kept
     | ($kept + [$here[] | select((.name // "") | startswith("grill-")) | .name as $n
         | select([$kept[].name] | index($n) | not)
         | {name: $n, role: "spec", title: ($n | ltrimstr("grill-")), tab: ($tab[.tab_id] // ""), state: "grilling"}
@@ -207,7 +278,7 @@ round() {
         kids: $kids,
         unknown: [$here[] | (.name // .pane_id) as $n | select($known | index($n) | not)
           | {name: $n, tab: ($tab[.tab_id] // .tab_id)}],
-        restart: ([$kids[] | select(.gone and (.issue | IN($recent[]) | not))][0]
+        restart: ([$kids[] | select(.gone and ((.closed and .merged) | not) and (.issue | IN($recent[]) | not))][0]
           | if . then .oldtabs = (.tab as $l | [$tab | to_entries[] | select(.value == $l and $l != null) | .key
               | select(. as $id | [$here[].tab_id] | index($id) | not)]) else . end),
         plan: [$plan[] | .issue as $n
@@ -225,6 +296,8 @@ round() {
   done <<<"$unknown"
   cut -f1 <<<"$unknown" | grep . >"$reported.tmp"
   mv "$reported.tmp" "$reported"
+
+  add_missing "$now"
 
   # One start a round, while capacity.sh says go.
   kind='' n='' url=''
@@ -256,10 +329,15 @@ round() {
     fi
   fi
 
+  write_statuses "$board" "$dec" "$prs" || { say "could not read the sessions' statuses"; return 1; }
+  owed=$(jq -Rsc '[split("\n")[] | split(" ") | select(.[1] == "done" and .[2] == "failed") | .[0]]' "$written")
+  board=$(jq -c --argjson owed "${owed:-[]}" '.kids |= map(select((.gone and .closed and (.issue | tostring | IN($owed[]) | not)) | not))' \
+    <<<"$board") || return 1
+
   # The sessions file, rewritten whole and only when it changed.
   new=$(jq -c --argjson ses "${ses:-null}" --argjson dec "$dec" --arg at "$(date -u +%FT%TZ)" '
     ($ses // {version: 1, repo: ($dec.repo // "")}) as $s
-    | $s + {version: 1, updated_at: $at, kids: [.kids[] | del(.gone, .closed)]}' <<<"$board") || return 1
+    | $s + {version: 1, updated_at: $at, kids: [.kids[] | del(.gone, .closed, .merged)]}' <<<"$board") || return 1
   if [ -z "$ses" ] && [ "$(jq -c '.kids' <<<"$new")" = "[]" ]; then
     return 0
   fi

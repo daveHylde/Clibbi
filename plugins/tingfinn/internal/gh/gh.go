@@ -8,7 +8,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"strconv"
 	"strings"
 )
@@ -42,10 +44,12 @@ type Client struct {
 	// Project is the GitHub project Status and Priority are read from; 0 takes
 	// the repo's lowest-numbered open linked one.
 	Project int
+	// ReadyLabel is the label that gives an issue AddMissing adds the status todo.
+	ReadyLabel string
 }
 
 // New returns a Client.
-func New(r Runner, repo string) *Client { return &Client{r: r, Repo: repo} }
+func New(r Runner, repo string) *Client { return &Client{r: r, Repo: repo, ReadyLabel: defaultReady} }
 
 func (c *Client) run(ctx context.Context, args ...string) ([]byte, error) {
 	if c.Repo != "" {
@@ -235,4 +239,26 @@ func (c *Client) PRDisableAutoMerge(ctx context.Context, n int) error {
 func (c *Client) Browse(ctx context.Context, n int) error {
 	_, err := c.run(ctx, "browse", strconv.Itoa(n))
 	return err
+}
+
+const defaultReady = "ready-for-agent"
+
+// ReadyLabel is the label that marks an issue ready for an agent in the checkout
+// at root: its docs/agents/triage-labels.md may map ready-for-agent to another.
+// setup-project.sh reads it the same way.
+func ReadyLabel(root string) string {
+	b, err := os.ReadFile(filepath.Join(root, "docs", "agents", "triage-labels.md"))
+	if err != nil {
+		return defaultReady
+	}
+	for _, line := range strings.Split(string(b), "\n") {
+		cells := strings.Split(strings.ReplaceAll(line, "`", ""), "|")
+		if len(cells) > 2 && strings.TrimSpace(cells[1]) == defaultReady {
+			if mapped := strings.TrimSpace(cells[2]); mapped != "" {
+				return mapped
+			}
+			break
+		}
+	}
+	return defaultReady
 }

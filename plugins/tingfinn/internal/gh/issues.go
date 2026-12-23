@@ -2,6 +2,7 @@ package gh
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strconv"
@@ -60,6 +61,11 @@ const (
 	clearItem = `mutation($project:ID!,$item:ID!,$field:ID!){clearProjectV2ItemFieldValue(input:{` +
 		`projectId:$project,itemId:$item,fieldId:$field}){clientMutationId}}`
 )
+
+const missingQuery = `query($owner:String!,$name:String!,$status:String!,$since:DateTime,$after:String){` +
+	`repository(owner:$owner,name:$name){issues(first:100,after:$after,states:[OPEN],filterBy:{since:$since}){` +
+	`pageInfo{hasNextPage endCursor} nodes{id number labels(first:100){nodes{name}} projectItems(first:100){nodes{id project{id} ` +
+	`status:fieldValueByName(name:$status){... on ProjectV2ItemFieldSingleSelectValue{name}}}}}}}}`
 
 type project struct {
 	ID     string `json:"id"`
@@ -149,14 +155,16 @@ type ghIssue struct {
 		Nodes []linked `json:"nodes"`
 	} `json:"blockedBy"`
 	ProjectItems struct {
-		Nodes []struct {
-			ID      string `json:"id"`
-			Project struct {
-				ID string `json:"id"`
-			} `json:"project"`
-			values
-		} `json:"nodes"`
+		Nodes []projectItem `json:"nodes"`
 	} `json:"projectItems"`
+}
+
+type projectItem struct {
+	ID      string `json:"id"`
+	Project struct {
+		ID string `json:"id"`
+	} `json:"project"`
+	values
 }
 
 // here reports whether r is this repo, whose issues alone a number refers to.
@@ -201,9 +209,11 @@ func (c *Client) issue(g ghIssue) tracker.Issue {
 	return i
 }
 
-// noScope reports whether gh refused a call for lack of a token scope.
+// noScope reports whether gh refused a call for lack of a token scope, or of a
+// fine-grained token's permission.
 func noScope(err error) bool {
-	return err != nil && (strings.Contains(err.Error(), "required scopes") || strings.Contains(err.Error(), "INSUFFICIENT_SCOPES"))
+	return err != nil && slices.ContainsFunc([]string{"required scopes", "INSUFFICIENT_SCOPES", "Resource not accessible by"},
+		func(s string) bool { return strings.Contains(err.Error(), s) })
 }
 
 // board is the project Status and Priority are on: c.Project, else the repo's
@@ -394,12 +404,61 @@ func (c *Client) Closed(ctx context.Context, since time.Time) ([]tracker.Issue, 
 	return out, err
 }
 
-// SetStatus implements tracker.Tracker.
-func (c *Client) SetStatus(ctx context.Context, r tracker.Ref, s tracker.Status) error {
-	return c.setField(ctx, r, "Status", func(name string) bool {
+// option is the id of f's option match accepts, "" for none.
+func (f field) option(match func(string) bool) string {
+	for _, o := range f.Options {
+		if match(o.Name) {
+			return o.ID
+		}
+	}
+	return ""
+}
+
+func isStatus(s tracker.Status) func(string) bool {
+	return func(name string) bool {
 		got, ok := tracker.ParseStatus(name)
 		return ok && got == s
-	}, string(s))
+	}
+}
+
+// write runs a mutation on project p. A token that may not is ErrNoBoard.
+func (c *Client) write(ctx context.Context, p *project, query string, out any, vars ...string) error {
+	args := []string{}
+	for _, v := range append([]string{"project=" + p.ID}, vars...) {
+		args = append(args, "-f", v)
+	}
+	err := c.graphQL(ctx, query, out, args...)
+	if noScope(err) {
+		return tracker.NoBoard(fmt.Errorf("the gh token lacks the project scope; %s: %w", setupHint, err))
+	}
+	return err
+}
+
+// add puts the issue with node id content on p and returns its item.
+func (c *Client) add(ctx context.Context, p *project, content string) (string, error) {
+	var data struct {
+		Add struct {
+			Item struct {
+				ID string `json:"id"`
+			} `json:"item"`
+		} `json:"addProjectV2ItemById"`
+	}
+	err := c.write(ctx, p, addItem, &data, "content="+content)
+	return data.Add.Item.ID, err
+}
+
+// writable is the project to write to, and ErrNoBoard when there is none.
+func (c *Client) writable(ctx context.Context) (*project, error) {
+	p, warning, err := c.board(ctx)
+	if err == nil && p == nil {
+		err = tracker.NoBoard(errors.New(strings.TrimPrefix(warning, noStatus)))
+	}
+	return p, err
+}
+
+// SetStatus implements tracker.Tracker.
+func (c *Client) SetStatus(ctx context.Context, r tracker.Ref, s tracker.Status) error {
+	return c.setField(ctx, r, "Status", isStatus(s), string(s))
 }
 
 // SetPriority implements tracker.Tracker.
@@ -421,70 +480,114 @@ func (c *Client) setField(ctx context.Context, r tracker.Ref, name string, match
 	if _, err := number(r); err != nil {
 		return err
 	}
-	fail := func(why string) error {
-		return fmt.Errorf("cannot set %s of #%s: %s; %s", strings.ToLower(name), r, why, setupHint)
+	fail := func(err error) error {
+		return fmt.Errorf("cannot set %s of #%s: %w", strings.ToLower(name), r, err)
 	}
-	p, warning, err := c.board(ctx)
-	if err != nil {
+	p, err := c.writable(ctx)
+	if errors.Is(err, tracker.ErrNoBoard) {
+		return fail(err)
+	} else if err != nil {
 		return err
-	}
-	if p == nil {
-		// The warning's reason and hint, said as a failed write.
-		return fail(strings.TrimSuffix(strings.TrimPrefix(warning, noStatus), "; "+setupHint))
 	}
 	f := p.field(name)
 	if f.ID == "" {
-		return fail(fmt.Sprintf("project %d has no %s field", p.Number, name))
+		return fail(tracker.NoBoard(fmt.Errorf("project %d has no %s field; %s", p.Number, name, setupHint)))
 	}
 	option := ""
-	for _, o := range f.Options {
-		if match != nil && match(o.Name) {
-			option = o.ID
-			break
+	if match != nil {
+		if option = f.option(match); option == "" {
+			return fail(tracker.NoBoard(fmt.Errorf("the %s field has no option for %s; %s", name, value, setupHint)))
 		}
-	}
-	if match != nil && option == "" {
-		return fail(fmt.Sprintf("the %s field has no option for %s", name, value))
-	}
-	write := func(query string, out any, vars ...string) error {
-		args := []string{}
-		for _, v := range append([]string{"project=" + p.ID}, vars...) {
-			args = append(args, "-f", v)
-		}
-		err := c.graphQL(ctx, query, out, args...)
-		if noScope(err) {
-			return fail("the gh token lacks the project scope")
-		}
-		return err
 	}
 	g, err := c.readIssue(ctx, r, p)
 	if err != nil {
 		return err
 	}
-	item := ""
-	for _, it := range g.ProjectItems.Nodes {
-		if it.Project.ID == p.ID {
-			item = it.ID
-		}
-	}
+	item := g.item(p)
 	if item == "" {
-		var data struct {
-			Add struct {
-				Item struct {
-					ID string `json:"id"`
-				} `json:"item"`
-			} `json:"addProjectV2ItemById"`
+		if item, err = c.add(ctx, p, g.ID); err != nil {
+			return fail(err)
 		}
-		if err := write(addItem, &data, "content="+g.ID); err != nil {
-			return err
-		}
-		item = data.Add.Item.ID
 	}
 	var ignored struct{}
-	if match == nil {
-		return write(clearItem, &ignored, "item="+item, "field="+f.ID)
+	query, vars := clearItem, []string{"item=" + item, "field=" + f.ID}
+	if match != nil {
+		query, vars = setItem, append(vars, "option="+option)
 	}
-	return write(setItem, &ignored, "item="+item, "field="+f.ID, "option="+option)
+	if err := c.write(ctx, p, query, &ignored, vars...); err != nil {
+		return fail(err)
+	}
+	return nil
+}
+
+// item is g's item on p, "" when g is not on it.
+func (g ghIssue) item(p *project) string {
+	for _, it := range g.ProjectItems.Nodes {
+		if it.Project.ID == p.ID {
+			return it.ID
+		}
+	}
+	return ""
+}
+
+// AddMissing puts on the project each open issue updated since then (every one,
+// for the zero time) that is not on it or has no status there, as
+// setup-project.sh does: todo when it carries the ready label, else backlog. It
+// returns those it gave a status.
+func (c *Client) AddMissing(ctx context.Context, since time.Time) ([]tracker.Ref, error) {
+	added := []tracker.Ref{}
+	p, err := c.writable(ctx)
+	if err != nil {
+		return added, err
+	}
+	f := p.field("Status")
+	todo, backlog := f.option(isStatus(tracker.Todo)), f.option(isStatus(tracker.Backlog))
+	if todo == "" || backlog == "" {
+		return added, tracker.NoBoard(fmt.Errorf("project %d has no Status field with Todo and Backlog; %s", p.Number, setupHint))
+	}
+	vars := []string{"-f", "status=" + f.Name}
+	if !since.IsZero() {
+		vars = append(vars, "-f", "since="+since.UTC().Format(time.RFC3339))
+	}
+	var missing []ghIssue
+	err = pages(func(after []string) (pageInfo, error) {
+		var data struct {
+			Repository struct {
+				Issues struct {
+					PageInfo pageInfo  `json:"pageInfo"`
+					Nodes    []ghIssue `json:"nodes"`
+				} `json:"issues"`
+			} `json:"repository"`
+		}
+		err := c.graphQL(ctx, missingQuery, &data, append(vars, after...)...)
+		for _, g := range data.Repository.Issues.Nodes {
+			if !slices.ContainsFunc(g.ProjectItems.Nodes, func(it projectItem) bool { return it.Project.ID == p.ID && it.Status != nil }) {
+				missing = append(missing, g)
+			}
+		}
+		return data.Repository.Issues.PageInfo, err
+	})
+	if err != nil {
+		return added, err
+	}
+	for _, g := range missing {
+		item := g.item(p)
+		if item == "" {
+			if item, err = c.add(ctx, p, g.ID); err != nil {
+				return added, err
+			}
+		}
+		option := backlog
+		if slices.ContainsFunc(g.Labels.Nodes, func(l optionValue) bool { return strings.EqualFold(l.Name, c.ReadyLabel) }) {
+			option = todo
+		}
+		var ignored struct{}
+		if err := c.write(ctx, p, setItem, &ignored, "item="+item, "field="+f.ID, "option="+option); err != nil {
+			return added, err
+		}
+		added = append(added, ref(g.Number))
+	}
+	return added, nil
 }
 
 // AddLabel implements tracker.Tracker.

@@ -4,6 +4,7 @@ package tracker
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"regexp"
 	"slices"
@@ -129,6 +130,17 @@ type Tracker interface {
 	AddLabel(ctx context.Context, ref Ref, label string) error
 	RemoveLabel(ctx context.Context, ref Ref, label string) error
 }
+
+// ErrNoBoard is what a write returns when the tracker has nowhere to keep the
+// value, or the token may not write it: it fails until the repo is set up.
+var ErrNoBoard = errors.New("no board")
+
+type noBoard struct{ error }
+
+func (noBoard) Is(target error) bool { return target == ErrNoBoard }
+
+// NoBoard marks err as ErrNoBoard, keeping its text.
+func NoBoard(err error) error { return noBoard{err} }
 
 // Advance sets ref's status to s only when that moves it forward: an issue as
 // far or further, done or wont_do is left alone. It returns the status ref has

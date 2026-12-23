@@ -136,7 +136,7 @@ func runIssue(args []string) int { // coverage-ignore: main has no test; issue.R
 			return nil, fmt.Errorf("cannot resolve repository (run inside a GitHub repo or pass --repo owner/name): %w", err)
 		}
 		c := gh.New(gh.ExecRunner{}, name)
-		c.Project = project
+		c.Project, c.ReadyLabel = project, gh.ReadyLabel(repoRoot(ctx))
 		return c, nil
 	}, os.Stdout, os.Stderr)
 }
