@@ -651,6 +651,7 @@ stop_hook() { HERDR_PANE_ID=p1 run_hook pb Stop <<<'{}'; [ "$CODE" = 0 ] || fail
 finish() { wiz finish "${1:-all is rotated}"; [ "$CODE" = "${2:-0}" ] || fail "finish: expected exit ${2:-0}, got $CODE: $OUT"; }
 # The plan view as it runs in its pane, then the pane closing under it.
 close_tab() {
+  rm -f "$T/view" # an earlier view's text would pass for this one's, and the hang-up come before its trap
   HERDR_PANE_ID=p2 bash "$WIZ" view --watch "$DIR" >"$T/view" 2>&1 &
   local watcher=$!
   await grep -q Rotate "$T/view"
@@ -694,6 +695,17 @@ test_an_outcome_that_could_not_be_mailed_leaves_the_wizard_unfinished() {
   chmod +w "$T/state/herr-nilsson/mail/boss/tmp"
   finish done
   expect_eq "$(boss_mail)" "done: wizard rotate-the-api-key: done"
+}
+
+test_a_verification_wizard_mails_either_verdict_to_the_caller() {
+  local verdict
+  for verdict in 'verdict: approve' 'verdict: reject: the button is gone'; do
+    setup_wizard; steps '{"instruction": "Look at the button, then type done, also when it looks wrong"}'; start_for_boss; approve
+    at_keyboard 1; type_at 'done or failed' done; ended 0
+    finish "$verdict"
+    expect_eq "$(boss_mail)" "done: wizard rotate-the-api-key: $verdict"
+    rm -rf "$T/state" "$T/herdr.log"; unset CLIBBI_WIZARD_DIR
+  done
 }
 
 test_aborting_sends_the_caller_one_mail_with_the_step_and_reason() {
