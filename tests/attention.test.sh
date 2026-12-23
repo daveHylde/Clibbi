@@ -142,10 +142,26 @@ test_a_turn_broken_off_by_an_api_error_or_an_interrupt_waits() {
   waits "broken off: interrupted"
 }
 
+test_a_broken_off_turn_waits_despite_an_earlier_declaration_for_something_else() {
+  setup_attention; prompt; "$ATTENTION" declare other "CI"
+  hook StopFailure 'error: "rate_limit", last_assistant_message: "API Error"'
+  waits "broken off: API Error"
+  prompt; "$ATTENTION" declare other "CI"; hook Interrupt 'source: "user", reason: "stop"'
+  waits "broken off: interrupted"
+  prompt; "$ATTENTION" declare user "sign"; hook Interrupt 'source: "user", reason: "stop"'
+  waits "declared: sign"
+}
 test_an_answered_question_is_gone() {
   setup_attention; prompt; ask; hook PostToolUse 'tool_name: "AskUserQuestion", tool_response: {}'
   herdr_shows blocked
   waits "permission: a dialog is open"
+}
+test_a_subagents_permission_dialog_is_the_one_that_waits() {
+  setup_attention; prompt; ATTENTION_NOW=1100 hook PermissionRequest 'tool_name: "Read"'
+  ATTENTION_NOW=1500 hook PermissionRequest 'agent_id: "a1", tool_name: "Bash"'
+  herdr_shows blocked
+  waits "permission: permission to use Bash"
+  expect_eq "$(jq '.[0].since' <<<"$OUT")" 1500
 }
 test_a_turn_started_by_a_finished_task_clears_the_record_and_declaration() {
   setup_attention; prompt; "$ATTENTION" declare user "old"; stop "old"
@@ -172,7 +188,6 @@ test_a_subagent_changes_nothing_and_outside_herdr_nothing_is_written() {
   setup_attention; prompt; stop "Main?"
   hook UserPromptSubmit 'agent_id: "a1", prompt: "x"'
   hook Stop 'agent_id: "a1", last_assistant_message: "sub", background_tasks: [], session_crons: []'
-  hook PermissionRequest 'agent_id: "a1", tool_name: "Bash"'
   waits "ended: Main?"
   rm -rf "$T/state"
   HERDR_PANE_ID="" prompt; HERDR_PANE_ID="" stop; HERDR_PANE_ID="" ask
@@ -261,6 +276,22 @@ test_a_dialog_without_any_record_is_pinged_a_minute_after_it_was_seen() {
   setup_attention; herdr_shows blocked
   pops 1000 ""
   pops 1060 "kid waits for you | permission: a dialog is open | --sound none"
+}
+test_a_dialog_without_any_record_counts_from_when_it_was_first_seen_not_from_the_turn() {
+  setup_attention; prompt; herdr_shows blocked
+  local popup="kid waits for you | permission: a dialog is open | --sound none"
+  pops 5000 ""
+  ATTENTION_NOW=5030 list; expect_eq "$(jq '.[0].since' <<<"$OUT")" 5000
+  pops 5059 ""
+  pops 5060 "$popup"
+  ATTENTION_NOW=5100 list; expect_eq "$(jq '.[0].since' <<<"$OUT")" 5000
+  pops 6859 ""
+  pops 6860 "$popup"
+  herdr_shows working; pops 7000 ""
+  herdr_shows blocked
+  ATTENTION_NOW=7100 list; expect_eq "$(jq '.[0].since' <<<"$OUT")" 7100
+  pops 7100 ""
+  pops 7160 "$popup"
 }
 test_a_focused_pane_is_pinged_only_after_focus_has_left() {
   setup_attention; prompt; stop "Well?"; focused true
@@ -379,10 +410,48 @@ test_herr_nilsson_waits_for_the_user_only_while_its_queue_has_an_item() {
   quiet
 }
 
+# status STATUS: change what herdr shows, keeping the session's name.
+status() { jq --arg s "$1" '.result.agents[0].agent_status = $s' "$T/agents.json" >"$T/a" && mv "$T/a" "$T/agents.json"; }
+# mail_turn FROM TO: a turn that mail woke, leaving the queue as it is.
+mail_turn() { ATTENTION_NOW=$1 prompt; status working; round "$1"; expect_eq "$OUT" ""; ATTENTION_NOW=$2 stop "Noted."; status idle; }
+since() { ATTENTION_NOW=$1 list; expect_eq "$(jq '.[0].since' <<<"$OUT")" "$2"; }
+
+test_herr_nilssons_first_item_is_one_wait_across_its_working_turns() {
+  setup_attention; prompt; stop "Noted."
+  as_herr_nilsson '[{"what": "merge #4?", "since": "2026-12-23T09:00:00Z"}]'
+  local popup="herr-nilsson-itf-toll waits for you | queue: merge #4? | --sound none"
+  pops 1000 ""
+  mail_turn 1020 1040
+  since 1050 1000
+  pops 1060 "$popup"
+  mail_turn 1100 1200
+  since 1250 1000
+  pops 1300 ""
+  mail_turn 2800 2850
+  pops 2860 "$popup"
+  as_herr_nilsson '[{"what": "sign", "since": "2026-12-23T10:00:00Z"}]'
+  mail_turn 2900 3000
+  since 3010 3000
+  pops 3059 ""
+  pops 3060 "herr-nilsson-itf-toll waits for you | queue: sign | --sound none"
+}
 
 test_a_session_that_mailed_waiting_waits_with_that_text_despite_a_dev_server() {
   setup_attention; prompt
   CLAUDE_CODE_SESSION_ID=$SID "$REPO/plugins/pb/skills/herr-nilsson/mail.sh" send herr-nilsson-r "from kid: waiting: run the wizard" >/dev/null 2>&1
   stop "Waiting." "$(shell_task 'npm run dev')"
   waits "declared: from kid: waiting: run the wizard"
+}
+
+test_a_named_herdr_server_keeps_its_own_records() {
+  setup_attention; export HERDR_SOCKET_PATH="$T/herdr/sessions/named/herdr.sock"; prompt; stop "Named?"
+  # The default server does not have this pane: it neither lists it nor prunes its record.
+  herdr_shows idle "$SID" w1:p2
+  HERDR_SOCKET_PATH="" quiet
+  herdr_shows idle
+  waits "ended: Named?"
+}
+test_the_default_herdr_server_keeps_the_default_state_folder() {
+  setup_attention; export HERDR_SOCKET_PATH="${XDG_CONFIG_HOME:-$HOME/.config}/herdr/herdr.sock"; prompt; stop
+  [ -e "$T/state/pb/attention/w1:p1/$SID.json" ] || fail "moved: $(find "$T/state")"
 }

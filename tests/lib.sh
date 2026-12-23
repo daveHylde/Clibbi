@@ -5,7 +5,7 @@ REPO=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 # pb's hooks start a watcher that pings through herdr: never against this machine's. A test of the watcher sets 1.
 export ATTENTION_WATCH=0
 # mail.sh and merge-train.sh declare waits for the pane that runs them: never for this machine's.
-unset HERDR_PANE_ID CLAUDE_CODE_SESSION_ID
+unset HERDR_PANE_ID HERDR_SOCKET_PATH CLAUDE_CODE_SESSION_ID
 
 # declared PANE SESSION: what that session declared to pb's attention, as "<for>: <line>"; "" when nothing.
 declared() {
