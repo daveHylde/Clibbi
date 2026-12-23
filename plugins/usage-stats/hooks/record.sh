@@ -2,8 +2,8 @@
 # usage-stats: append one line per usage event to ${CLAUDE_CONFIG_DIR:-~/.claude}/clibbi-stats.jsonl:
 # {ts, session, kind, name[, count | detail]}. Never content, except tool_error's detail; never network. Kinds:
 #   tool (PreToolUse), agent (Agent tool: its subagent_type), skill (Skill tool, or a Read of a SKILL.md),
-#   tool_error (PostToolUseFailure; detail: the failing input's command, else its first string field, else its JSON,
-#   secrets and email addresses masked, whitespace collapsed, cut to 100 chars, for /style:retro note's friction summary),
+#   tool_error (PostToolUseFailure; detail: the failing input's command, else its first string field (*** when its key
+#   ends in token, password, secret or key, any case), else its JSON, secrets and email addresses masked, whitespace collapsed, cut to 100 chars, for /style:retro note's friction summary),
 #   command (a /name prompt), compaction (PreCompact: auto|manual), handoff (Write of an auto-handoff doc),
 #   subagent_writes (SubagentStop: Edit/Write/NotebookEdit calls in the subagent's transcript, when > 0).
 #   done-gate appends verdict, task_done and findings ({repo, findings: [{reviewer, text}]}, no name) itself, once
@@ -54,7 +54,10 @@ jq -c --arg count "$count" '
     elif .hook_event_name == "PostToolUseFailure" then
       (.tool_input // {}) as $i
       | ($i | if (.command? // null | type) == "string" then .command
-          else ((objects | [.[] | strings] | first) // tojson) end) as $d
+          else (first(objects | to_entries[] | select(.value | type == "string"))
+            # The key is dropped from the detail, so the masks could not see it: judge it here.
+            | if .key | test("(token|password|secret|key)$"; "i") then "***" else .value end)
+            // ($i | tojson) end) as $d
       | {kind: "tool_error", name: .tool_name, detail: ($d | mask | gsub("\\s+"; " ") | .[:100])}
     elif .hook_event_name == "PostToolUse" then
       if .tool_name == "Write" and (.tool_input.file_path // "" | test("context-nudge[^/]*/handoffs/[^/]+\\.md$"))

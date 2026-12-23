@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.5 - 2026-12-23
+
+- A `tool_error`'s `detail` is `***` when it is a tool input field whose name ends in token, password, secret or key
+  (any case): the name is not logged, so the masks could not tell `{"password": "x"}` from any other value and logged
+  `x`. Same rule as Pibbi (daveHylde/Pibbi#495). Verified by `tests/usage-stats.test.sh`.
+
 ## 0.3.4 - 2026-12-22
 
 - A `tool_error`'s `detail` masks every indented line of a YAML block value (`private_key: |`), not only the first
