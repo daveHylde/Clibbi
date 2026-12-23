@@ -11,6 +11,8 @@
 - wizard: the session that asks for a wizard names its mail inbox, and hears once how it ended (`wizard.sh finish
   <outcome>`, or abort) or that its tab closed; mail to the wizard is held while a step runs (`mail.sh claim <name>
   <hold file>`).
+- wizard: `wizard.sh list` shows each wizard's progress and state, `resume <slug>` opens a stopped one again and first
+  re-runs the last done step's verify, and `wait <step id>` waits again for a step whose wait was lost.
 
 ## 0.35.0 - 2026-12-23
 

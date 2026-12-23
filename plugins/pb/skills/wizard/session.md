@@ -46,6 +46,17 @@ Its exit code says what happened:
 - 1: nothing ran; the message says why (refused content in the plan or a script, a shell pane that is busy). Sort that
   out with the user, then run the step again.
 
+If that background wait is killed, or you do not know whether a step ended, run `wizard.sh wait <step id>` the same way:
+it waits for the step still running, or reports how it ended, with the same exit codes, and runs nothing. Do not run it
+again.
+
+## A resumed wizard
+
+Your first message may say the wizard was closed and is resumed, and what is due. The approval of an unchanged plan
+still holds. `wizard.sh verify <step id>` for a step said to be checked again comes before anything else, and never `run`:
+it was done already. A step that was cut off counts as not done and runs again. With no step left (every step done or
+skipped), run no step: go straight to `wizard.sh finish` (see the end of this file).
+
 ## When a step fails
 
 Read that step's output in `log`, tell the user what went wrong, and propose a fix step. Never retry, work around or

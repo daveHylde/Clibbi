@@ -12,6 +12,9 @@ case "$1 $2" in
   "tab create") echo '{"result":{"tab":{"tab_id":"t9"},"root_pane":{"pane_id":"p1"}}}' ;;
   "pane split") n=$(grep -c '^pane split' "$T/herdr.log"); echo "{\"result\":{\"pane\":{\"pane_id\":\"p$((n + 1))\"}}}" ;;
   "agent rename") [ ! -f "$T/rename-fails" ] ;;
+  # What is open: nothing, unless tab_open or agent_open said so.
+  "tab list") cat "$T/tabs" 2>/dev/null || echo '{"result":{"tabs":[]}}' ;;
+  "agent list") cat "$T/agents" 2>/dev/null || echo '{"result":{"agents":[{"tab_id":"t1"}]}}' ;;
   # The shell pane (p3): what is typed into it runs there, on its own, unless $T/pane-busy swallows it.
   # With $T/keys (see at_keyboard) it runs on a terminal, typed on through that fifo.
   "pane run") if [ "$3" = p3 ] && [ ! -f "$T/pane-busy" ]; then
@@ -725,4 +728,197 @@ test_a_mail_saying_approved_lets_no_step_run() {
   bash "$MAIL" send "$BOX" approved; stop_hook; expect_contains "$OUT" approved
   refused
   [ ! -e "$DIR/approval" ] || fail "approval written"
+}
+
+# -- list, resume, wait ------------------------------------------------------------------------------------------------
+
+tab_open() { jq -n --arg l "$1" '{result: {tabs: [{label: $l, tab_id: "t9"}]}}' >"$T/tabs"; }
+agent_open() { jq -n --arg n "$1" '{result: {agents: [{name: $n, tab_id: "t9"}]}}' >"$T/agents"; }
+# The tab is gone: the next commands come from outside the wizard.
+closed() { rm -f "$T/tabs" "$T/agents"; unset CLIBBI_WIZARD_DIR; : >"$T/herdr.log"; }
+resume() {
+  wiz resume rotate-the-api-key; [ "$CODE" = "${1:-0}" ] || fail "resume: expected exit ${1:-0}, got $CODE: $OUT"
+  export CLIBBI_WIZARD_DIR="$DIR"
+}
+resume_refused() { # resume_refused REASON
+  : >"$T/herdr.log"
+  wiz resume rotate-the-api-key; [ "$CODE" = 4 ] || fail "resume: expected a refusal, got $CODE: $OUT"
+  expect_contains "$OUT" "$1"
+  ! grep -q '^tab create' "$T/herdr.log" || fail "opened a tab"
+}
+
+test_list_shows_each_wizard_with_its_progress_and_state() {
+  setup_wizard; commands true true
+  local i; for i in 1 2 3 4; do unset CLIBBI_WIZARD_DIR; : >"$T/herdr.log"; start; done # each gets panes p1 to p3
+  export CLIBBI_WIZARD_DIR="$DIR-2"; approve; run_step 1 0
+  export CLIBBI_WIZARD_DIR="$DIR-3"; wiz abort "not today"
+  export CLIBBI_WIZARD_DIR="$DIR-4"; approve; run_step 1 0; run_step 2 0; finish
+  unset CLIBBI_WIZARD_DIR; tab_open "[2] wizard:rotate-the-api-key"
+  wiz list; [ "$CODE" = 0 ] || fail "list: $CODE: $OUT"
+  expect_contains "$OUT" $'rotate-the-api-key  0/2  running  Rotate the API key\n'
+  expect_contains "$OUT" $'rotate-the-api-key-2  1/2  stopped  '
+  expect_contains "$OUT" $'rotate-the-api-key-3  0/2  aborted  '
+  expect_contains "$OUT" 'rotate-the-api-key-4  2/2  finished  '
+}
+
+test_list_with_no_wizard_says_so() {
+  setup_wizard; wiz list; [ "$CODE" = 0 ] || fail "list: $CODE: $OUT"
+  expect_contains "$OUT" "no wizards"
+}
+
+test_resume_opens_the_tab_again_and_goes_on_at_the_first_step_not_done() {
+  setup_wizard; commands "echo one >>'$T/runs'" "echo two >>'$T/runs'"; start; approve; run_step 1 0
+  closed; resume
+  local log; log=$(cat "$T/herdr.log")
+  expect_contains "$log" "tab create --workspace w1 --cwd $T --label wizard:rotate-the-api-key --env CLIBBI_WIZARD_DIR=$DIR"
+  expect_contains "$log" "agent start wizard-rotate-the-api-key "
+  for s in brief.md plan.json Done:\\\ 1 step\\\ 2; do expect_contains "$log" "$s"; done
+  run_step 1 4
+  run_step 2 0
+  expect_eq "$(tr '\n' ' ' <"$T/runs")" "one two "
+}
+
+test_resume_verifies_the_last_done_step_again_before_anything_else() {
+  setup_wizard; commands "echo ran >>'$T/runs'::test -e '$T/ok'" "touch '$T/second'"; touch "$T/ok"; start; approve; run_step 1 0
+  closed; resume
+  expect_contains "$(cat "$T/herdr.log")" "verify\\ 1"
+  run_step 2 4; expect_contains "$OUT" "verify 1"
+  run_step 1 4
+  wiz skip 1; [ "$CODE" = 4 ] || fail "skipped: $CODE: $OUT"
+  wiz verify 1; [ "$CODE" = 0 ] || fail "verify: $CODE: $OUT"
+  expect_eq "$(wc -l <"$T/runs")" 1
+  run_step 2 0
+}
+
+test_a_last_step_that_no_longer_verifies_stops_the_run() {
+  setup_wizard; commands "echo ran >>'$T/runs'::test -e '$T/ok'" "touch '$T/second'"; touch "$T/ok"; start; approve; run_step 1 0
+  rm "$T/ok"; closed; resume
+  wiz verify 1; [ "$CODE" = 5 ] || fail "verify: $CODE: $OUT"
+  expect_contains "$OUT" "verify exit 1"
+  wiz view; expect_contains "$OUT" "! 1"
+  run_step 2 4; expect_contains "$OUT" "step 1 failed"
+  [ ! -e "$T/second" ] || fail "step 2 ran"
+  fix_step 1a "touch '$T/ok'"; approve_fix; run_step 1a 0
+  wiz verify 1; [ "$CODE" = 0 ] || fail "verify: $CODE: $OUT"
+  run_step 2 0
+}
+
+test_a_running_marker_left_by_a_reboot_is_cleared_and_the_step_runs_again() {
+  setup_wizard; commands "echo ran >>'$T/runs'"; start; approve
+  echo 1 >"$DIR/running"; echo $$ >"$DIR/runner" # the pid is some other process by now
+  closed; resume
+  [ ! -e "$DIR/running" ] && [ ! -e "$DIR/runner" ] || fail "marker left"
+  run_step 1 0
+}
+
+test_a_step_cut_off_by_a_closed_pane_counts_as_not_done() {
+  setup_wizard; commands "echo ran >>'$T/runs'; [ -e '$T/go' ] || sleep 2"; start; approve; start_wait
+  await test -s "$T/runs"; kill -HUP "$(cat "$DIR/runner")"; await test -s "$T/waited"
+  touch "$T/go"; closed; resume
+  run_step 1 0
+  expect_eq "$(wc -l <"$T/runs")" 2
+}
+
+test_a_re_verify_that_is_cut_off_is_still_only_a_verify() {
+  setup_wizard; commands "echo ran >>'$T/runs'::echo v >>'$T/verifies'; [ ! -e '$T/slow' ] || sleep 2" true; start; approve; run_step 1 0
+  touch "$T/slow"; closed; resume
+  : >"$T/waited"; (cd "$T" && bash "$WIZ" verify 1 >"$T/wait" 2>&1; echo $? >"$T/waited") &
+  second() { [ "$(wc -l <"$T/verifies")" = 2 ]; }
+  await second; kill -HUP "$(cat "$DIR/runner")"; await test -s "$T/waited"
+  rm "$T/slow"; closed; resume
+  run_step 1 4
+  wiz verify 1; [ "$CODE" = 0 ] || fail "verify: $CODE: $OUT"
+  expect_eq "$(wc -l <"$T/runs")" 1
+}
+
+test_resume_keeps_an_approval_and_asks_again_for_a_changed_plan() {
+  setup_wizard; commands true true; start; approve; run_step 1 0
+  sed -i 's/"Step 2"/"Step two"/' "$DIR/plan.json"
+  closed; resume
+  run_step 2 3
+  approve; run_step 2 0
+}
+
+test_an_aborted_a_finished_and_an_open_wizard_are_not_resumed() {
+  setup_wizard; commands true; start; closed
+  tab_open "wizard:rotate-the-api-key"; resume_refused "already open"
+  rm "$T/tabs"; agent_open wizard-rotate-the-api-key; resume_refused "already open"
+  rm "$T/agents"; export CLIBBI_WIZARD_DIR="$DIR"; approve; run_step 1 0; finish
+  unset CLIBBI_WIZARD_DIR; resume_refused "finished"
+  rm "$DIR/finished"; export CLIBBI_WIZARD_DIR="$DIR"; wiz abort "not today"; unset CLIBBI_WIZARD_DIR
+  resume_refused "aborted at step 1: not today"
+  wiz resume nothing-here; [ "$CODE" != 0 ] || fail "resumed: $OUT"; expect_contains "$OUT" "no wizard"
+}
+
+test_a_resume_whose_session_does_not_start_keeps_the_state() {
+  setup_wizard; start; closed; touch "$T/rename-fails"
+  wiz resume rotate-the-api-key; [ "$CODE" != 0 ] || fail "resumed: $OUT"
+  grep -q '^tab close t9' "$T/herdr.log" || fail "tab left open"
+  [ -f "$DIR/plan.json" ] || fail "state removed"
+}
+
+test_a_step_still_running_can_be_waited_on_again_without_running_it_twice() {
+  setup_wizard; commands "echo ran >>'$T/runs'; while [ ! -e '$T/go' ]; do sleep 0.05; done" true; start; approve
+  wiz wait 1; [ "$CODE" = 4 ] || fail "waited for a step never run: $CODE: $OUT"
+  (cd "$T" && exec bash "$WIZ" run 1 >/dev/null 2>&1) & local first=$!
+  await test -s "$DIR/runner"; kill "$first"; wait "$first"
+  run_step 1 4; expect_contains "$OUT" "wizard.sh wait 1"
+  closed; resume
+  [ -e "$DIR/running" ] || fail "cleared a step that is running"
+  expect_contains "$(cat "$T/herdr.log")" "wait\\ 1"
+  : >"$T/waited"; (cd "$T" && bash "$WIZ" wait 1 >"$T/wait" 2>&1; echo $? >"$T/waited") &
+  sleep 0.3; expect_empty "$(cat "$T/waited")"
+  touch "$T/go"; await test -s "$T/waited"
+  expect_eq "$(cat "$T/waited") $(wc -l <"$T/runs")" "0 1"
+  expect_contains "$(cat "$T/wait")" "step 1 done"
+  wiz wait 1; [ "$CODE" = 0 ] || fail "wait on an ended step: $CODE: $OUT"
+}
+
+test_waiting_on_a_failed_step_ends_as_the_run_would() {
+  setup_wizard; commands 'exit 7'; start; approve; run_step 1 5
+  wiz wait 1; [ "$CODE" = 5 ] || fail "wait: $CODE: $OUT"
+  expect_contains "$OUT" "command exit 7"
+}
+
+test_a_wizard_with_every_step_done_but_no_outcome_is_resumed_to_finish_it() {
+  setup_wizard; commands "echo ran >>'$T/runs'::echo v >>'$T/verifies'" true; start_for_boss; approve; run_step 1 0
+  wiz question skip 2; answer "$OUT" Approve 'Approve Decline Abort'; wiz skip 2
+  closed; wiz list; expect_contains "$OUT" "1/2 (1 skipped)  stopped"
+  tab_open wizard:rotate-the-api-key; wiz list; expect_contains "$OUT" "1/2 (1 skipped)  running"
+  rm "$T/tabs"; resume
+  expect_contains "$(cat "$T/herdr.log")" "wizard.sh\\ finish"
+  run_step 1 4; wiz verify 1; [ "$CODE" = 4 ] || fail "verified again: $CODE: $OUT"
+  expect_eq "$(wc -l <"$T/runs") $(wc -l <"$T/verifies")" "1 1"
+  finish
+  expect_eq "$(boss_mail)" "done: wizard rotate-the-api-key: all is rotated"
+}
+
+test_a_resumed_wizard_gets_the_mail_that_waited_and_mails_its_caller_again() {
+  setup_wizard; start_for_boss; close_tab; await boss_has_mail; boss_mail >/dev/null
+  bash "$MAIL" send "$BOX" "while you were away"
+  closed; resume
+  expect_contains "$(cat "$T/herdr.log")" "pane run p2 bash\\ "
+  expect_eq "$(cat "$T/state/herr-nilsson/mail/$BOX/pane")" p1
+  stop_hook; expect_contains "$(jq -r .reason <<<"$OUT")" "while you were away"
+  close_tab; await boss_has_mail
+  expect_contains "$(boss_mail)" "stopped: wizard rotate-the-api-key"
+}
+
+test_a_stale_running_marker_holds_no_mail_after_a_resume() {
+  setup_wizard; start
+  echo 1 >"$DIR/running"; echo $$ >"$DIR/runner"
+  bash "$MAIL" send "$BOX" waiting; stop_hook; expect_empty "$OUT"
+  closed; resume
+  stop_hook; expect_contains "$(jq -r .reason <<<"$OUT")" waiting
+}
+
+test_a_resume_that_fails_to_open_keeps_the_state_and_mails_no_second_stopped() {
+  setup_wizard; start_for_boss; closed; touch "$T/rename-fails"
+  # The stand-in's closing tab hangs up the plan view it was told to start, as herdr would.
+  HERDR_PANE_ID=p2 bash "$WIZ" view --watch "$DIR" >"$T/view" 2>&1 & local watcher=$!
+  await grep -q Rotate "$T/view"
+  wiz resume rotate-the-api-key; [ "$CODE" != 0 ] || fail "resumed: $OUT"
+  kill -HUP "$watcher"; wait "$watcher"; sleep 1
+  expect_empty "$(boss_mail)"
+  expect_eq "$(cat "$DIR/caller")" boss
 }

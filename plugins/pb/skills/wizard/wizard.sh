@@ -12,12 +12,17 @@
 #   wizard.sh verify <step id>               as run, but only the verify of a failed step whose fix step is done
 #   wizard.sh skip <step id>                 pass over the next step, or the failed one, once the user approved that
 #   wizard.sh abort <reason>                 end the wizard: nothing runs after this
+#   wizard.sh wait <step id>                 wait again for a step run or verify handed over, running or ended: same
+#                                            output and exit, and nothing is run
+#   wizard.sh list                           each wizard on disk: slug, steps done, state (running: its tab is open;
+#                                            stopped; aborted; finished), goal
+#   wizard.sh resume <slug>                  open the tab of a stopped wizard again, with a new session
 #   wizard.sh finish <outcome>               end the wizard once every step is done or skipped: nothing runs after this
 #   wizard.sh step <dir> <step id> [verify]  what run and verify type into the shell pane: the command, then the verify
 #   wizard.sh view [--watch] [<dir>]         the plan with x done, - skipped, ! failed, > current, the rest remaining
 #   wizard.sh stopped <dir>                  what the plan view calls when its pane closes: tells the caller
 #
-# All but start, step and stopped work on the wizard in $CLIBBI_WIZARD_DIR, which start sets for the tab.
+# All but start, step, stopped, list and resume work on the wizard in $CLIBBI_WIZARD_DIR, which start sets for the tab.
 #
 # Steps run in the plan's order, one at a time, each once. A command step runs its command; a human step shows its
 # instruction and ends when the user types done or failed; a secret step reads a value with echo off and pipes it to
@@ -27,6 +32,10 @@
 # A failed step stops the run. It goes on with a fix step (fix.json: one step as in the plan, with an id of its own),
 # approved for that exact text and for one run, after which the failed step runs or is verified again; or by skipping
 # the failed step, approved in the same way. After abort nothing runs.
+#
+# Resume takes a step its closed pane or a reboot cut off for not done, and has the last done step's verify run again
+# before anything else: that step is verified, never run, and if the verify fails it is a failed step. With every step
+# done or skipped nothing is verified or run: only finish is left.
 #
 # The plan is {"goal": "...", "steps": [{"id", "kind", "instruction", "command", "name", "sink", "verify"}]}: kind is
 # command (needs command), human, or secret (needs name and sink); verify is optional; every value is one line.
@@ -40,7 +49,8 @@
 # State, one directory per wizard under ${XDG_STATE_HOME:-~/.local/state}/clibbi-wizard/<slug>/, nothing else is needed
 # to go on: brief.md, plan.json, panes.json ({tab, agent, plan, io}), cwd, log, steps/<id>.done (a marker per completed
 # step: the step as it ran), steps/<id>.skipped (the same, of a skipped one), steps/<id>.failed (why it failed),
-# steps/<id>.fixed (why it had failed; its fix step is done), steps/<id>.received (a secret's name, length and sink
+# steps/<id>.fixed (why it had failed; its fix step is done), steps/<id>.reverify (the .done marker of a step resume has
+# verified again), steps/<id>.received (a secret's name, length and sink
 # exit), fix.json (the proposed fix step), fixes/<id>.{done,failed,received} (the same markers, of fix steps), aborted
 # ({step, reason}), finished (the outcome), caller (the inbox to tell, if any), running (the id of the step running now), runner (the pid running it), approval, approval.fix and
 # approval.skip (the question the user approved, written by hook.sh alone).
@@ -225,8 +235,9 @@ ready() {
 }
 
 # The one way to a step, of every kind: a ready plan, for a fix step its own approval, and no refused content.
-gate() { # gate ID: sets $step to the step's JSON
+gate() { # gate ID [verify]: sets $step to the step's JSON
   ready
+  not_before_reverify "$1" "${2:-}"
   if ! step=$(plan_step "$1"); then
     [ -f "$dir/fix.json" ] || die "no step $1 in the plan"
     load_fix
@@ -237,11 +248,30 @@ gate() { # gate ID: sets $step to the step's JSON
   scripts_clean "$(cat "$dir/cwd")" "$(step_texts <<<"$step")" || die "$(refusal)"
 }
 
+# The first failed step in the plan's order, if any: a failed re-verify can precede an earlier failure.
 failed_step() {
-  local f
-  for f in "$dir"/steps/*.failed; do
-    [ ! -e "$f" ] || { f=${f##*/}; echo "${f%.failed}"; return; }
+  local id
+  for id in $(jq -r '.steps[].id' "$dir/plan.json"); do
+    [ ! -e "$dir/steps/$id.failed" ] || { echo "$id"; return; }
   done
+}
+
+# The step, as $plan now reads it, whose verify resume wants run again, if any.
+reverify_step() {
+  local f id
+  for f in "$dir"/steps/*.reverify; do
+    [ -e "$f" ] || continue
+    id=${f##*/} id=${id%.reverify}
+    [ "$(cat "$f")" != "$(jq -cS --arg id "$id" '.steps[] | select(.id == $id)' <<<"$plan")" ] || { echo "$id"; return; }
+  done
+}
+
+# Dies while a re-verify is due, unless this is it.
+not_before_reverify() { # not_before_reverify [ID MODE]
+  local due
+  due=$(reverify_step)
+  [ -z "$due" ] || { [ "${1:-}" = "$due" ] && [ "${2:-}" = verify ]; } ||
+    die "step $due is verified again first ('wizard.sh verify $due'): nothing else runs before that" 4
 }
 
 # mark ID: x done, - skipped, or nothing, for the step as $plan now reads it. With $as_ran empty, as it read then.
@@ -290,10 +320,11 @@ skip_step() { # skip_step ID
   step=$(plan_step "$id") || die "no step $id in the plan"
   claim "$dir/running" "$id" || die "step $(cat "$dir/running" 2>/dev/null) is running: one step at a time" 4
   trap release EXIT
+  not_before_reverify
   skippable "$id"
   approved skip "$id" || die "not approved: the user has not approved skipping step $id. Ask them with the text of 'wizard.sh question skip $id'." 3
   jq -cS . <<<"$step" >"$dir/steps/$id.skipped"
-  rm -f "$dir/approval.skip" "$dir/approval.fix" "$dir/steps/$id".{done,failed,fixed}
+  rm -f "$dir/approval.skip" "$dir/approval.fix" "$dir/steps/$id".{done,failed,fixed,reverify}
   note "skipped $(date -u +%FT%TZ): approved by the user"
   echo "step $id skipped"
 }
@@ -348,6 +379,8 @@ finish() { # finish OUTCOME
 
 # The tab closed: unless the wizard had ended, the caller hears that it stopped.
 stopped() {
+  # Only the plan view panes.json names speaks for the wizard: not one of a tab that failed to open.
+  [ "${HERDR_PANE_ID:-}" = "$(jq -r .plan "$dir/panes.json" 2>/dev/null)" ] || return 0
   [ ! -e "$dir/finished" ] && [ ! -e "$dir/aborted" ] || return 0
   tell_caller "stopped: wizard $(basename "$dir"): its tab closed before it was finished. It can be resumed."
 }
@@ -373,7 +406,8 @@ end_step() { # end_step [REASON]
     note "end $(date -u +%FT%TZ): failed, $1"
     echo "$1" >"$m/$id.failed"
   fi
-  [ "$m" != "$dir/steps" ] || rm -f "$m/$id.fixed"
+  # A step that was cut off has not been verified: resume still finds it due.
+  [ "$m" != "$dir/steps" ] || { rm -f "$m/$id.fixed"; [[ ${1:-} == "cut off"* ]] || rm -f "$m/$id.reverify"; }
   release
 }
 
@@ -486,8 +520,8 @@ step_in_pane() { # step_in_pane ID [verify], in the shell pane
   trap 'restore_tty; release' EXIT
   trap 'trap "" INT TERM HUP; restore_tty; end_step "cut off by a signal"; exit 5' INT TERM HUP
   # Again, on the plan as it reads now: it, or the approval, may have changed since run.
-  gate "$id"
-  if [ "$m" = "$dir/steps" ]; then in_turn "$id"; else rm -f "$dir/approval.fix"; fi # a fix approval is for one run
+  gate "$id" "$mode"
+  if [ "$m" = "$dir/steps" ]; then [ "$(reverify_step)" = "$id" ] || in_turn "$id"; else rm -f "$dir/approval.fix"; fi # a fix approval is for one run
   cd -- "$(cat "$dir/cwd")" || die "cannot enter the wizard's directory"
   note "start $(date -u +%FT%TZ)"
   [ "$mode" = verify ] || case $(jq -r .kind <<<"$step") in
@@ -519,15 +553,17 @@ ask_user() {
 
 # Hands step ID to the shell pane and waits for its end.
 run_step() { # run_step ID [verify]
-  local io pid typed failed mode=${2:-} waited=0 limit=$((${CLIBBI_WIZARD_START_SECONDS:-30} * 5))
+  local io typed mode=${2:-} due at
   id=$1
-  gate "$id"
-  claim "$dir/running" "$id" || die "step $(cat "$dir/running" 2>/dev/null) is running: one step at a time" 4
+  gate "$id" "$mode"
+  claim "$dir/running" "$id" || { at=$(cat "$dir/running" 2>/dev/null)
+    die "step $at is running: one step at a time. 'wizard.sh wait $at' waits for its end." 4; }
   trap 'rm -f "$dir/running"' EXIT
   m=$(markers "$id")
-  [ "$m" != "$dir/steps" ] || in_turn "$id"
+  due=$(reverify_step)
+  [ "$m" != "$dir/steps" ] || [ "$due" = "$id" ] || in_turn "$id"
   if [ "$mode" = verify ]; then
-    [ -e "$dir/steps/$id.fixed" ] || die "step $id is verified alone only after it failed and its fix step is done" 4
+    [ -e "$dir/steps/$id.fixed" ] || [ "$due" = "$id" ] || die "step $id is verified alone only after it failed and its fix step is done" 4
     [ -n "$(jq -r '.verify // empty' <<<"$step")" ] || die "step $id has no verify: run it again" 4
   fi
   # A tick of the step as it once read must not pass for this run's.
@@ -538,6 +574,15 @@ run_step() { # run_step ID [verify]
     die "could not type the step into the shell pane: nothing was run"
   # From here the markers are the runner's to remove: this wait may die and the step go on.
   trap - EXIT
+  await_step
+}
+
+# Whether process PID is the shell running a step of this wizard: after a reboot the number is someone else's.
+runs_step() { [ "$1" -gt 0 ] 2>/dev/null && [[ $(ps -p "$1" -o args= 2>/dev/null) == *"wizard.sh step $dir "* ]]; }
+
+# Waits for step $id, markers in $m, to end, and reports it.
+await_step() {
+  local pid failed waited=0 limit=$((${CLIBBI_WIZARD_START_SECONDS:-30} * 5))
   while [ -e "$dir/running" ]; do
     pid=$(cat "$dir/runner" 2>/dev/null)
     if [ -z "$pid" ]; then
@@ -546,7 +591,7 @@ run_step() { # run_step ID [verify]
         release
         die "step $id did not start in the shell pane: is something else running there? Nothing was run."
       fi
-    elif ! kill -0 "$pid" 2>/dev/null && [ -e "$dir/running" ]; then
+    elif ! runs_step "$pid" && [ "$pid" != 0 ] && [ -e "$dir/running" ]; then
       end_step "cut off: its shell is gone"
     fi
     sleep 0.2
@@ -569,6 +614,15 @@ run_step() { # run_step ID [verify]
   exit 5
 }
 
+# Waits again for a step that run or verify handed over: the wait that was may be gone, the step is not.
+wait_step() { # wait_step ID
+  id=$1
+  m=$(markers "$id")
+  [ "$(cat "$dir/running" 2>/dev/null)" = "$id" ] || [ -e "$m/$id.done" ] || [ -e "$m/$id.failed" ] ||
+    die "step $id is not running and has not run: there is nothing to wait for" 4
+  await_step
+}
+
 render() {
   local state="waiting for approval" current id tick skipped
   load_plan "$dir/plan.json"
@@ -579,6 +633,7 @@ render() {
   [ ! -e "$dir/finished" ] || state="finished: $(cat "$dir/finished")"
   printf '%s  [%s]\n\n' "$(jq -r .goal <<<"$plan")" "$state"
   current=$(cat "$dir/running" 2>/dev/null)
+  [ -n "$current" ] || current=$(reverify_step)
   [ -n "$current" ] || current=$(next_step)
   for id in $(jq -r '.steps[].id' <<<"$plan"); do
     tick=$(mark "$id") skipped=""
@@ -594,7 +649,7 @@ render() {
 }
 
 start() { # start BRIEF PLAN [CALLER]
-  local caller=${3:-} brief=$1 slug base root n=1 workspace out tab agent view io name kickoff
+  local caller=${3:-} brief=$1 base n=1
   [ -f "$brief" ] || die "no brief $brief" 2
   [[ -z $caller || $caller =~ ^[A-Za-z0-9][A-Za-z0-9_-]*$ ]] || die "not a mail inbox name: $caller" 2
   load_plan "$2"
@@ -604,14 +659,13 @@ start() { # start BRIEF PLAN [CALLER]
   base=$(jq -r .goal <<<"$plan" | LC_ALL=C tr '[:upper:]' '[:lower:]' | LC_ALL=C sed -E 's/[^a-z0-9]+/-/g; s/^-//' | cut -c1-22 | sed 's/-$//')
   base=${base:-wizard}
   umask 077
-  root=${XDG_STATE_HOME:-$HOME/.local/state}/clibbi-wizard
-  mkdir -p "$root" || die "cannot create $root"
+  mkdir -p "$wizards" || die "cannot create $wizards"
   slug=$base
-  until mkdir "$root/$slug" 2>/dev/null; do
-    [ -e "$root/$slug" ] || die "cannot create $root/$slug"
+  until mkdir "$wizards/$slug" 2>/dev/null; do
+    [ -e "$wizards/$slug" ] || die "cannot create $wizards/$slug"
     n=$((n + 1)) slug=$base-$n
   done
-  dir=$root/$slug
+  dir=$wizards/$slug
   tab=""
   abandon() {
     rm -f "$dir/caller" # closing the tab of a wizard that never started stops nothing
@@ -623,6 +677,16 @@ start() { # start BRIEF PLAN [CALLER]
     : >"$dir/log" && mkdir "$dir/steps" &&
     { [ -z "$caller" ] || echo "$caller" >"$dir/caller"; } || abandon "cannot write the state in $dir"
 
+  # Emptied of what an earlier wizard of this name left.
+  bash "$mail" take "wizard-$slug" >/dev/null || abandon "could not empty the wizard's mail inbox"
+  open_tab "You are the wizard session of this tab. Read $here/session.md and $dir/brief.md first, then follow session.md."
+  echo "Wizard tab wizard:$slug is open; nothing runs until the user approves the plan there. State: $dir"
+}
+
+# Opens wizard:<slug> in $PWD: a session given KICKOFF, the plan view and the shell. Fails through abandon, which closes
+# the tab; the caller says what else it does.
+open_tab() { # open_tab KICKOFF
+  local kickoff=$1 workspace out agent view io name
   workspace=${HERDR_WORKSPACE_ID:-$(herdr pane current | jq -r '.result.pane.workspace_id // empty')}
   out=$(herdr tab create --workspace "$workspace" --cwd "$PWD" --label "wizard:$slug" --env "CLIBBI_WIZARD_DIR=$dir" --no-focus) ||
     abandon "herdr tab create failed: $out"
@@ -638,13 +702,132 @@ start() { # start BRIEF PLAN [CALLER]
     abandon "could not start the plan view"
 
   name=wizard-$slug
-  # Claimed before the session starts, and emptied of what an earlier wizard of this name left.
-  open_inbox "$agent" && bash "$mail" take "$name" >/dev/null || abandon "could not make the wizard's mail inbox"
-  kickoff="You are the wizard session of this tab. Read $here/session.md and $dir/brief.md first, then follow session.md."
+  # Claimed before the session starts.
+  open_inbox "$agent" || abandon "could not make the wizard's mail inbox"
   # Start often times out yet starts the agent unnamed: the rename decides whether it started.
   out=$(herdr agent start "$name" --kind claude --pane "$agent" -- --model sonnet "$kickoff" 2>&1)
   herdr agent rename "$agent" "$name" >/dev/null 2>&1 || abandon "the wizard session did not start: $out"
-  echo "Wizard tab wizard:$slug is open; nothing runs until the user approves the plan there. State: $dir"
+}
+
+# Sets $tabs and $agents to what herdr has open, or fails.
+open_now() {
+  tabs=$(herdr tab list 2>/dev/null) && tabs=$(jq -ce '.result.tabs' <<<"$tabs") &&
+    agents=$(herdr agent list 2>/dev/null) && agents=$(jq -ce '.result.agents' <<<"$agents")
+}
+# Whether wizard SLUG's tab or session is open: its label may be numbered, and the agent's name outlasts a renamed tab.
+is_open() { # is_open SLUG, after open_now
+  jq -ne --arg s "$1" --argjson t "$tabs" --argjson a "$agents" \
+    'any($t[]; (.label // "" | sub("^\\[[0-9]+\\] "; "")) == "wizard:\($s)") or any($a[]; .name == "wizard-\($s)")' >/dev/null
+}
+
+# Sets $plan and $as_ran for ticks: as render shows them.
+read_ticks() {
+  plan=$(cat "$dir/plan.json")
+  as_ran=""
+  ! approved || as_ran=1
+}
+
+# Counts into $total, $ticked and $skipped, after read_ticks.
+progress() {
+  local id
+  total=0 ticked=0 skipped=0
+  for id in $(jq -r '.steps[].id' <<<"$plan"); do
+    total=$((total + 1))
+    case $(as_ran=1 mark "$id") in
+      x) ticked=$((ticked + 1)) ;;
+      -) skipped=$((skipped + 1)) ;;
+    esac
+  done
+}
+
+wizards=${XDG_STATE_HOME:-$HOME/.local/state}/clibbi-wizard
+
+list() {
+  local herdr_answers="" state slug found=""
+  ! open_now || herdr_answers=1
+  for dir in "$wizards"/*; do
+    [ -f "$dir/plan.json" ] || continue
+    found=1 slug=${dir##*/}
+    if ! { read_ticks && progress; } 2>/dev/null || [ "$total" = 0 ]; then
+      echo "$slug  unreadable state: $dir"
+      continue
+    fi
+    if [ -e "$dir/aborted" ]; then state=aborted
+    elif [ -e "$dir/finished" ]; then state=finished
+    elif [ -z "$herdr_answers" ]; then state="unknown (herdr did not answer)"
+    elif is_open "$slug"; then state=running
+    else state=stopped; fi
+    state="$ticked/$total$([ "$skipped" = 0 ] || echo " ($skipped skipped)")  $state"
+    echo "$slug  $state  $(jq -r .goal <<<"$plan")"
+  done
+  [ -n "$found" ] || echo "no wizards in $wizards"
+}
+
+# What the steps on disk ask of a new session, in one line.
+progress_line() {
+  local id done_ids=() skipped_ids=() line at
+  for id in $(jq -r '.steps[].id' <<<"$plan"); do
+    case $(mark "$id") in
+      x) done_ids+=("$id") ;;
+      -) skipped_ids+=("$id") ;;
+    esac
+  done
+  line="Done: ${done_ids[*]:-none}. Skipped: ${skipped_ids[*]:-none}."
+  at=$(cat "$dir/running" 2>/dev/null)
+  if [ -n "$at" ]; then
+    echo "$line Step $at is still running: wait for it with wizard.sh wait $at."
+  elif at=$(reverify_step) && [ -n "$at" ]; then
+    echo "$line First run wizard.sh verify $at, which checks that done step again: nothing else runs before it passes."
+  elif at=$(failed_step) && [ -n "$at" ]; then
+    echo "$line Step $at failed and the run has stopped: read the log and propose a fix step."
+  elif at=$(next_step) && [ -n "$at" ]; then
+    echo "$line Go on at step $at."
+  else
+    echo "$line No step is left: tell the caller the outcome with wizard.sh finish <outcome>."
+  fi
+}
+
+resume() { # resume SLUG
+  local pid at f id last="" cwd
+  slug=$1
+  dir=$wizards/$slug
+  [[ $slug =~ ^[a-z0-9-]+$ ]] && [ -f "$dir/plan.json" ] || die "no wizard $slug: see 'wizard.sh list'"
+  export CLIBBI_WIZARD_DIR=$dir
+  not_aborted
+  load_plan "$dir/plan.json"
+  read_ticks
+  [ "${HERDR_ENV:-}" = 1 ] && command -v herdr >/dev/null || die "a wizard needs herdr: nothing was opened"
+  open_now || die "herdr did not say what is open: nothing was opened"
+  ! is_open "$slug" || die "wizard $slug is already open in tab wizard:$slug: switch to it. If its session has exited, close that tab and resume again." 4
+  cwd=$(cat "$dir/cwd")
+  cd -- "$cwd" 2>/dev/null || die "cannot enter the wizard's directory $cwd"
+
+  pid=$(cat "$dir/runner" 2>/dev/null)
+  at=$(cat "$dir/running" 2>/dev/null)
+  if [ -z "$at" ] || ! runs_step "${pid:-0}"; then
+    release
+    for f in "$dir"/steps/*.failed "$dir"/fixes/*.failed; do
+      [[ ! -e $f || $(cat "$f") != "cut off"* ]] || rm -f "$f"
+    done
+  fi
+  # The last step done is verified again, unless one is still due. A step with no verify has nothing to run.
+  # With no step left there is nothing to go on to: the session only has the outcome to send.
+  if [ ! -e "$dir/running" ] && [ -z "$(reverify_step)" ] && [ -n "$(next_step)" ]; then
+    for id in $(jq -r '.steps[].id' <<<"$plan"); do
+      [ "$(mark "$id")" != x ] || last=$id
+    done
+    [ -z "$last" ] || ! plan_step "$last" | jq -e 'has("verify")' >/dev/null || mv "$dir/steps/$last.done" "$dir/steps/$last.reverify"
+  fi
+
+  tab=""
+  # The state stays. Without panes.json the closing plan view is no longer the wizard's: no second "stopped".
+  abandon() {
+    rm -f "$dir/panes.json"
+    [ -z "$tab" ] || herdr tab close "$tab" >/dev/null 2>&1
+    die "$1"
+  }
+  open_tab "You are the wizard session of this tab, resuming a wizard that was closed. Read $here/session.md, $dir/brief.md, $dir/plan.json and $dir/log first, then follow session.md. $(progress_line)"
+  echo "Wizard tab wizard:$slug is open again. State: $dir"
 }
 
 case "${1:-}" in
@@ -663,6 +846,13 @@ case "${1:-}" in
   abort)
     [ $# -eq 2 ] || die "usage: wizard.sh abort <reason>" 2
     wizard_dir; abort "$2" ;;
+  wait)
+    [ $# -eq 2 ] || die "usage: wizard.sh wait <step id>" 2
+    wizard_dir; wait_step "$2" ;;
+  list) list ;;
+  resume)
+    [ $# -eq 2 ] || die "usage: wizard.sh resume <slug>" 2
+    resume "$2" ;;
   finish)
     [ $# -eq 2 ] || die "usage: wizard.sh finish <outcome>" 2
     wizard_dir; finish "$2" ;;
@@ -687,5 +877,5 @@ case "${1:-}" in
       [ "$now" = "$last" ] || { printf '\033[H\033[2J%s\n' "$now"; last=$now; }
       sleep 0.5
     done ;;
-  *) die "usage: wizard.sh start|question|run|verify|skip|abort|finish|step|view|stopped" 2 ;;
+  *) die "usage: wizard.sh start|question|run|verify|wait|skip|abort|finish|step|view|stopped|list|resume" 2 ;;
 esac
