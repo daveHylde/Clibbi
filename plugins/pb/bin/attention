@@ -1,0 +1,128 @@
+#!/bin/bash
+# Which Claude sessions in herdr wait for the user. The rules live here; hooks, scripts and skills ask.
+#
+#   attention [--json]                     list the sessions that wait: name, workspace, tab, pane, since, kind, about
+#   attention declare user|other <line>    this session waits for the user, or for something else, until its next turn
+#   attention hook                         pb's hooks: record this pane's session from the hook input on stdin
+#
+# Records are ${XDG_STATE_HOME:-~/.local/state}/pb/attention/<pane>/<session>.json: one per session, so a headless
+# claude run or a /clear in the same pane never takes over another's.
+set -uo pipefail
+
+root="${XDG_STATE_HOME:-$HOME/.local/state}/pb/attention"
+now=${ATTENTION_NOW:-$(date +%s)}
+
+die() { echo "attention: $*" >&2; exit 1; }
+usage() { sed -n '4,6p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+
+safe_pane() { [[ $1 =~ ^[A-Za-z0-9_:-]+$ ]]; }
+safe_session() { [[ $1 =~ ^[A-Za-z0-9_-]+$ ]]; }
+
+record() { jq -ec 'objects' "$1" 2>/dev/null || echo '{}'; } # record <file>: its JSON, {} when missing or broken
+
+save() { # save <file> <json>
+  mkdir -p "${1%/*}" && printf '%s\n' "$2" >"$1.$$" && mv "$1.$$" "$1"
+}
+
+hook() {
+  local pane=${HERDR_PANE_ID-} input sid file new
+  safe_pane "$pane" || return 0
+  input=$(cat)
+  sid=$(jq -r 'if .agent_id then empty else .session_id // empty end' <<<"$input") || return 0
+  safe_session "$sid" || return 0
+  file="$root/$pane/$sid.json"
+  new=$(jq -c --argjson old "$(record "$file")" --argjson now "$now" '
+    . as $in | .hook_event_name as $event | $old |
+    if $event == "UserPromptSubmit" then {turn: "started", at: $now}
+    elif $event == "Stop" then del(.question, .permission) + {turn: "ended", at: $now,
+      last: ($in.last_assistant_message // ""), tasks: ($in.background_tasks // []), crons: ($in.session_crons // [])}
+    elif $event == "StopFailure" or $event == "Interrupt" then del(.question, .permission, .tasks, .crons)
+      + {turn: "broken", at: $now, last: ($in.last_assistant_message // "interrupted")}
+    elif $event == "PreToolUse" then .question = {at: $now, text: ([$in.tool_input.questions[]?.question] | join(" / "))}
+    elif $event == "PostToolUse" or $event == "PostToolUseFailure" then del(.question)
+    elif $event == "PermissionRequest" then .permission = {at: $now, tool: $in.tool_name}
+    else empty end' <<<"$input") || return 0
+  [ -n "$new" ] && save "$file" "$new"
+}
+
+agents() { # herdr's agent list, or exit
+  local out
+  out=$(herdr agent list 2>/dev/null) && jq -e '.result.agents' >/dev/null 2>&1 <<<"$out" ||
+    die "herdr agent list failed; who waits is unknown"
+  printf '%s\n' "$out"
+}
+
+declare_wait() {
+  local who=${1-} pane=${HERDR_PANE_ID-} sid=${CLAUDE_CODE_SESSION_ID-} list file
+  [ $# -ge 2 ] && { [ "$who" = user ] || [ "$who" = other ]; } || usage
+  shift
+  safe_pane "$pane" || die "HERDR_PANE_ID is not set (run inside herdr)"
+  if [ -z "$sid" ]; then
+    list=$(agents) || exit 1
+    sid=$(jq -r --arg p "$pane" '.result.agents[] | select(.pane_id == $p) | .agent_session.value // empty' <<<"$list")
+  fi
+  safe_session "$sid" || die "no Claude session known for pane $pane"
+  file="$root/$pane/$sid.json"
+  save "$file" "$(record "$file" | jq -c --arg who "$who" --arg about "$*" --argjson now "$now" \
+    '.declared = {for: $who, about: $about, at: $now}')" || die "cannot write $file"
+}
+
+# Records of panes herdr no longer has. The folders are read before herdr is asked, so a pane opened in between
+# keeps its record.
+prune() {
+  local dirs=("$root"/*/) panes dir
+  panes=$(herdr pane list 2>/dev/null | jq -er '.result.panes | map(.pane_id) | .[]' 2>/dev/null) || return 0
+  for dir in "${dirs[@]}"; do
+    dir=${dir%/}
+    [ -d "$dir" ] && ! grep -qxF -- "${dir##*/}" <<<"$panes" && rm -rf -- "$dir"
+  done
+}
+
+waiting() { # the waiting sessions, as a JSON array
+  local list agent pane sid file
+  list=$(agents) || exit 1
+  prune
+  while IFS= read -r agent; do
+    pane=$(jq -r '.pane_id' <<<"$agent")
+    sid=$(jq -r '.agent_session.value // empty' <<<"$agent")
+    safe_pane "$pane" || continue
+    if safe_session "$sid"; then file="$root/$pane/$sid.json"
+    else file=$(ls -t "$root/$pane"/*.json 2>/dev/null | head -n 1); fi
+    jq -cn --argjson agent "$agent" --argjson record "$(record "${file:-/dev/null/none}")" '{$agent, $record}'
+  done < <(jq -c '.result.agents[] | select(.agent == "claude")' <<<"$list") |
+    jq -cs --argjson now "$now" '
+      def oneline: gsub("\\s+"; " ") | sub("^ "; "") | sub(" $"; "") | .[0:200];
+      def lastline: [split("\n")[] | oneline | select(. != "")] | last // "";
+      def listener: (.command // "") | test("mail\\.sh[\"'\'']?\\s+wait(\\s|$)");
+      # The first rule that fits decides.
+      def waiting($r):
+        if .agent_status == "blocked" then
+          if $r.question then {kind: "question", since: $r.question.at, about: $r.question.text}
+          else {kind: "permission", since: ($r.permission.at // $r.at // $now),
+            about: (if $r.permission then "permission to use \($r.permission.tool)" else "a dialog is open" end)} end
+        # herdr also says working while only a background command runs; Claude Code titles such an idle prompt "✳".
+        elif (.agent_status == "working" and (($r.turn == "started") or (.terminal_title // "" | startswith("✳") | not)))
+          or ($r.turn | not) then empty
+        elif $r.declared.for == "user" then
+          {kind: "declared", since: (if $r.turn == "started" then $r.declared.at else $r.at end), about: $r.declared.about}
+        elif $r.declared then empty
+        elif $r.turn == "ended" and ($r.last | lastline | gsub("^[*`_ ]+|[*`_ ]+$"; "")) == "⚑ All done, delete session" then empty
+        elif any($r.tasks[]?; listener | not) or ($r.crons // [] | length) > 0 then empty
+        elif $r.turn == "ended" then {kind: "ended", since: $r.at, about: ($r.last | lastline)}
+        else {kind: "broken off", since: $r.at, about: ($r.last // "interrupted")} end;
+      [.[] | .record as $r | .agent
+        | {name: (.name // .terminal_title_stripped // .pane_id), workspace: .workspace_id, tab: .tab_id, pane: .pane_id}
+          + (waiting($r) | {since, kind, about: (.about | oneline)})]'
+}
+
+case "${1-}" in
+  hook) hook >/dev/null 2>&1; exit 0 ;;
+  declare) shift; declare_wait "$@" ;;
+  --json) waiting ;;
+  "")
+    out=$(waiting) || exit 1
+    jq -r --argjson now "$now" 'if length == 0 then "No session waits for the user." else .[]
+      | "\(.name)  \(.workspace) \(.tab) \(.pane)  \(($now - .since) / 60 | floor)m  \(.kind): \(.about)" end' <<<"$out"
+    ;;
+  *) usage ;;
+esac

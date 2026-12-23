@@ -9,6 +9,9 @@
   only when typed on their own.
 - The model can call `spec-n-ticket`, `to-spec` and `to-tickets`, on an explicit request or at the end of a grilling.
   `catch` runs `spec-n-ticket` per theme, and herr-nilsson's grilling kickoff no longer names it.
+- `attention` lists the Claude sessions in herdr that wait for the user, since when and for what (`--json` too), and
+  `attention declare user|other <line>` says what a session waits for until its next turn. New hooks record each
+  pane's turns, open questions and permission dialogs; no pings yet.
 
 ## 0.34.1 - 2026-12-23
 
