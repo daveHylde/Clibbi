@@ -12,9 +12,10 @@ It wakes you only when a PR needs a decision.
 
 Queue only a PR whose author has handed it over and stopped pushing: CI green, review findings fixed, no open threads.
 
-CI green means `ci-green.sh <N>` (beside this file) exits 0: the PR's head commit has runs and the latest run of every
-workflow completed with `success`. Mergeable state is not proof: an `UNSTABLE` PR whose runs were cancelled would
-merge before its CI ran. A cancelled run is re-run by the script (and blocks, so ask again once it finishes); a failed,
+CI green means `ci-green.sh <N>` (beside this file) exits 0: every run on the PR's head commit has finished and the
+latest run of every workflow ended in `success`, `skipped` or `neutral`, at least one in `success`. Other checks on the
+commit (third-party check runs, commit statuses) count the same way. Mergeable state is
+not proof: an `UNSTABLE` PR whose runs were cancelled would merge before its CI ran. A cancelled run is re-run by the script (and blocks, so ask again once it finishes); a failed,
 running or missing one only blocks. Run it again before declaring a PR merged-ready.
 
 From the repo's checkout:
@@ -27,21 +28,26 @@ It turns on squash auto-merge for the PR, records the `--notify` target as the o
 to, and starts the train (step 2) if none runs. The branch is now the train's; nobody else pushes to it or runs
 `gh pr update-branch` on it. Without herdr, drop `--notify` and read the train's log.
 
+In herdr, `enqueue` (and the ready gate's `queued`) tells pb's `attention` that your session waits for the train, not the
+user, until your next turn starts. Woken and still waiting for it → `attention declare other 'the merge train lands #<N>'`
+before you end the turn; the same goes for CI or another session you wait for, naming that.
+
 ### The ready gate
 
-Under `/herr-nilsson`, `ready-gate.sh [--yes] <N>` (beside this file, run from the repo's checkout) does step 1 and
+Under `/herr-nilsson`, `ready-gate.sh [--yes] [--approved <id>] <N>` (beside this file, run from the repo's checkout) does step 1 and
 applies the run's merge mode, with no model: an implementation session runs it on its own PR, and tingfinn's `e` runs
-it with `--yes`, the user's override of the mode. It reads the mode from `merge_mode.mode` in the decisions file,
+it with `--yes`, the user's override of the mode and of a hold. It reads the mode from `merge_mode.mode` in the decisions file,
 `~/.claude/herr-nilsson/<owner_repo>.decisions.json` (no file or no mode counts as `none`). It prints one line whose
 first word is the outcome, and exits with that outcome's code:
 
 | Exit | Stdout | When | Then |
 |---|---|---|---|
-| 0 | `queued #N: …` | CI green, no unresolved thread, and the mode allows it (`all`; `safe-only` with no risky path; any mode with `--yes`) | it ran `gh pr merge <N> --squash --auto`; the train has it |
+| 0 | `queued #N: …` | CI green, no unresolved thread, and the mode allows it (`all`; `safe-only` with no risky path; any mode with `--yes` or an approval), and no hold applies | it ran `gh pr merge <N> --squash --auto`; the train has it |
 | 1 | `not-ready #N: CI: …; <k> unresolved review threads` | `ci-green.sh` exits 1 (it names each failing, running or missing run) or a review thread is open | fix what it names, run the gate again |
 | 3 | `decide #N: …` | mode `none` (or unset), or `safe-only` and the PR touches a risky path | it mailed `herr-nilsson-<repo>` `decide: merge #N? …`; wait for the yes |
-| 4 | `verify #N: …` | `needs-human` on the PR or on one of its issues (below), whatever the mode, `--yes` included | run your verify round; nothing is queued |
-| 2 | (stderr) | bad arguments, or `gh` (in `ci-green.sh` too), `tingfinn`, the queue or the mail failed | |
+| 4 | `verify #N: … on change <id>, …` | `needs-human` on the PR or on one of its issues (below), or the PR is not the approved change, whatever the mode, `--yes` included | run your verify round; nothing is queued |
+| 5 | `held #N: hold: …` | a `- hold:` line in herr-nilsson's standing orders covers a file the PR touches, or its files cannot all be listed (`/herr-nilsson`, Standing orders), whatever the mode; `--yes` excepted | nothing is queued; mail herr-nilsson `stuck: …` with the line, and run the gate again once it says the hold is lifted |
+| 2 | (stderr) | bad arguments, or `gh` (in `ci-green.sh` too), `tingfinn`, the queue or the mail failed, or the standing orders cannot be read | |
 
 The PR's issues are those it closes, that of its branch `spec/<number>-…` and, in a repo on Track, each key of the repo's
 queue (`ABC-22`, any case) in its branch name or title; another queue's key is ignored. Numbers are read with `gh`,
@@ -49,7 +55,19 @@ keys with `tingfinn issue show`, so those need the `tingfinn` plugin and a valid
 asked whenever the branch or title has something shaped like a key (`utf-8` too), on either tracker. An issue or queue
 that cannot be read exits 2 and queues nothing.
 
-Readiness is checked first, so `verify` and `decide` come only for a ready PR. `safe-only`'s risky paths are built in,
+`<id>` is the PR's change id: 12 hex characters over its diff, not its head commit, so merging the base branch leaves
+it alone unless that changed the lines around the PR's own. After the user approves in a verify round, pass
+`--approved <id>` with the id the user approved, never one from a later run. It passes `needs-human` and the merge
+mode, never a hold, and is kept in the train's state directory: later runs need no flag, and take the PR's
+`needs-human` label off. Once the PR is another change, the gate puts the label back and says `verify`; an id that is
+not the PR's current change is refused the same way and not stored. A `needs-human` that neither the gate nor the train
+put back is the user's: without `--approved` it ends the stored approval and gives `verify`.
+
+The merge is tied to the head the gate judged (`--match-head-commit`): a push during the run fails it and queues
+nothing. After queueing, the train checks an approved PR's change id on every new head and pulls it, with `needs-human`
+back on, once it is another change; merging main alone changes nothing.
+
+Readiness is checked first, so `verify`, `held` and `decide` come only for a ready PR, in that order. `safe-only`'s risky paths are built in,
 with no per-repo override: migrations (`*migrat*`), CI config (`.github/`, `.gitlab-ci.yml`, `.circleci/`,
 `.buildkite/`, Azure Pipelines, Jenkinsfile), infra and deploy (`infra/`, `*deploy*`, Terraform, Bicep, `k8s/`,
 `helm/`, `charts/`, Dockerfiles, compose files), dependency manifests and lockfiles (npm, Bun, Yarn, pnpm, Go, Cargo,
@@ -103,9 +121,10 @@ gone means the train died.
 
 ## 3. Act on its reports
 
-Reports arrive as `from merge-train (<repo>): …`, to the PR's owning session (the sessions file's kid or `owners`,
-then the decisions file's `adopted`), else to the PR's recorded enqueue target, else to the claimed inbox of its
-branch's spec owner (`spec/ABC-22-…`: `specabc-22-owner`; `spec/42-…`: `spec42-owner`), else to `--notify`, else to
+Reports arrive as `from merge-train (<repo>): …`, to the PR's owning session (the sessions file's `owners`, then its
+kid, then the decisions file's `adopted`; an `owners` entry naming herr-nilsson only after those), else to the PR's
+recorded enqueue target, else to the claimed inbox of its branch's spec owner (`spec/ABC-22-…`: `specabc-22-owner`;
+`spec/42-…`: `spec42-owner`), else to `--notify`, else to
 `herr-nilsson-<repo>`: as mail when the receiver (a session's `inbox`, else its `name`) has claimed an inbox with
 `../herr-nilsson/mail.sh`, so nothing is typed into its input field, else as a prompt; one refused while the receiver
 waits on its user is resent next round.
@@ -120,3 +139,5 @@ waits on its user is resent next round.
     handing back; a missing approval may be yours or the user's to give.
   - it is labelled `needs-human`: a human verifies it before it merges, so the train never lands it. Queue it again
     once they approved and the label came off.
+  - it is not the change the user approved (a push after queueing), or the change cannot be read: run the ready gate
+    again; a changed one goes back through the verify round.

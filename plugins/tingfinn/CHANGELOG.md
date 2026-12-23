@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.2.0 - 2026-12-23
+
+- The reminder is gone: tingfinn re-pings about nothing. pb's `attention` is the one source of pings, herr-nilsson's
+  queue included. An old `--remind` on the command line is accepted and ignored.
+
 ## 1.1.0 - 2026-12-23
 
 - `tingfinn issue show|list|status|priority|label` reads and changes the repo's GitHub issues and prints JSON.

@@ -9,6 +9,14 @@ Applies on top of the `implement-spec`, `implement` and `to-tickets` skills; whe
 
 `<ref>` is an issue as written, GitHub or Track: `#42` or `ABC-22`. `<id>` is it without the `#` (`42`, `ABC-22`), as commands, branches and files take it; agent and tab names lowercase it (`spec42-owner`, `specabc-22-owner`). The dispatcher's kickoff reads `/implement-spec ABC-22 subagents — started by …`. `<tingfinn>` is `<pb skills>/herr-nilsson/tingfinn.sh` (`<pb skills>` is this skill's parent folder), run from the checkout.
 
+## Say what you wait for
+
+pb's `attention` counts a session that ended its turn and says nothing as waiting for the user. So before you end a turn
+that waits for CI, the merge train or another session (a ticket agent's report, herr-nilsson's `decided:`), run
+`attention declare other '<what you wait for>'`; a step of the user's is `attention declare user '<the step>'`. A
+declaration ends when your next turn starts: woken and still waiting → declare again. A `waiting:`, `decide:` or `stuck:`
+mail to herr-nilsson, a queueing by the ready gate and `merge-train.sh enqueue` declare for you.
+
 ## /implement-spec
 
 **Mode: `subagents`, `window` or `owner`**, taken from the arguments. `owner` is an internal marker that only the **window** launch below sets; a user's `window` never makes the current session the owner. Outside herdr (`HERDR_ENV` is not `1`) the mode is always `subagents`. Inside herdr with neither `subagents` nor `window` given (and not started for herr-nilsson, below), ask once with one AskUserQuestion card: _Subagents_ (Recommended: this session owns the spec and runs each ticket in a background subagent) or _New window_ (a new herdr workspace holds a spec-owner agent and one tab per ticket).
@@ -49,6 +57,8 @@ this skill where they differ:
   - `decide` (exit 3) → it mailed herr-nilsson `decide: merge #<pr>?`; end your turn until `decided: …` arrives.
     Yes → `<gate> --yes <pr>`; anything else → do as it says.
   - `verify` (exit 4) → run your Verify round.
+  - `held` (exit 5) → mail herr-nilsson `stuck: …` with the hold line and end your turn; run the gate again once it
+    says the hold is lifted.
   - `from merge-train (<repo>): pulled #<pr>: <reason>` → the branch is yours again: fix the reason, wait for CI, run
     the gate again. A pull for a missing approval, or "blocked with no check failing or running": look first; what is
     not yours to give is a `waiting:` to herr-nilsson.
@@ -75,16 +85,21 @@ this skill where they differ:
      (`herdr pane split "$HERDR_PANE_ID" --direction right --cwd <verify worktree> --no-focus`). Note the URLs it serves
      and write them into the plan.
   2. **Start the wizard** from the verify worktree (without one, the integration worktree), with `<your name>` as its
-     inbox. Then `<mail> send herr-nilsson-<repo> 'from <your name>: waiting: verify spec <ref> in tab wizard:<slug>, <k> checks'`
+     inbox. Write the change id of the gate's `verify` line to `~/.claude/herr-nilsson/<owner_repo>.wizards/<slug>.change`:
+     it is what this wizard's verdict is about. Then
+     `<mail> send herr-nilsson-<repo> 'from <your name>: waiting: verify spec <ref> in tab wizard:<slug>, <k> checks'`
      and end your turn.
   3. **Its mail** (`wizard` § How it ends):
      - `verdict: approve` → remove `needs-human` from the spec issue and the PR (`<tingfinn> issue label <id> --remove
-       needs-human`, `gh pr edit <pr> --remove-label needs-human`; the gate passes only with both gone), run `<gate> --yes <pr>` (the approval is the
-       merge-mode yes), stop the env with the repo's `stop-local` skill and close its pane, close the wizard's tab,
-       `wt remove -D verify-<id>`, delete the brief and plan, and mail herr-nilsson `done: verify spec <ref>: approved`.
+       needs-human`, `gh pr edit <pr> --remove-label needs-human`; the gate passes only with both gone), run
+       `<gate> --approved <change> <pr>` with the id in this wizard's `<slug>.change`, never one from a later gate run
+       (the gate keeps it, so a rerun needs no second round; it is the merge-mode yes, not a yes past a hold), stop the
+       env with the repo's `stop-local` skill and close its pane, close the wizard's tab, `wt remove -D verify-<id>`,
+       delete the brief, plan and `.change` file, and mail herr-nilsson `done: verify spec <ref>: approved`.
+       The gate says `verify` instead → the PR is not what they checked: run a fresh round from the new head.
      - `verdict: reject: <notes>` → the label stays; the notes are fix work: mail herr-nilsson `done: verify spec <ref>:
-       rejected, fixing: <notes>`, close the wizard's tab, fix, update the brief and plan, and run the gate again: its
-       `verify` starts a fresh round, the env refreshed from the new head.
+       rejected, fixing: <notes>`, close the wizard's tab, delete its `.change` file, fix, update the brief and
+       plan, and run the gate again: its `verify` starts a fresh round, the env refreshed from the new head.
      - **`stopped:`** → no verdict: `wizard.sh resume <slug>`, the env still up.
      - **`aborted:`** → no verdict: the label stays and the gate stays unrun. A reason naming a fault in the env or the
        steps → fix it and start a new wizard. Any other → close the wizard's tab and mail herr-nilsson `decide: verify

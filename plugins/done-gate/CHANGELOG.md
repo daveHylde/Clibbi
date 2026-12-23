@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.10.0 - 2026-12-23
+
+- Reviewers get 10 minutes plus 1 per 100 changed code lines, at most 30 (before: 10 minutes whatever the diff).
+- A reviewer that times out is asked for once more; a second timeout ends the round not verified, naming it.
+- `checkTimeoutMinutes` in `.claude/done-gate.json` sets the check's time limit (default 10, at most 60), read at the
+  fork point like `check`. `DONE_GATE_CHECK_TIMEOUT` (seconds) still wins. The Stop hook's own limit is now 65 minutes.
+- A large follow-up is reviewed again: once more than `rereviewLines` (default 150, read at the fork point) lines of
+  non-test code changed since the reviewed tree, `CODE REVIEW` reviews that follow-up, and prove it works runs again.
+  Merging the default branch does not count, and no longer spends a fresh review or prove-it-works run. A passing
+  `TASK DONE` after such a follow-up asks for `CODE REVIEW`, once per tree.
+- A review entry written by an older gate, without the reviewed tree, stays spent without an "unbound variable" error.
+- On a `<n>-<slug>` or `spec/<n>-<slug>` branch the combined and spec reviewers get issue `n`, its sub-issues and their
+  comments as the spec (3000 characters per issue, 20000 in total, cuts marked), when the slug fits the issue's title.
+  A GitHub failure is reported and the review runs without the text.
+
 ## 0.9.1 - 2026-12-19
 
 - Under pi (`AI_AGENT=pi`) the SessionStart hook prints nothing: pi has its own verify gate (Pibbi `task_done`).

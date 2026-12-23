@@ -24,7 +24,7 @@ You are **herr-nilsson** for **one repo**: the one you start in. You are the use
 
 The only message paths: user ↔ you ↔ sessions; plus user ↔ spec sessions, which the user works in directly. Code sits beside the chart, not on it: the dispatcher, the ready gate and the train mail you or a session, and you never relay between code and a session. Each level answers what is within its decision rights and passes the rest up one level, with a recommendation; answers flow back down the same path.
 
-**Only you notify the user.** Sessions never ask the user or ping them; a spec session talks to them in its own tab.
+**Sessions never ask the user or send them a notification themselves**; a spec session talks to them in its own tab. pb's `attention` pings the user for whoever waits.
 
 **Your mail**, each a queued message in your inbox:
 
@@ -57,7 +57,7 @@ Grilling, the spec and its tickets happen in one **spec session** per topic, nev
 
 ```bash
 pane=$(herdr tab create --workspace <ws> --cwd <checkout> --label "grill <slug>" --no-focus | jq -r .result.root_pane.pane_id)
-herdr agent start grill-<slug> --kind claude --pane "$pane" -- "/pb:grill-with-docs <the user's topic, verbatim> [source issue <ref>] — once grilled, run /pb:spec-n-ticket in this session. When the tickets are published, report to herr-nilsson-<repo> with <mail> send herr-nilsson-<repo> 'from grill-<slug>: spec <ref> ready <url> [source <ref>]'. Ask the user directly: this is their session."
+herdr agent start grill-<slug> --kind claude --pane "$pane" -- "/pb:grill-with-docs <the user's topic, verbatim> [source issue <ref>] — when the tickets are published, report to herr-nilsson-<repo> with <mail> send herr-nilsson-<repo> 'from grill-<slug>: spec <ref> ready <url> [source <ref>]'. Ask the user directly: this is their session."
 herdr agent rename "$pane" grill-<slug>
 ```
 
@@ -81,7 +81,7 @@ Your goal: everything the user wants done becomes ready for an agent and goes on
 
 ## Permission
 
-**No spec starts unasked.** On `spec <ref> ready`, put `start spec <ref>? <title>, Priority <level or unset>` to the user as a queue item with your recommendation; on their yes append it to the decisions file's `plan` (Files), as `<title> (<ref>)`, one ref in its own parentheses (`Theme (ABC-22)`; a combined `(#12, #13)` starts nothing), in Priority order. The user saying "implement spec <ref>" is the yes. A **standalone ticket** (ready-for-agent, no parent spec) needs no permission: append it to `plan` as you find it. The dispatcher starts each `plan` item by its last `(<ref>)` as spec slots come free (`slots.mts status`, beside this skill, shows them) and no open issue blocks it, as an implementation session `spec<id>-owner` (`spec42-owner`, `specabc-22-owner`) in a work tab of its own; you never start an implementation session or claim a slot yourself. Drop an item from `plan` once its `done: spec <ref>` has arrived, or when the user cancels it. Dropping it is how you cancel its session: once that session's agent is gone, the dispatcher restarts it only while its item is on `plan` or its spec PR (`spec/<id>-…`) is open, and otherwise drops it from the sessions file.
+**No spec starts unasked.** On `spec <ref> ready`, put `start spec <ref>? <title>, Priority <level or unset>` to the user as a queue item with your recommendation; on their yes append it to the decisions file's `plan` (Files), in Priority order, with `item` `<title> (<ref>)`, one ref in its own parentheses (`Theme (ABC-22)`; a combined `(#12, #13)` starts nothing), and `short`, two or three words that tell its tab apart. The user saying "implement spec <ref>" is the yes. A **standalone ticket** (ready-for-agent, no parent spec) needs no permission: append it to `plan` the same way as you find it. The dispatcher starts each `plan` item by its last `(<ref>)` as spec slots come free (`slots.mts status`, beside this skill, shows them) and no open issue blocks it, as an implementation session `spec<id>-owner` (`spec42-owner`, `specabc-22-owner`) in a work tab of its own; you never start an implementation session or claim a slot yourself. Drop an item from `plan` once its `done: spec <ref>` has arrived, or when the user cancels it. Dropping it is how you cancel its session: once that session's agent is gone, the dispatcher restarts it only while its item is on `plan` or its spec PR (`spec/<id>-…`) is open, and otherwise drops it from the sessions file.
 
 ## The board
 
@@ -102,7 +102,7 @@ A line at the top of the board, or in the dispatcher's log or mail, that only th
 - **`done: …`**: tell the user in a few lines, unasked, then present the next top item. Drop the item from `waiting` and, for a spec, from `plan`.
 - **A failed start** from the dispatcher (`could not start spec<id>-owner …`): it retries by itself; the same item failing twice → `incident:` to the user with its error.
 - **`merged #N`** for a PR you own: note it in the ledger. **`pulled #N`**: put it to the user with the train's reason, your recommendation a ticket on `plan` that fixes it.
-- **`incident:`**: tell the user at once, ping them (One at a time), and add what they must do to `waiting`.
+- **`incident:`**: tell the user at once, ping them (`herdr notification show "herr-nilsson-<repo>: <what>" --body "go to herr-nilsson's pane" --sound request`), and add what they must do to `waiting`.
 
 Send no mail for an acknowledgement or a status. A session whose last run failed on the quota or a rate limit (its pane screen shows it) is unreachable: mail it nothing more, since a rate-limited agent cannot be steered, and put the order in `<owner_repo>.orders.md` or tell the user.
 
@@ -111,14 +111,16 @@ Send no mail for an acknowledgement or a status. A session whose last run failed
 The dispatcher mails `new agent <name> in <tab>` once for an agent in the repo's workspace on neither board file. A `grill-<slug>` or `research-<slug>` you started → nothing to do. Any other agent → prompt it once (it has no inbox yet), the only `herdr agent prompt` you send a running session:
 
 ```bash
-herdr agent prompt <name> "From herr-nilsson-<repo>: you now report to herr-nilsson-<repo>. First run <mail> claim <name>, your inbox, and keep one <mail> wait <name> running in the background; mail herr-nilsson only decide:, waiting:, stuck: and done: with <mail> send herr-nilsson-<repo> 'from <name>: …', and never ask or notify the user. When your PR is ready, run <merge-train skill dir>/ready-gate.sh <pr> instead of merging; the train mails you merged #N or pulled #N. Reply nothing; carry on."
+herdr agent prompt <name> "From herr-nilsson-<repo>: you now report to herr-nilsson-<repo>. First run <mail> claim <name>, your inbox, and keep one <mail> wait <name> running in the background; mail herr-nilsson only decide:, waiting:, stuck: and done: with <mail> send herr-nilsson-<repo> 'from <name>: …', and never ask the user or send them a notification yourself. When your PR is ready, run <merge-train skill dir>/ready-gate.sh <pr> instead of merging; the train mails you merged #N or pulled #N. Reply nothing; carry on."
 ```
 
 Then add it to the decisions file's `adopted` (`name`, `tab`, `inbox` its name, its issue and PR when its tab shows them). An adopted session that is gone → drop it from `adopted`.
 
 ## Standing orders
 
-The user's rules and a pause go in `~/.claude/herr-nilsson/<owner_repo>.orders.md`, one `- rule: …` or `- pause: …` line each, never relayed one by one in a mail. You are its only writer: the dispatcher starts no new work while a `- pause:` line stands; a rule that binds sessions you also mail to each running one once. Resume by deleting the pause line; a rule the user withdraws, delete too.
+The user's rules and a pause go in `~/.claude/herr-nilsson/<owner_repo>.orders.md`, one `- rule: …`, `- pause: …` or `- hold: …` line each, never relayed one by one in a mail. You are its only writer: the dispatcher starts no new work while a `- pause:` line stands; the dispatcher's kickoff tells each session it starts or restarts to read the file first, and again before it queues a merge; a rule that binds sessions you also mail to each running one once. Resume by deleting the pause line; a rule the user withdraws, delete too.
+
+To freeze paths, write `- hold: <path globs> <reason>`, e.g. `- hold: infra/** k8s/** no applies before the release`: the ready gate then answers `held #N` with that line for a PR touching them, and queues nothing. The globs come first, separated by spaces, each with a `/`, a `*`, a `?` or a `.` before a name (`infra/`, not `infra`). `*` crosses `/`, a directory covers what is in it, `package.json` is the root one only (`**/package.json` every one), brackets are literal and there is no `{a,b}`. The reason's first word must not look like a glob. A hold with no glob (`- hold: release freeze`) holds every PR. A PR whose files cannot all be listed (GitHub stops at 3000) is held by any hold. Only the user's word passes one: `e` on the board, or `ready-gate.sh --yes <N>` on their yes to that PR. A hold does not stop a PR already queued: `x` on the board takes it off. When the user lifts a hold, delete its line and mail each session that reported a held PR to run the gate again.
 
 ## One at a time
 
@@ -129,7 +131,7 @@ The user's queue is the board's **Waiting on you**, the decisions file's `waitin
 - **Next item** only after that one is resolved or the user says skip or later (skipped items go to the end of the queue).
 - **Nothing waits** (the queue is empty) → offer the user triage in one `AskUserQuestion` call, once each time the queue empties: one card per item, your recommendation first, plus its Priority card where Issues asks one; past four cards, continue in the next call. The items: needs-triage and ready-for-human issues, and stale ready-for-agent ones (open, held by no session on the board, and on neither `plan` nor the queue). None → say so in one line.
 - While items wait, end every reply with one line: `⚑ <count> waiting on you, now: <what>`.
-- **Ping**: `herdr notification show "herr-nilsson-<repo>: <what>" --body "go to herr-nilsson's pane" --sound request`, only when the queue goes from empty to non-empty or an executive decision is urgent. Nobody else pings the user; tingfinn re-pings about the top item while it waits (`--remind`, default 2 h).
+- **Who waits**: `<skill dir>/../../bin/attention` lists every Claude session waiting for the user, since when and for what (`--json` for the fields); answer that question from it. It also sends the pings, yours included while `waiting` has an item: you send none for the queue.
 
 An answer goes back to the session that raised the item (`decided: …`), and the item leaves `waiting` in the same turn. A wizard mails the session that started it (`done:`, `aborted:` or `stopped:`), and that session's `done: wizard <slug>` reaches you: tell the user unasked that those steps are done, then present the next top item.
 
