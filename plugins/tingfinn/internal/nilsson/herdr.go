@@ -185,9 +185,3 @@ func (h Herdr) Prompt(ctx context.Context, machine, agent, text string) error {
 	_, err := h.Run(ctx, args...)
 	return err
 }
-
-// Notify shows a desktop notification on this machine with herdr's request sound.
-func (h Herdr) Notify(ctx context.Context, title, body string) error {
-	_, err := h.Run(ctx, "notification", "show", title, "--body", body, "--sound", "request")
-	return err
-}

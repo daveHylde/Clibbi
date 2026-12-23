@@ -9,6 +9,14 @@ Applies on top of the `implement-spec`, `implement` and `to-tickets` skills; whe
 
 `<ref>` is an issue as written, GitHub or Track: `#42` or `ABC-22`. `<id>` is it without the `#` (`42`, `ABC-22`), as commands, branches and files take it; agent and tab names lowercase it (`spec42-owner`, `specabc-22-owner`). The dispatcher's kickoff reads `/implement-spec ABC-22 subagents — started by …`. `<tingfinn>` is `<pb skills>/herr-nilsson/tingfinn.sh` (`<pb skills>` is this skill's parent folder), run from the checkout.
 
+## Say what you wait for
+
+pb's `attention` counts a session that ended its turn and says nothing as waiting for the user. So before you end a turn
+that waits for CI, the merge train or another session (a ticket agent's report, herr-nilsson's `decided:`), run
+`attention declare other '<what you wait for>'`; a step of the user's is `attention declare user '<the step>'`. A
+declaration ends when your next turn starts: woken and still waiting → declare again. A `waiting:`, `decide:` or `stuck:`
+mail to herr-nilsson, a queueing by the ready gate and `merge-train.sh enqueue` declare for you.
+
 ## /implement-spec
 
 **Mode: `subagents`, `window` or `owner`**, taken from the arguments. `owner` is an internal marker that only the **window** launch below sets; a user's `window` never makes the current session the owner. Outside herdr (`HERDR_ENV` is not `1`) the mode is always `subagents`. Inside herdr with neither `subagents` nor `window` given (and not started for herr-nilsson, below), ask once with one AskUserQuestion card: _Subagents_ (Recommended: this session owns the spec and runs each ticket in a background subagent) or _New window_ (a new herdr workspace holds a spec-owner agent and one tab per ticket).

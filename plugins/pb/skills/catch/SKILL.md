@@ -29,7 +29,6 @@ Done when every item sits in exactly one theme.
 For each theme, in the listed order, moving to the next as soon as one is published:
 
 1. **Grill** it: use the `grilling` skill and follow it, scoped to this theme's items, using the Explore findings as facts.
-2. **Spec**: ask the user to type `/to-spec` for this theme, then follow it. It is user-only, so the `Skill` tool cannot run it.
-3. **Tickets**: ask the user to type `/to-tickets`, then follow it, breaking that spec into tickets.
+2. **Publish**: run `spec-n-ticket` with the `Skill` tool for this theme. Its closing card is the confirmation `grilling` asks for.
 
-Done when every theme has a published spec and its tickets. Close with one line per theme: the spec link and its ticket links.
+Done when every theme has a published spec and its tickets, or the user chose to publish nothing for it. Close with one line per theme: the spec link and its ticket links, or "not published".

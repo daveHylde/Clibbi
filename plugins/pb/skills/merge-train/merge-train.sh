@@ -6,7 +6,8 @@
 #   merge-train.sh enqueue <N> [--notify <herdr agent>] [train options]
 # Run from the repo's checkout. The train writes one log line per round to stdout.
 # enqueue turns on squash auto-merge for PR N, records its --notify as the PR's report target, and
-# starts the train in the background (train options passed on, log in the state dir) if none runs.
+# starts the train in the background (train options passed on, log in the state dir) if none runs. In a herdr pane
+# it also declares to pb's attention that the session waits for the train.
 # A PR is pulled from the train (auto-merge off) and reported when it:
 #   - fails a check twice on one head commit level with main (the first failure reruns the failed jobs once);
 #   - conflicts with main (DIRTY);
@@ -53,6 +54,8 @@ if [ "$cmd" = enqueue ]; then
   [ -n "$notify" ] && echo "$pr $notify" >>"$state/targets"
   # Tracked now, so the train reports the merge even if the PR never shows up in its queue.
   touch "$state/tracked"; grep -qx "$pr" "$state/tracked" || echo "$pr" >>"$state/tracked"
+  # The session that queued it waits for the train, not the user (pb's attention); best effort.
+  "$(dirname "$mail")/../../bin/attention" declare other "the merge train lands #$pr" >/dev/null 2>&1 || true
   if flock -n "$state/lock" true; then
     nohup "$0" "${train_args[@]}" >>"$state/train.log" 2>&1 </dev/null &
     echo "queued #$pr; started the train (pid $!, log $state/train.log)"

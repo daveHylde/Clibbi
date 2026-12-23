@@ -18,6 +18,9 @@ Running the real thing (or following the repo's named proveItWorks skill) to sho
 The plugin that runs verification and code review when a task ends.
 _Avoid_: verify gate (its former name)
 
+**Waiting on the user**:
+A session that goes no further until the user acts: a question or permission dialog is open, or its turn is over or broken off and nothing else is going to take it on. Not waiting: a session still working, one waiting for something else (CI, the merge train, another session, its own running job), and one that is finished.
+
 **Board**:
 One list of a repo's issues grouped by priority, one row per issue.
 

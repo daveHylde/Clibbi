@@ -141,3 +141,39 @@ test_wait_with_seconds_gives_up_silently_without_mail() {
   "$MAIL" send spec4-owner "from herr-nilsson-r: go"
   expect_eq "$(timeout 10 "$MAIL" wait spec4-owner 5)" "from herr-nilsson-r: go"
 }
+
+# send_as TEXT [TO]: a session in pane w1:p2 mails TEXT to TO; prints what it has declared after.
+send_as() {
+  HERDR_PANE_ID=w1:p2 CLAUDE_CODE_SESSION_ID=s1 "$MAIL" send "${2-herr-nilsson-r}" "$1" >/dev/null 2>&1
+  declared w1:p2 s1
+  rm -rf "$T/state/pb"
+}
+
+test_a_waiting_mail_declares_the_user_and_decide_and_stuck_declare_herr_nilsson() {
+  setup_mail
+  HERDR_PANE_ID=w1:p1 "$MAIL" claim herr-nilsson-r
+  expect_eq "$(send_as 'from kid: waiting: run the wizard')" "user: from kid: waiting: run the wizard"
+  expect_eq "$(send_as 'waiting: sign it')" "user: waiting: sign it"
+  expect_eq "$(send_as 'from kid: decide: merge #4?')" "other: from kid: decide: merge #4?"
+  expect_eq "$(send_as 'from kid: stuck: no token')" "other: from kid: stuck: no token"
+  expect_empty "$(send_as 'from kid: done: #4 merged')"
+  expect_empty "$(send_as 'from kid: merged the waiting: line')"
+  expect_empty "$(send_as 'from herr-nilsson-r: waiting: on you' kid9)"
+}
+
+test_a_waiting_mail_prompted_into_a_pane_declares_too() {
+  setup_mail
+  expect_eq "$(send_as 'from kid: waiting: a')" "user: from kid: waiting: a"
+  printf '#!/bin/bash\nexit 3\n' >"$T/bin/herdr"
+  expect_empty "$(send_as 'from kid: waiting: b')"
+}
+
+test_send_works_outside_herdr_and_when_declaring_fails() {
+  setup_mail
+  HERDR_PANE_ID=w1:p1 "$MAIL" claim herr-nilsson-r
+  OUT=$("$MAIL" send herr-nilsson-r "waiting: a" 2>&1) || fail "send outside herdr failed: $OUT"
+  expect_empty "$OUT"
+  printf '#!/bin/bash\nexit 1\n' >"$T/bin/herdr"
+  OUT=$(HERDR_PANE_ID=w1:p2 "$MAIL" send herr-nilsson-r "waiting: b" 2>&1) || fail "send with no session failed: $OUT"
+  expect_empty "$OUT"
+}

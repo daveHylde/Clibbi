@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.37.0 - 2026-12-23
+
+- A grilling (`grill-me`, `grill-with-docs`) ends by itself: `spec-n-ticket` for a change to a repo with an issue
+  tracker, else a question card about what comes next.
+- `spec-n-ticket` shows one closing card (decisions, tickets with blockers, human verification; publish, change or
+  publish nothing) and on the go publishes without another stop. `to-spec` and `to-tickets` ask their own questions
+  only when typed on their own.
+- The model can call `spec-n-ticket`, `to-spec` and `to-tickets`, on an explicit request or at the end of a grilling.
+  `catch` runs `spec-n-ticket` per theme, and herr-nilsson's grilling kickoff no longer names it.
+- `attention` lists the Claude sessions in herdr that wait for the user, since when and for what (`--json` too), and
+  `attention declare user|other <line>` says what a session waits for until its next turn. New hooks record each
+  pane's turns, open questions and permission dialogs.
+- A herdr popup, without sound, when a session has waited a minute, and every 30 minutes until the wait ends; none
+  about the focused pane. One watcher per herdr server, started by the hooks and ending with the last Claude session,
+  sends one popup for everything due. A session without a name is called by its workspace and tab.
+- Code declares waits: a `waiting:` mail to herr-nilsson declares the user, `decide:` and `stuck:` declare
+  herr-nilsson, `merge-train.sh enqueue` and the ready gate's `queued` declare the train. `spec-owner`, `spec-branch`,
+  `merge-train` and `shippediduda` say to declare before ending a turn that waits for something else.
+- herr-nilsson's own session waits for the user only while its decisions file has an item in `waiting`.
+- One source of pings: herr-nilsson no longer pings about its queue (an `incident:` still does) and can list who waits.
+
 ## 0.36.0 - 2026-12-23
 
 - herr-nilsson: the dispatcher starts, follows and restarts Track issues as it does GitHub ones. A plan item's issue is

@@ -116,4 +116,5 @@ if [ -n "$ask" ]; then
 fi
 
 gh pr merge "$pr" --squash --auto >/dev/null || { echo "gh pr merge $pr --squash --auto failed" >&2; exit 2; }
+"$here/../../bin/attention" declare other "the merge train lands #$pr" >/dev/null 2>&1 || true
 echo "queued #$pr: auto-merge on; the merge train lands it"
