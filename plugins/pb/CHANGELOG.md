@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.41.1 - 2026-12-23
+
+- wizard: a running step is no longer reported as "cut off: its shell is gone" when `COLUMNS` is set to a narrow width.
+
 ## 0.41.0 - 2026-12-23
 
 - `spec-owner`: a ticket agent runs its final check in the foreground, or ends its turn only with a job that wakes it;
