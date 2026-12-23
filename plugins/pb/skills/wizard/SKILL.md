@@ -1,44 +1,56 @@
 ---
 name: wizard
-description: Generate an interactive bash wizard that walks a human through steps only they can perform. Use when provisioning infrastructure, setting up credentials or CI secrets, walking an unfamiliar third-party dashboard, or running a one-off migration or cutover. Don't invoke this for steps the agent can perform itself.
+description: An agent-driven wizard in its own herdr tab, leading the user through steps that need them. Use when provisioning infrastructure, setting up credentials or CI secrets, walking an unfamiliar third-party dashboard, having the user verify a change, running a one-off migration or cutover, or resuming or listing wizards. Don't invoke this for steps the agent can perform itself.
 ---
 
 # Wizard
 
-A **wizard** is a bash script that walks a human, step by step, through a manual procedure that's tedious to do by hand and tedious to re-explain to an AI every time. It opens each URL, says exactly what to click and copy, captures the values, writes them where they belong (`.env`, GitHub secrets), confirms at every stage, and shows how many stages are left. It might configure third-party services, run a one-off migration, or move the project from one state to another.
+A **wizard** is a procedure that needs the user, run by a Sonnet session of its own in the herdr tab `wizard:<slug>`:
+the plan and its progress top right, a shell where commands run and the user types, bottom right. The user approves the
+plan there, then the session runs it step by step, ticks a step only when it is verified, and mails you how it ended.
+You write the brief and the plan; `wizard.sh`, next to this file, does the rest (run it with `bash`).
 
-The delightful UX is already solved by [template.sh](template.sh): stage-by-stage progress, confirmation gates, cross-platform URL opening (including WSL), hidden secret entry, idempotent `.env` upserts, `gh secret`/`gh variable` writes, and a closing summary. **Your job is only to scope the procedure and author its stages.** The library above the `STAGES` marker is identical in every wizard; that consistency is the point: never hand-edit it.
+**Outside herdr** (`HERDR_ENV` is not `1`) start nothing: tell the user that the wizard needs herdr, and give the steps
+as a numbered list, one action each. For a secret, say where the user puts it; its value stays out of this chat.
 
-A wizard is ephemeral by default: built for one run, saved to a scratch or `scripts/` path, deleted when the job's done. Commit it only when the user wants a repeatable setup path that should live in the repo.
+## 1. Write the brief and the plan
 
-## Process
+Read the repo first (`.env*`, `README`, CI workflows, the diff), so that every step is concrete: a URL, a command, what
+to click, what the user should see. A step you do not know is one to look up or ask about.
 
-### 1. Scope the procedure
+- **Brief** (`brief.md`): the goal, the background the session needs without your conversation, and what to hear back:
+  the facts the outcome line must carry (public values only).
+- **Plan** (`plan.json`): its fields, step kinds and secret sinks are listed at the top of `wizard.sh`.
+  - One action per numbered line: each step's `instruction` asks for one thing.
+  - Preflight first: steps that check tools, access and sign-ins come before the first step that changes anything.
+  - Each YubiKey touch is its own step, its instruction saying when to touch and why.
+  - What you could run yourself is a `command` step, not a `human` one. Give each step a `verify` wherever its result
+    can be checked.
+  - Cleanup a step leaves (shred a key backup, revoke a temporary token) is a step of its own, verified gone.
+  - The password manager and its master password are refused: name the entry and field, and use a `secret` step.
 
-Work out every manual step the human must take and every value that gets captured along the way. Read the repo first, don't ask cold:
+## 2. Start it
 
-- For setup: `.env`, `.env.example`, `.env.*`, `README`, `docker-compose*`, framework config, and `.github/workflows/*` (every `secrets.*` / `vars.*` reference is a value the wizard must produce).
-- For a migration or transition: the current state, the target state, and the irreversible actions between them.
+Name the inbox that is to hear how it ends: the one you already claimed, else claim
+`caller-<your pane id, : written as ->` with `<mail>`, which is `../herr-nilsson/mail.sh` from this file. From the
+directory the commands run in:
 
-Then show the user the ordered list of stages and the values each produces, and confirm: they may add, drop, or reorder.
+```bash
+bash <mail> claim <inbox>    # only an inbox you have not claimed yet
+bash <skill dir>/wizard.sh start <brief.md> <plan.json> <inbox>
+```
 
-**Done when:** every stage is named in order, and for each captured value you know (a) where the human gets it, (b) where it's written (`.env`, a GitHub secret, both, or nowhere; some stages are pure actions), and (c) whether it's secret (hidden entry) or public.
+It prints the tab's name and the state directory. Keep one `bash <mail> wait <inbox>` running as a background Bash, tell
+the user which tab to go to, and end your turn. `bash <mail> send wizard-<slug> '<text>'` adds information while it
+runs; it approves nothing.
 
-### 2. Map each stage's journey
+## 3. How it ends
 
-For each stage, write the precise path a human follows: which URL to open, what to do there, where a value is shown, which variable it fills: e.g. "Dashboard → Developers → API keys → Reveal test key → copy". Where you don't actually know the current UI or the exact command, say so and ask the user or check the docs: never invent steps that may not exist.
+- **`done: wizard <slug>: <outcome>`**: check what you can yourself (`gh secret list`, the page, the PR), then close its
+  tab: `herdr tab close "$(jq -r .tab <state dir>/panes.json)"`.
+- **`aborted: wizard <slug> at step <id>: <reason>`**: it is over. Check what the steps before `<id>` changed, close the
+  tab, and go on from the reason: a new wizard holds only what is left.
+- **`stopped: wizard <slug>: …`**: unfinished, its tab or plan view closed. `bash <skill dir>/wizard.sh resume <slug>`
+  opens it again where it was; when it refuses, do what it says. It can arrive more than once.
 
-**Done when:** every stage traces to concrete instructions a stranger could follow.
-
-### 3. Author the wizard
-
-Copy `template.sh` to the target path. Replace the example stage with one `stage` per step, in dependency order. Use the library helpers: `stage`, `say`/`step`, `open_url`, `ask`/`ask_secret`, `write_env`, `set_secret`/`set_var`, `pause`/`confirm`. Set `TOTAL_STAGES` to the number of stages you wrote.
-
-Hold the bar the template sets: open the URL before asking for its value, use `ask_secret` for anything secret, `write_env` every persisted value, `set_secret` only the values CI actually needs, and `confirm` before any irreversible action. Each `stage` clears the screen so only the current step is visible: keep a stage to one focused task so nothing the human needs scrolls away. Don't touch the library above the marker.
-
-### 4. Verify and hand off
-
-- `bash -n <script>`; run `shellcheck` if available.
-- `chmod +x <script>`.
-- Don't run it end-to-end yourself: it opens browsers and blocks on human input. Trace it statically instead: every value from step 1 is captured and lands where step 1 said, and every `set_secret` name exactly matches a `secrets.*` reference in CI.
-- Tell the user how to run it. If it's a repeatable setup path, commit it and link it from the README so the next person runs the script instead of asking an AI.
+`bash <skill dir>/wizard.sh list` shows each wizard's progress and state.
