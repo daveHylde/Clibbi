@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.39.0 - 2026-12-23
+
+- `herr-nilsson` starts and reads tingfinn with `--attention`, so the board's Waiting on you shows every session of
+  the repo that waits for the user. Needs tingfinn 1.3.0.
+
 ## 0.38.0 - 2026-12-23
 
 - `code-review` and `shippediduda` say that a large follow-up is reviewed again (done-gate's `rereviewLines`).

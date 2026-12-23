@@ -2,6 +2,7 @@ package dash
 
 import (
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -22,11 +23,12 @@ import (
 // status.json and needs-triage issues.
 
 // Refresh cadence: files are checked every tick and redraw on change; herdr
-// on this machine every ovLocalEvery ticks, other machines and GitHub every
-// ovSlowEvery ticks.
+// on this machine every ovLocalEvery ticks, attention, which takes about half a
+// second of CPU, every ovAttnEvery, other machines and GitHub every ovSlowEvery.
 const (
 	ovTick       = time.Second
 	ovLocalEvery = 5
+	ovAttnEvery  = 15 // a multiple of ovLocalEvery
 	ovSlowEvery  = 30
 )
 
@@ -43,6 +45,10 @@ type ovState struct {
 
 	capLine, capErr  string // capacity.sh's line, or why it failed
 	capHold, busyCap bool
+
+	waiters  []nilsson.Session // who attention last listed
+	attnErr  string
+	busyAttn bool
 
 	tabs     map[string][]nilsson.Tab // by machine label, "" = this machine
 	herdrErr map[string]string        // by machine label; "machines" = the machine list
@@ -132,6 +138,9 @@ func (m *Model) ovLoad(local, slow bool) tea.Cmd {
 				return nil
 			})
 		})
+	}
+	if slow || local && m.ov.ticks%ovAttnEvery == 0 {
+		cmds = append(cmds, m.attentionLoad())
 	}
 	if slow {
 		m.ov.slowAt = time.Now()
@@ -389,34 +398,45 @@ func (m *Model) ovRows(w int, snap bool) []ovRow {
 		b.line("mode", mode, dim)
 	}
 
-	// 2. Waiting on you: the decisions file's items, top first, then what herdr shows
-	// live that it has not listed yet (blocked agents, open wizard tabs).
+	// 2. Waiting on you: the decisions file's items, in its order, then the
+	// sessions attention detects, then what only herdr's tabs show.
 	var waiting []nilsson.Waiting
 	if d != nil {
 		waiting = d.Waiting
 	}
-	live := m.liveWaiting(waiting)
-	if d != nil || len(live) > 0 {
-		if n := len(waiting) + len(live); n > 0 && !snap {
+	tabs := make([]*nilsson.Tab, len(waiting))
+	covered := map[string]bool{} // this machine's tabs that already have a row
+	for i, wt := range waiting {
+		tabs[i] = m.findTab(wt.Machine, wt.Tab)
+		if tabs[i] != nil && wt.Machine == "" {
+			covered[tabs[i].ID] = true
+		}
+	}
+	sessions := m.detectedWaiting(len(waiting), covered)
+	for _, s := range sessions {
+		covered[s.tab.ID] = true
+	}
+	live := slices.DeleteFunc(m.liveWaiting(waiting), func(l liveWait) bool {
+		return l.wait.Machine == "" && covered[l.tab.ID]
+	})
+	n := len(waiting) + len(sessions) + len(live)
+	// Only the screen has a status line to say that attention failed.
+	failed := snap && m.ov.attnErr != ""
+	if d != nil || n > 0 || failed {
+		if n > 0 && !snap {
 			b.headSt(fmt.Sprintf("▶ Waiting on you · %d", n), waitSt)
 		} else {
 			b.head("Waiting on you")
 		}
-		if len(waiting) == 0 && len(live) == 0 {
-			b.line("wait-none", "nothing waits on you", okSt)
+		if failed {
+			b.line("attention-err", m.ov.attnErr, errSt)
 		}
-		for i := range live {
-			lw := live[i]
-			place := fmt.Sprintf("[%d] %s", lw.tab.Pos, lw.tab.Label)
-			if lw.wait.Machine != "" {
-				place = lw.wait.Machine + " " + place
-			}
-			b.item(ovRow{key: "live-wait:" + lw.wait.Machine + ":" + lw.tab.ID, tab: lw.tab, wait: &lw.wait, machine: lw.wait.Machine},
-				"▶ "+place+": "+lw.wait.What, "live from herdr; not on the decisions file yet")
+		if n == 0 {
+			b.line("wait-none", "nothing waits on you", okSt)
 		}
 		for i := range waiting {
 			wt := waiting[i]
-			t := m.findTab(wt.Machine, wt.Tab)
+			t := tabs[i]
 			place := wt.Tab
 			if t != nil {
 				place = fmt.Sprintf("[%d] %s", t.Pos, t.Label)
@@ -435,6 +455,19 @@ func (m *Model) ovRows(w int, snap bool) []ovRow {
 			}
 			b.item(ovRow{key: fmt.Sprintf("wait:%s:%s:%s", wt.Machine, wt.Tab, wt.What), tab: t, wait: &wt},
 				"▶ "+place+": "+wt.What, note)
+		}
+		for _, s := range sessions {
+			b.item(ovRow{key: "session:" + s.Pane, tab: &s.tab}, "▶ "+s.place()+": "+s.About,
+				s.Kind+" · waited "+relTime(time.Unix(s.Since, 0)))
+		}
+		for i := range live {
+			lw := live[i]
+			place := fmt.Sprintf("[%d] %s", lw.tab.Pos, lw.tab.Label)
+			if lw.wait.Machine != "" {
+				place = lw.wait.Machine + " " + place
+			}
+			b.item(ovRow{key: "live-wait:" + lw.wait.Machine + ":" + lw.tab.ID, tab: lw.tab, wait: &lw.wait, machine: lw.wait.Machine},
+				"▶ "+place+": "+lw.wait.What, "live from herdr; not on the decisions file yet")
 		}
 	}
 
