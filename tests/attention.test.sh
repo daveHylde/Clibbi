@@ -356,3 +356,33 @@ test_a_newer_plugin_takes_the_watch_over() {
   eventually '[ "$(running_version)" = 99.0.0 ] && [ "$(watchers)" = 1 ]'
   [ "$(running_pid)" != "$old" ] || fail "same watcher"
 }
+
+# herr-nilsson's session and its decisions file; HOME is the test's own, never this machine's.
+as_herr_nilsson() { # as_herr_nilsson WAITING-JSON
+  export HOME="$T/home"
+  mkdir -p "$HOME/.claude/herr-nilsson"
+  echo "{\"waiting\": $1}" >"$HOME/.claude/herr-nilsson/o_Itf.Toll.decisions.json"
+  jq '.result.agents[0].name = "herr-nilsson-itf-toll"' "$T/agents.json" >"$T/a" && mv "$T/a" "$T/agents.json"
+}
+
+test_herr_nilsson_waits_for_the_user_only_while_its_queue_has_an_item() {
+  setup_attention; prompt; ATTENTION_NOW=1200 stop "Queue is empty."
+  as_herr_nilsson '[]'
+  quiet
+  as_herr_nilsson '[{"what": "merge #4?", "since": 1}, {"what": "sign"}]'
+  list
+  expect_eq "$(jq -c '.[] | {kind, about, since}' <<<"$OUT")" '{"kind":"queue","about":"merge #4?","since":1200}'
+  "$ATTENTION" declare other "the merge train lands #4" || fail "declare failed"
+  waits "queue: merge #4?"
+  herdr_shows working
+  as_herr_nilsson '[{"what": "merge #4?"}]'
+  quiet
+}
+
+
+test_a_session_that_mailed_waiting_waits_with_that_text_despite_a_dev_server() {
+  setup_attention; prompt
+  CLAUDE_CODE_SESSION_ID=$SID "$REPO/plugins/pb/skills/herr-nilsson/mail.sh" send herr-nilsson-r "from kid: waiting: run the wizard" >/dev/null 2>&1
+  stop "Waiting." "$(shell_task 'npm run dev')"
+  waits "declared: from kid: waiting: run the wizard"
+}

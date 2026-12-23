@@ -37,7 +37,8 @@ When `main` moves and the spec branch conflicts or falls far behind, merge `orig
 
 When every ticket is landed (or `wontfix`), run the spec's single code review: on the spec branch, end a turn with a final `CODE REVIEW` line (or `/code-review`); from another checkout, check the spec branch out in a worktree and name it: `CODE REVIEW spec/...`. Never launch reviewers by hand. The done gate runs the check and names the reviewers over the whole branch since its fork point; tickets get no review of their own. Its findings go to one fresh implementer, whose fixes land as further commits on the spec branch. Then `gh pr ready <spec-pr>` — the one notification to reviewers, and the point where full CI runs if the repo skips drafts. Wait for CI in one background job, never sleep or watch rounds across turns: start
 `env -u HERDR_PANE_ID setsid nohup <skill dir>/../herr-nilsson/ci-watch.sh <spec-pr> >/dev/null 2>&1 &`, then run
-`<skill dir>/../herr-nilsson/ci-watch.sh --wait <spec-pr> 2400` as a background Bash (`run_in_background`) and end
+`<skill dir>/../herr-nilsson/ci-watch.sh --wait <spec-pr> 2400` as a background Bash (`run_in_background`), run
+`attention declare other 'CI on #<spec-pr>'` (again after any wake that leaves you still waiting) and end
 your turn: its exit wakes you with the exit code (0 is green) and gh's errors. A red whose error is a network error
 such as `TLS handshake timeout` is GitHub unreachable, not a CI result: wait until `gh api zen` answers (30s apart, six
 tries), then start the watch again; a third network failure in a row is a blocker. Red → `gh pr checks <spec-pr>`

@@ -37,7 +37,7 @@ func main() {
 	script := fs.String("train", "", "merge-train.sh to run as this board's child, reporting each PR to its owning session, else herr-nilsson (run from the repo's checkout)")                  // coverage-ignore: main has no test
 	dispatch := fs.String("dispatch", "", "herr-nilsson's dispatch.sh to run as this board's child, starting the plan's work (needs --decisions and --sessions; run from the repo's checkout)") // coverage-ignore: main has no test
 	capacity := fs.String("capacity", "", "herr-nilsson's capacity.sh: show the machine's capacity line on the board")                                                                          // coverage-ignore: main has no test
-	remind := fs.Duration("remind", dash.DefaultRemind, "re-ping the user about the top waiting item this often; 0 = never")
+	fs.String("remind", "", "ignored: the board sends no reminders (pb's attention pings)")
 	_ = fs.Parse(args)
 
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
@@ -56,7 +56,6 @@ func main() {
 		fmt.Print(m.Snapshot())
 		return
 	}
-	m.Remind = *remind
 	p := tea.NewProgram(m, tea.WithAltScreen())
 	stopTrain, stopDispatch := func() {}, func() {} // coverage-ignore: main has no test
 	if *script != "" {

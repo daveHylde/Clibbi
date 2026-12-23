@@ -15,6 +15,11 @@
 - A herdr popup, without sound, when a session has waited a minute, and every 30 minutes until the wait ends; none
   about the focused pane. One watcher per machine, started by the hooks and ending with the last Claude session, sends
   one popup for everything due. A session without a name is called by its workspace and tab.
+- Code declares waits: a `waiting:` mail to herr-nilsson declares the user, `decide:` and `stuck:` declare
+  herr-nilsson, `merge-train.sh enqueue` and the ready gate's `queued` declare the train. `spec-owner`, `spec-branch`,
+  `merge-train` and `shippediduda` say to declare before ending a turn that waits for something else.
+- herr-nilsson's own session waits for the user only while its decisions file has an item in `waiting`.
+- One source of pings: herr-nilsson no longer pings about its queue (an `incident:` still does) and can list who waits.
 
 ## 0.35.0 - 2026-12-23
 

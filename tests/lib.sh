@@ -4,6 +4,13 @@
 REPO=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 # pb's hooks start a watcher that pings through herdr: never against this machine's. A test of the watcher sets 1.
 export ATTENTION_WATCH=0
+# mail.sh and merge-train.sh declare waits for the pane that runs them: never for this machine's.
+unset HERDR_PANE_ID CLAUDE_CODE_SESSION_ID
+
+# declared PANE SESSION: what that session declared to pb's attention, as "<for>: <line>"; "" when nothing.
+declared() {
+  jq -r '.declared // empty | "\(.for): \(.about)"' "$XDG_STATE_HOME/pb/attention/$1/$2.json" 2>/dev/null
+}
 
 # run_hook PLUGIN EVENT [MATCH] <<<stdin-json   (a here-string, not a pipe: a pipe runs it in a subshell)
 # Runs every command hooks.json declares for EVENT, as Claude Code would: a group with no matcher

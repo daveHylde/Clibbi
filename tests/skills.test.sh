@@ -197,7 +197,7 @@ test_herr_nilsson_is_the_users_pa_and_does_no_work() {
   grep -qF 'through one read-only background subagent of your own' <<<"$flat" || fail "herr-nilsson's subagent use is unbounded"
   grep -qF 'makes only **executive decisions**' <<<"$flat" || fail "herr-nilsson hands the user calls it can make"
   grep -qF 'The only message paths: user ↔ you ↔ sessions' <<<"$flat" || fail "no org chart"
-  grep -qF '**Only you notify the user.**' <<<"$flat" || fail "others may notify the user"
+  grep -qF '**Sessions never ask the user or send them a notification themselves**' <<<"$flat" || fail "sessions may notify the user"
   grep -qF 'herdr agent rename "$HERDR_PANE_ID" herr-nilsson-<repo>' "$f" || fail "herr-nilsson does not rename itself"
   grep -qF 'in a pane other than yours' "$f" || fail "herr-nilsson does not refuse a second herr-nilsson"
   for s in 'Merge train' 'Cleanup' 'Drive' 'Ticket tabs' 'Capacity'; do
@@ -215,7 +215,10 @@ test_herr_nilsson_takes_the_user_through_one_item_at_a_time() {
   grep -qF '**Nothing waits** (the queue is empty) → offer the user triage in one `AskUserQuestion` call' <<<"$flat" || fail "idle does not offer triage"
   grep -qF 'stale ready-for-agent ones' <<<"$flat" || fail "idle triage skips stale ready-for-agent issues"
   grep -qF '**You tell the user only what has CEO value**' <<<"$flat" || fail "herr-nilsson passes routine on to the user"
-  grep -qF 'from empty to non-empty' <<<"$flat" || fail "herr-nilsson pings per item"
+  grep -qF 'you send none for the queue' <<<"$flat" || fail "herr-nilsson pings about its queue"
+  grep -qF '<skill dir>/../../bin/attention' "$f" || fail "herr-nilsson cannot tell who waits"
+  expect_eq "$(grep -c 'herdr notification show' "$f")" 1
+  grep -F 'herdr notification show' "$f" | grep -qF '**`incident:`**' || fail "the one ping is not the incident's"
   grep -qF '⚑ <n> waiting on you, now:' "$f" || fail "no waiting line"
 }
 
@@ -302,7 +305,6 @@ test_tingfinn_keys_send_the_user_to_herr_nilsson_and_enqueue_through_the_gate() 
   grep -qF '| `M` | Message herr-nilsson about the selected row' "$readme" || fail "M does not go to herr-nilsson"
   grep -qF '| `N` |' "$readme" && fail "tingfinn README still lists N"
   grep -qF 'ready-gate.sh --yes <N>' "$readme" || fail "e does not run the ready gate"
-  grep -qF -- '--remind <duration>' "$readme" || fail "README lacks --remind"
   grep -qF 'tingfinn snapshot' "$readme" || fail "README lacks snapshot"
   grep -qF 'user about <what> (<row>)' "$f" || fail "herr-nilsson does not handle M"
   grep -qF 'user answers ▶ <tab>: <what>' "$f" || fail "herr-nilsson does not handle a"
@@ -372,4 +374,12 @@ test_spin_up_local_offers_a_herdr_tunnel_over_ssh() {
   grep -qF 'ExitOnForwardFailure=yes' "$up" || fail "spin-up-local's tunnel hides a failed forward"
   grep -qF '$state/tunnel' "$up" || fail "spin-up-local does not record the tunnel"
   grep -qF 'tab close' "$down" || fail "stop-local leaves the tunnel open"
+}
+
+test_skills_say_to_declare_before_ending_a_turn_that_waits() {
+  local s
+  for s in spec-owner spec-branch merge-train shippediduda; do
+    grep -qF 'attention declare other' "$SKILLS/$s/SKILL.md" || fail "$s never declares a wait"
+    tr '\n' ' ' <"$SKILLS/$s/SKILL.md" | grep -qE 'after (a|any) wake|[Ww]oken and still waiting' || fail "$s does not declare again after a wake"
+  done
 }

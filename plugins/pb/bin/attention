@@ -167,8 +167,18 @@ labels() {
       | from_entries' 2>/dev/null || echo '{}'
 }
 
+# herr-nilsson's own session waits for the user while its decisions file has an item in `waiting`, else for mail.
+queue() { # queue <agent-name>: that herr-nilsson's first waiting item; "" when its queue is empty
+  local file repo
+  for file in "$HOME"/.claude/herr-nilsson/*_*.decisions.json; do
+    repo=${file##*/} repo=${repo%.decisions.json}
+    [ "$("${BASH_SOURCE[0]%/*}/../skills/herr-nilsson/name.sh" "${repo#*_}")" = "$1" ] || continue
+    jq -r '.waiting[0] // empty | .what // "an item in the queue"' "$file" 2>/dev/null
+  done | head -n 1
+}
+
 waiting() { # waiting <agent-list>: the waiting sessions, as a JSON array
-  local list=$1 agent pane sid file names='{}'
+  local list=$1 agent pane sid file name queue names='{}'
   jq -e 'any(.result.agents[]; .agent == "claude" and .name == null)' <<<"$list" >/dev/null && names=$(labels)
   prune
   while IFS= read -r agent; do
@@ -177,14 +187,17 @@ waiting() { # waiting <agent-list>: the waiting sessions, as a JSON array
     safe_pane "$pane" || continue
     if safe_session "$sid"; then file="$root/$pane/$sid.json"
     else file=$(ls -t "$root/$pane"/*.json 2>/dev/null | head -n 1); fi
-    jq -cn --argjson agent "$agent" --argjson record "$(record "${file:-/dev/null/none}")" '{$agent, $record}'
+    name=$(jq -r '.name // empty' <<<"$agent") queue=null
+    [[ $name != herr-nilsson-* ]] || queue=$(queue "$name" | jq -Rs 'rtrimstr("\n")')
+    jq -cn --argjson agent "$agent" --argjson record "$(record "${file:-/dev/null/none}")" --argjson queue "$queue" \
+      '{$agent, $record, $queue}'
   done < <(jq -c '.result.agents[] | select(.agent == "claude")' <<<"$list") |
     jq -cs --argjson now "$now" --argjson names "$names" '
       def oneline: gsub("\\s+"; " ") | sub("^ "; "") | sub(" $"; "") | .[0:200];
       def lastline: [split("\n")[] | oneline | select(. != "")] | last // "";
       def listener: (.command // "") | test("mail\\.sh[\"'\'']?\\s+wait(\\s|$)");
       # The first rule that fits decides.
-      def waiting($r):
+      def waiting($r; $queue):
         if .agent_status == "blocked" then
           if $r.question then {kind: "question", since: $r.question.at, about: $r.question.text}
           else {kind: "permission", since: ($r.permission.at // $r.at // $now),
@@ -194,17 +207,19 @@ waiting() { # waiting <agent-list>: the waiting sessions, as a JSON array
           or ($r.turn | not) then empty
         elif $r.declared.for == "user" then
           {kind: "declared", since: (if $r.turn == "started" then $r.declared.at else $r.at end), about: $r.declared.about}
+        elif $queue != null and $r.turn == "ended" then
+          if $queue == "" then empty else {kind: "queue", since: $r.at, about: $queue} end
         elif $r.declared then empty
         elif $r.turn == "ended" and ($r.last | lastline | gsub("^[*`_ ]+|[*`_ ]+$"; "")) == "⚑ All done, delete session" then empty
         elif any($r.tasks[]?; listener | not) or ($r.crons // [] | length) > 0 then empty
         elif $r.turn == "ended" then {kind: "ended", since: $r.at, about: ($r.last | lastline)}
         else {kind: "broken off", since: $r.at, about: ($r.last // "interrupted")} end;
-      [.[] | .record as $r | .agent
+      [.[] | .record as $r | .queue as $queue | .agent
         | {name: (.name // "\($names[.workspace_id] // .workspace_id) / \($names[.tab_id] // .tab_id)"),
             workspace: .workspace_id, tab: .tab_id, pane: .pane_id}
           + {session: (.agent_session.value // ""), focused: (.focused == true)}
           # Which wait this is. since falls back to now for a dialog with no record, so the stamp does not use it.
-          + (.agent_status as $status | waiting($r) | {since, kind, about: (.about | oneline),
+          + (.agent_status as $status | waiting($r; $queue) | {since, kind, about: (.about | oneline),
               stamp: (if $status == "blocked" then $r.question.at // $r.permission.at // $r.at // 0 else .since end)})]'
 }
 
