@@ -51,6 +51,7 @@ func main() {
 	script := fs.String("train", "", "merge-train.sh to run as this board's child, reporting each PR to its owning session, else herr-nilsson (run from the repo's checkout)")                  // coverage-ignore: main has no test
 	dispatch := fs.String("dispatch", "", "herr-nilsson's dispatch.sh to run as this board's child, starting the plan's work (needs --decisions and --sessions; run from the repo's checkout)") // coverage-ignore: main has no test
 	capacity := fs.String("capacity", "", "herr-nilsson's capacity.sh: show the machine's capacity line on the board")                                                                          // coverage-ignore: main has no test
+	attention := fs.String("attention", "", "pb's bin/attention: the sessions it lists in this repo's workspace show under Waiting on you")                                                     // coverage-ignore: main has no test
 	project := fs.Int("project", 0, "GitHub project Status and Priority are read from (default: the repo's lowest-numbered open one)")
 	fs.String("remind", "", "ignored: the board sends no reminders (pb's attention pings)")
 	_ = fs.Parse(args)
@@ -69,6 +70,7 @@ func main() {
 	client.Project = *project
 	m := dash.New(client, name, *decisions, *sessions)
 	m.CapacityScript = *capacity
+	m.AttentionScript = *attention     // coverage-ignore: main has no test; dash tests set it
 	if err := onBoard(m); err != nil { // coverage-ignore: main has no test; dash tests set the Track source
 		fmt.Fprintln(os.Stderr, "tingfinn:", err)
 		os.Exit(1)
