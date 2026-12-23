@@ -955,6 +955,12 @@ test_a_step_still_running_can_be_waited_on_again_without_running_it_twice() {
   wiz wait 1; [ "$CODE" = 0 ] || fail "wait on an ended step: $CODE: $OUT"
 }
 
+test_a_running_step_is_not_taken_for_dead_when_COLUMNS_is_narrow() {
+  export COLUMNS=20
+  setup_wizard; commands 'sleep 0.5' true; start; approve; run_step 1 0
+  expect_contains "$OUT" "step 1 done"
+}
+
 test_waiting_on_a_failed_step_ends_as_the_run_would() {
   setup_wizard; commands 'exit 7'; start; approve; run_step 1 5
   wiz wait 1; [ "$CODE" = 5 ] || fail "wait: $CODE: $OUT"

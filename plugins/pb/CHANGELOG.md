@@ -24,6 +24,7 @@
   (for instance in `env` in Claude Code's `settings.json`) turns agent slots off.
 - `status` gives the agent slots used.
 - In herdr a waiting agent's pane says what it waits for and how many are ahead.
+- wizard: a running step is no longer reported as cut off when `COLUMNS` is set to a narrow width.
 
 ## 0.40.0 - 2026-12-23
 
