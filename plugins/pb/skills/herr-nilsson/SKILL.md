@@ -108,7 +108,7 @@ Send no mail for an acknowledgement or a status. A session whose last run failed
 
 ## Roll call
 
-The dispatcher mails `new agent <name> in <tab>` once for an agent in the repo's workspace on neither board file. A `grill-<slug>` or `research-<slug>` you started → nothing to do. Any other agent → prompt it once (it has no inbox yet), the only `herdr agent prompt` you send a running session:
+The dispatcher mails `new agent <name> in <tab>` once for an agent in the repo's workspace on neither board file. A `grill-<slug>` or `research-<slug>` you started, or a `wizard-<slug>` → nothing to do. Any other agent → prompt it once (it has no inbox yet), the only `herdr agent prompt` you send a running session:
 
 ```bash
 herdr agent prompt <name> "From herr-nilsson-<repo>: you now report to herr-nilsson-<repo>. First run <mail> claim <name>, your inbox, and keep one <mail> wait <name> running in the background; mail herr-nilsson only decide:, waiting:, stuck: and done: with <mail> send herr-nilsson-<repo> 'from <name>: …', and never ask the user or send them a notification yourself. When your PR is ready, run <merge-train skill dir>/ready-gate.sh <pr> instead of merging; the train mails you merged #N or pulled #N. Reply nothing; carry on."

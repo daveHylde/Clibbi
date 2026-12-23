@@ -74,6 +74,7 @@ scripts_clean() {
   local cwd=$1 text=$2 from=$1 i=0 word prev base file
   local -a words queue=() bases
   local -A seen=()
+  local path magic
   while :; do
     text=${text//'${HOME}'/$HOME} text=${text//'$HOME'/$HOME} text=${text//'~/'/$HOME/}
     mapfile -t words < <(
@@ -86,12 +87,13 @@ scripts_clean() {
       case $word in '' | -*) continue ;; esac
       for base in "${bases[@]}"; do
         # The second try is for "$(dirname "$0")/x.sh", which splits to /x.sh.
-        for file in "$([[ $word == /* ]] && echo "$word" || echo "$base/$word")" "$base/${word#/}"; do
+        [[ $word == /* ]] && path=$word || path=$base/$word # no $(...): a fork per word outlasts the hook
+        for file in "$path" "$base/${word#/}"; do
           [ "$prev" != cd ] || [ ! -d "$file" ] || bases+=("$file")
           [ -f "$file" ] && [ -z "${seen[$file]:-}" ] && grep -Iq . "$file" 2>/dev/null || continue
           [[ $word =~ \.(sh|bash|zsh|fish|py|rb|pl|js|mjs|cjs|ts|ps1)$ || -x $file ]] ||
             [[ $prev =~ (^|/)(bash|sh|zsh|dash|fish|source|\.|exec|python3?|ruby|perl|node|bun|deno|pwsh)$ ]] ||
-            [ "$(head -c 2 "$file")" = '#!' ] || continue
+            { IFS= read -r -N 2 magic <"$file"; [ "$magic" = '#!' ]; } || continue
           seen[$file]=1
           ! grep -qiE "$refused_words" "$file" || { refused_in=$file; return 1; }
           queue+=("$file")
@@ -294,11 +296,12 @@ next_step() {
   done
 }
 
-# Dies unless step ID is the one to run next.
+# Dies unless step ID is the one to run next. After a failed step only one whose fix step is done may still be run: it
+# precedes the failed one, as a re-verify can fail before a later failure.
 in_turn() { # in_turn ID
   local failed next
   failed=$(failed_step)
-  [ -z "$failed" ] || die "step $failed failed: the run has stopped. Only an approved fix step runs, or the failed step is skipped." 4
+  [ -z "$failed" ] || [ -e "$dir/steps/$1.fixed" ] || die "step $failed failed: the run has stopped. Only an approved fix step runs, or the failed step is skipped." 4
   case $(mark "$1") in
     x) die "step $1 is done already" 4 ;;
     -) die "step $1 was skipped" 4 ;;
@@ -418,7 +421,8 @@ record() { # record CMD
   printf '$ %s\n' "$1" | tee -a "$dir/log"
   exec 4> >(sed -u 's/\r$//' >>"$dir/log")
   logger=$!
-  SHELL=$BASH script -qefc "$1" /dev/null | tee /dev/fd/4
+  # Not fd 4: a child that outlives the command would hold the log open, and the wait for the logger with it.
+  SHELL=$BASH script -qefc "$1" /dev/null 4>&- | tee /dev/fd/4
   rc=${PIPESTATUS[0]}
   exec 4>&-
   wait "$logger"

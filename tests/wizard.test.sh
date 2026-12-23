@@ -462,6 +462,24 @@ test_a_plan_whose_step_refers_to_a_refused_script_opens_no_tab() {
   done
 }
 
+test_a_refused_script_known_only_by_its_first_line_is_found() {
+  setup_wizard; printf '#!/bin/sh\nopen x.kdbx\n' >"$T/unlock"; commands 'cat unlock'
+  wiz start "$T/brief.md" "$T/plan.json"
+  [ "$CODE" != 0 ] || fail "accepted"; expect_contains "$OUT" "refused"
+}
+
+# The hook has ten seconds: a fork for each word of a long script takes longer.
+test_the_scan_for_refused_content_forks_nothing_per_word() {
+  eval "$(sed -n '/^scripts_clean() {$/,/^}$/p' "$WIZ")"
+  shells() { # shells TEXT: how many processes of the shell the scan of TEXT takes
+    (refused_words=kdbx; PS4='+$BASHPID '; set -x; scripts_clean "$T" "$1") 2>&1 |
+      grep -oE '^\++[0-9]+ ' | tr -d + | sort -u | wc -l
+  }
+  local few; few=$(shells "one two")
+  [ "$few" -gt 0 ] || fail "nothing was traced"
+  expect_eq "$(shells "one two $(printf 'word%s /word ' {1..50})")" "$few"
+}
+
 test_a_data_file_and_a_clean_script_are_not_refused() {
   setup_wizard
   echo 'never commit a kdbx file' >"$T/README.md"; printf '#!/bin/sh\necho ok\n' >"$T/ok.sh"
@@ -483,6 +501,21 @@ test_a_verify_script_the_command_changed_is_refused_before_it_runs() {
   run_step 1 5
   expect_contains "$OUT" "refused"
   [ ! -e "$T/verified" ] || fail "the verify ran"
+}
+
+test_a_step_ends_with_its_command_and_leaves_a_detached_child_alive() {
+  setup_wizard
+  # The child holds the step's terminal and whatever else the command was handed; it is up before the command ends.
+  printf '%s\n' "echo first" "setsid -f bash -c 'echo \$\$ >child; exec sleep 30'" \
+    "until [ -s child ]; do sleep 0.05; done" "echo last" >"$T/serve.sh"
+  commands 'bash serve.sh'; start; approve
+  trap 'kill "$(cat "$T/child")" 2>/dev/null' EXIT
+  start_wait
+  await test -s "$T/waited"
+  expect_eq "$(cat "$T/waited")" 0
+  kill -0 "$(cat "$T/child")" || fail "the child was not left alive"
+  expect_contains "$(cat "$DIR/log")" $'first\n'
+  expect_contains "$(cat "$DIR/log")" $'last\n=== step 1 end '
 }
 
 # fix_step ID COMMAND: the agent's proposal for the failed step.
@@ -813,6 +846,42 @@ test_a_last_step_that_no_longer_verifies_stops_the_run() {
   fix_step 1a "touch '$T/ok'"; approve_fix; run_step 1a 0
   wiz verify 1; [ "$CODE" = 0 ] || fail "verify: $CODE: $OUT"
   run_step 2 0
+}
+
+# Step 2 has failed, then the re-verify of step 1 before it fails too; the fix step for step 1 is done.
+two_failed() {
+  setup_wizard; commands "echo ran >>'$T/runs'::test -e '$T/ok'" "false" "touch '$T/third'"; touch "$T/ok"; start; approve
+  run_step 1 0; run_step 2 5
+  rm "$T/ok"; closed; resume
+  wiz verify 1; [ "$CODE" = 5 ] || fail "verify: $CODE: $OUT"
+  fix_step 1a "touch '$T/ok'"; approve_fix; run_step 1a 0
+}
+# Step 2 is still failed and still stops the run.
+stopped_at_two() {
+  wiz view; expect_contains "$OUT" "! 2"
+  run_step 2 4; run_step 3 4; expect_contains "$OUT" "step 2 failed"
+  [ ! -e "$T/third" ] || fail "step 3 ran"
+}
+
+test_a_fixed_step_before_a_later_failed_one_is_verified_again() {
+  two_failed
+  wiz verify 1; [ "$CODE" = 0 ] || fail "verify: $CODE: $OUT"
+  expect_eq "$(wc -l <"$T/runs")" 1
+  stopped_at_two
+}
+
+test_a_fixed_step_before_a_later_failed_one_runs_again() {
+  two_failed
+  run_step 1 0
+  expect_eq "$(wc -l <"$T/runs")" 2
+  stopped_at_two
+}
+
+test_a_fixed_step_before_a_later_failed_one_is_skipped_only_with_approval() {
+  two_failed
+  wiz skip 1; [ "$CODE" = 3 ] || fail "skipped: $CODE: $OUT"
+  approve_skip 1; wiz skip 1; [ "$CODE" = 0 ] || fail "skip: $CODE: $OUT"
+  stopped_at_two
 }
 
 test_a_running_marker_left_by_a_reboot_is_cleared_and_the_step_runs_again() {

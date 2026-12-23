@@ -191,6 +191,12 @@ test_user_steps_are_a_wizard_the_owner_writes_itself() {
   true
 }
 
+# A wizard session is its starter's: told to report to herr-nilsson, it would claim its inbox and lose the mail hold.
+test_the_roll_call_leaves_a_wizard_session_alone() {
+  local l; l=$(grep -F '→ nothing to do' "$SKILLS/herr-nilsson/SKILL.md")
+  grep -qF '`wizard-<slug>`' <<<"$l" || fail "the roll call prompts a wizard session: $l"
+}
+
 test_forked_skills_ship_upstream_license_and_attribution() {
   local d="$REPO/plugins/pb"
   grep -q 'Copyright (c) 2026 Matt Pocock' "$d/LICENSE-matt-pocock-skills" || fail "upstream license missing"
