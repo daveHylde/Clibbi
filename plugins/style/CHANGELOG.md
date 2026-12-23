@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.14.0 - 2026-12-23
+
+- `main-thread-writes`: a known target or a handful of filtered reads stays inline (Bash included); an open question
+  across many files goes to one `agents:Explore` call. The old "only a single targeted check" never held (#81).
+- Every launch target in the rules is named `agents:Explore`; the built-in `Explore` is another type.
+
 ## 0.13.0 - 2026-12-21
 
 - `subagent-dispatch` dispatches on the least capable tier that fits: haiku for cheap lookups, sonnet for tickets,
