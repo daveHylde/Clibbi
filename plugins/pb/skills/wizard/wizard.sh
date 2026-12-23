@@ -582,7 +582,7 @@ run_step() { # run_step ID [verify]
 }
 
 # Whether process PID is the shell running a step of this wizard: after a reboot the number is someone else's.
-runs_step() { [ "$1" -gt 0 ] 2>/dev/null && [[ $(ps -p "$1" -o args= 2>/dev/null) == *"wizard.sh step $dir "* ]]; }
+runs_step() { [ "$1" -gt 0 ] 2>/dev/null && [[ $(ps -ww -p "$1" -o args= 2>/dev/null) == *"wizard.sh step $dir "* ]]; }
 
 # Waits for step $id, markers in $m, to end, and reports it.
 await_step() {

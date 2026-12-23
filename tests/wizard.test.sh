@@ -282,6 +282,12 @@ test_the_wait_ends_only_when_the_step_does_and_no_second_step_starts_meanwhile()
   expect_eq "$(cat "$T/waited") $(wc -l <"$T/runs")" "0 1"
 }
 
+test_a_running_step_is_seen_in_a_narrow_terminal() {
+  setup_wizard; commands "sleep 0.5"; start; approve
+  export COLUMNS=20 # ps cuts its lines to it
+  run_step 1 0
+}
+
 test_steps_run_in_the_plans_order_and_once() {
   setup_wizard; commands true true; start; approve
   run_step 2 4; expect_contains "$OUT" "step 1 comes first"
