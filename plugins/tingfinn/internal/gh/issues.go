@@ -30,7 +30,7 @@ const fieldValues = `status:fieldValueByName(name:$status){... on ProjectV2ItemF
 	`priority:fieldValueByName(name:$priority){... on ProjectV2ItemFieldSingleSelectValue{name}}`
 
 const issueFields = `id number title url state stateReason updatedAt labels(first:100){nodes{name}} ` +
-	`parent{number repository{nameWithOwner}} subIssues(first:100){nodes{state}} blockedBy(first:50){nodes{number state repository{nameWithOwner}}}`
+	`parent{number repository{nameWithOwner}} subIssues(first:100){nodes{number state repository{nameWithOwner}}} blockedBy(first:50){nodes{number state repository{nameWithOwner}}}`
 
 const issuesQuery = `query($owner:String!,$name:String!,$after:String){repository(owner:$owner,name:$name){` +
 	`issues(first:100,after:$after,states:[OPEN],orderBy:{field:CREATED_AT,direction:DESC}){` +
@@ -51,6 +51,7 @@ const (
 		`issue(number:$number){` + issueFields + `}}}`
 	issueItemsQuery = `query($owner:String!,$name:String!,$number:Int!,$status:String!,$priority:String!){` +
 		`repository(owner:$owner,name:$name){issue(number:$number){` + issueFields +
+		` subIssues(first:100){nodes{projectItems(first:20){nodes{project{id} ` + fieldValues + `}}}}` +
 		` projectItems(first:100){nodes{id project{id} ` + fieldValues + `}}}}}`
 )
 
@@ -110,6 +111,15 @@ type values struct {
 	Priority *optionValue `json:"priority"`
 }
 
+// finished reports whether the project calls an item's issue done or won't do.
+func (v values) finished() bool {
+	if v.Status == nil {
+		return false
+	}
+	s, _ := tracker.ParseStatus(v.Status.Name)
+	return s == tracker.Done || s == tracker.WontDo
+}
+
 // apply puts an item's status and priority on i; a closed issue keeps the
 // status its closing gave it.
 func (v values) apply(i *tracker.Issue) {
@@ -147,13 +157,18 @@ type ghIssue struct {
 	} `json:"labels"`
 	Parent    *linked `json:"parent"`
 	SubIssues struct {
-		Nodes []struct {
-			State string `json:"state"`
-		} `json:"nodes"`
+		Nodes []subIssue `json:"nodes"`
 	} `json:"subIssues"`
 	BlockedBy struct {
 		Nodes []linked `json:"nodes"`
 	} `json:"blockedBy"`
+	ProjectItems struct {
+		Nodes []projectItem `json:"nodes"`
+	} `json:"projectItems"`
+}
+
+type subIssue struct {
+	linked
 	ProjectItems struct {
 		Nodes []projectItem `json:"nodes"`
 	} `json:"projectItems"`
@@ -296,6 +311,13 @@ func (c *Client) Show(ctx context.Context, r tracker.Ref) (tracker.Issue, string
 			it.apply(&i)
 		}
 	}
+	for _, s := range g.SubIssues.Nodes {
+		if s.State == "OPEN" && slices.ContainsFunc(s.ProjectItems.Nodes, func(it projectItem) bool {
+			return p != nil && it.Project.ID == p.ID && it.finished()
+		}) {
+			i.Progress.Done++
+		}
+	}
 	return i, warning, nil
 }
 
@@ -324,6 +346,7 @@ func (c *Client) List(ctx context.Context, label string) ([]tracker.Issue, strin
 		return nil, "", err
 	}
 	out := []tracker.Issue{}
+	subs := [][]subIssue{} // each of out's
 	err = pages(func(after []string) (pageInfo, error) {
 		var data struct {
 			Repository struct {
@@ -338,6 +361,7 @@ func (c *Client) List(ctx context.Context, label string) ([]tracker.Issue, strin
 			i := c.issue(g)
 			if label == "" || slices.ContainsFunc(i.Labels, func(l string) bool { return strings.EqualFold(l, label) }) {
 				out = append(out, i)
+				subs = append(subs, g.SubIssues.Nodes)
 			}
 		}
 		return data.Repository.Issues.PageInfo, err
@@ -349,6 +373,7 @@ func (c *Client) List(ctx context.Context, label string) ([]tracker.Issue, strin
 	for i, is := range out {
 		at[is.Ref] = i
 	}
+	finished := map[string]bool{} // by issueKey, of any repo
 	err = pages(func(after []string) (pageInfo, error) {
 		var data struct {
 			Repository struct {
@@ -369,13 +394,27 @@ func (c *Client) List(ctx context.Context, label string) ([]tracker.Issue, strin
 		vars := append(append([]string{"-F", "number=" + strconv.Itoa(p.Number)}, p.fieldVars()...), after...)
 		err := c.graphQL(ctx, itemsQuery, &data, vars...)
 		for _, n := range data.Repository.ProjectV2.Items.Nodes {
+			if n.finished() {
+				finished[issueKey(n.Content.Repository, n.Content.Number)] = true
+			}
 			if i, ok := at[ref(n.Content.Number)]; ok && c.here(n.Content.Repository) {
 				n.apply(&out[i])
 			}
 		}
 		return data.Repository.ProjectV2.Items.PageInfo, err
 	})
+	for i, of := range subs {
+		for _, s := range of {
+			if s.State == "OPEN" && finished[issueKey(s.Repository, s.Number)] {
+				out[i].Progress.Done++
+			}
+		}
+	}
 	return out, warning, err
+}
+
+func issueKey(r repoRef, n int) string {
+	return strings.ToLower(r.NameWithOwner) + "#" + strconv.Itoa(n)
 }
 
 // Closed is the issues closed since then, each with the status its closing gave

@@ -17,7 +17,8 @@ it by hand.
   source, and prints its path. Needs Go, plus `gh` (signed in) and [herdr](https://herdr.dev) at run time.
 - The plugin's SessionStart hook keeps `${XDG_CACHE_HOME:-~/.cache}/tingfinn/plugin` linked to the installed
   plugin, so that path survives plugin updates.
-- `--repo owner/name` picks the repo; default is the current directory's. `--decisions` and `--sessions` (the board
+- `--repo owner/name` picks the repo; default is the current directory's. `--project <n>` picks the GitHub project
+  Status and Priority are read from; default is the lowest-numbered open one linked to the repo. `--decisions` and `--sessions` (the board
   files, see The board files) are optional: without both the dashboard shows only the live parts; a file not written
   yet reads as empty.
 - `--train <path>/merge-train.sh` makes the dashboard run the repo's merge train itself, reporting each PR to
@@ -158,7 +159,7 @@ colour or scrolling, then exits. It is the same board with nothing left out for 
 lines instead of the dashboard; under each issue every session (issue, state, PR, ask and next step) and every open PR
 with its states and owner; every tab under **Off board** that no issue row stands for, with or without an agent; **Upcoming** and **Plan ahead** (the
 plan's steps as written), listed in full as the screen does not; and a **Merge train** section (state, queue, next to land,
-last merged and pulled, PRs queued off the train). Takes `--repo`, `--decisions` and `--sessions` like the screen.
+last merged and pulled, PRs queued off the train). Takes `--repo`, `--project`, `--decisions` and `--sessions` like the screen.
 herr-nilsson runs it whenever it needs the overview.
 
 ## What it shows

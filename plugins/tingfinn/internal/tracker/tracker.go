@@ -26,16 +26,24 @@ func ParseRef(s string) (Ref, error) {
 	return Ref(s), nil
 }
 
-// UnmarshalJSON reads r from a number or a string; 0 and "" are no issue.
+// Unreadable marks an issue field that names no reference: the item has no
+// issue, and its text is not searched for one.
+const Unreadable Ref = "?"
+
+// UnmarshalJSON reads r from a number or a string, with or without a "#"; 0
+// and "" are no issue, anything else Unreadable.
 func (r *Ref) UnmarshalJSON(b []byte) error {
 	s := strings.Trim(string(b), `"`)
 	if s == "" || s == "0" || s == "null" {
 		*r = ""
 		return nil
 	}
-	ref, err := ParseRef(s)
+	ref, err := ParseRef(strings.TrimPrefix(s, "#"))
+	if err != nil {
+		ref = Unreadable
+	}
 	*r = ref
-	return err
+	return nil
 }
 
 // Number is r's GitHub issue number; false when r is a Track key.

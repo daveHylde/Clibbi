@@ -319,6 +319,7 @@ func (m *Model) rowed(at map[tracker.Ref]*entry) map[tracker.Ref]bool {
 	for ref, e := range at {
 		here := len(e.kids) > 0 || waiting[ref]
 		switch {
+		case ended(e.is): // counted, not listed
 		case triaged(e.is):
 			out[ref] = true
 		case e.is.Others:
@@ -328,6 +329,11 @@ func (m *Model) rowed(at map[tracker.Ref]*entry) map[tracker.Ref]bool {
 		}
 	}
 	return out
+}
+
+// ended reports whether the project calls is finished, open or not.
+func ended(is tracker.Issue) bool {
+	return is.Status == tracker.Done || is.Status == tracker.WontDo
 }
 
 func triaged(is tracker.Issue) bool {
@@ -432,11 +438,20 @@ func (m *Model) boardRows(b *ovBuilder, snap bool) {
 	layout.add(b, lines[:n], snap)
 	if m.ov.closed != nil {
 		done, wontDo := 0, 0
-		for _, c := range m.ov.closed {
-			if c.Status == tracker.WontDo {
+		count := func(is tracker.Issue) {
+			if is.Status == tracker.WontDo {
 				wontDo++
 			} else {
 				done++
+			}
+		}
+		for _, c := range m.ov.closed {
+			count(c)
+		}
+		since := m.now().Add(-closedWindow)
+		for _, is := range m.ov.issues {
+			if ended(is) && is.Updated.After(since) {
+				count(is)
 			}
 		}
 		b.line("closed", fmt.Sprintf("Done %d · won't do %d (last 30 days)", done, wontDo), dim)

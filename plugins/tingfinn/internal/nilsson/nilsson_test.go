@@ -319,3 +319,18 @@ func TestLoadBoardIssueIsANumberOrAKey(t *testing.T) {
 		t.Errorf("issues = %q, want %q", got, want)
 	}
 }
+
+// One item's issue must not cost the whole board.
+func TestLoadBoardReadsAnUnreadableIssueAsNone(t *testing.T) {
+	dec := write(t, "o_r.decisions.json", `{"version":1,"plan":[{"item":"a","issue":"#42"},{"item":"b (#3)","issue":"soon"},{"item":"c","issue":{"n":1}}],
+"upcoming":[{"what":"u","issue":1.5}],"waiting":[{"what":"w","issue":true}],"adopted":[{"name":"x","issue":"nope"}]}`)
+	ses := write(t, "o_r.sessions.json", `{"version":1,"kids":[{"name":"y","issue":"#ABC-5"},{"name":"z","issue":-1}]}`)
+	d, err := LoadBoard(dec, ses)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := []tracker.Ref{d.Plan[0].Ref(), d.Plan[1].Ref(), d.Plan[2].Ref(), d.Upcoming[0].Ref(), d.Waiting[0].Ref(), d.Kids[0].Issue, d.Kids[1].Issue, d.Kids[2].Issue}
+	if want := []tracker.Ref{"42", "", "", "", "", "ABC-5", "", ""}; !slices.Equal(got, want) {
+		t.Errorf("issues = %q, want %q", got, want)
+	}
+}

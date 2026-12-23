@@ -289,3 +289,25 @@ func TestBoardRowKeys(t *testing.T) {
 		t.Error("a opened on a board row")
 	}
 }
+
+// An open issue the project calls done or won't do is finished: #145 has those
+// "appear only as counts for the last 30 days".
+func TestBoardCountsAFinishedOpenIssueAndGivesItNoRow(t *testing.T) {
+	m, f, _ := overviewTest(t)
+	m.now = func() time.Time { return time.Date(2026, 12, 31, 12, 0, 0, 0, time.UTC) }
+	fakeBoard(f,
+		boardIssue{n: 5, title: "Overview tab", status: "Done", day: 20},
+		boardIssue{n: 6, title: "Hotfix", status: "Won't do", day: 20, label: "needs-triage"},
+		boardIssue{n: 7, title: "Long finished", status: "Done", day: 1},
+		boardIssue{n: 8, title: "Still going", status: "Todo", day: 20})
+	drive(t, m, m.ovLoad(false, true))
+	s := screenText(m)
+	inOrder(t, s, "#8 Still going", "Done 1 · won't do 1 (last 30 days)")
+	for _, row := range strings.Split(s, "\n") {
+		for _, gone := range []string{"#5 ", "#6 ", "#7 ", "Needs triage"} {
+			if strings.HasPrefix(strings.TrimLeft(row, "│▶ "), gone) {
+				t.Errorf("finished issue listed: %q", row)
+			}
+		}
+	}
+}

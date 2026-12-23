@@ -93,19 +93,19 @@ func (w Waiting) Ref() tracker.Ref { return itemRef(w.Issue, w.What) }
 // file's adopted, one herr-nilsson adopted. A session's own ticket subagents
 // are its business and not on the board.
 type Kid struct {
-	Name    string `json:"name"`              // herdr agent name
-	Role    string `json:"role,omitempty"`    // "implementation" or "spec"; "" for an adopted session
-	Branch  string `json:"branch,omitempty"`  // its branch
-	Machine string `json:"machine,omitempty"` // "" = this machine
+	Name    string      `json:"name"`              // herdr agent name
+	Role    string      `json:"role,omitempty"`    // "implementation" or "spec"; "" for an adopted session
+	Branch  string      `json:"branch,omitempty"`  // its branch
+	Machine string      `json:"machine,omitempty"` // "" = this machine
 	Issue   tracker.Ref `json:"issue,omitempty"`
-	Title   string `json:"title,omitempty"`
-	State   string `json:"state"` // working, draft, ready, queued, blocked, …
-	PR      int    `json:"pr,omitempty"`
-	Asks    string `json:"asks,omitempty"`
-	Next    string `json:"next,omitempty"`
-	Tab     string `json:"tab,omitempty"`   // its work tab's label
-	Inbox   string `json:"inbox,omitempty"` // its mail.sh inbox name
-	Adopted bool   `json:"-"`               // from the decisions file's adopted
+	Title   string      `json:"title,omitempty"`
+	State   string      `json:"state"` // working, draft, ready, queued, blocked, …
+	PR      int         `json:"pr,omitempty"`
+	Asks    string      `json:"asks,omitempty"`
+	Next    string      `json:"next,omitempty"`
+	Tab     string      `json:"tab,omitempty"`   // its work tab's label
+	Inbox   string      `json:"inbox,omitempty"` // its mail.sh inbox name
+	Adopted bool        `json:"-"`               // from the decisions file's adopted
 }
 
 // Upcoming is an item that becomes a Waiting row once it is ready: a session
@@ -121,7 +121,7 @@ func (u Upcoming) Ref() tracker.Ref { return itemRef(u.Issue, u.What) }
 
 // Plan is work not yet started, in run order.
 type Plan struct {
-	Item         string   `json:"item"`
+	Item         string      `json:"item"`
 	ParallelWith []string    `json:"parallel_with,omitempty"`
 	Issue        tracker.Ref `json:"issue,omitempty"`
 }
@@ -134,7 +134,11 @@ var textRef = regexp.MustCompile(`\((?:#([1-9][0-9]*)|([A-Z]+-[0-9]+))\)`)
 // itemRef is a board item's issue: its issue field, else the last (#<n>) or
 // (<KEY>) in its text.
 func itemRef(issue tracker.Ref, text string) tracker.Ref {
-	if issue != "" {
+	switch issue {
+	case "":
+	case tracker.Unreadable:
+		return ""
+	default:
 		return issue
 	}
 	all := textRef.FindAllStringSubmatch(text, -1)
@@ -166,6 +170,11 @@ func LoadBoard(decisions, sessions string) (Doc, error) {
 	for _, k := range dec.Adopted {
 		k.Adopted = true
 		d.Kids = append(d.Kids, k)
+	}
+	for i, k := range d.Kids {
+		if k.Issue == tracker.Unreadable {
+			d.Kids[i].Issue = ""
+		}
 	}
 	return d, nil
 }
