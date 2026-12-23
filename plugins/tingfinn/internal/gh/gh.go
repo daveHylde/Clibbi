@@ -1,5 +1,5 @@
 // Package gh reads and writes what the dashboard needs from GitHub through the
-// gh CLI: open PRs, needs-triage issues, and auto-merge off.
+// gh CLI: open PRs, issues with their project fields, and auto-merge off.
 package gh
 
 import (
@@ -39,6 +39,9 @@ func (ExecRunner) Run(ctx context.Context, args ...string) ([]byte, error) {
 type Client struct {
 	r    Runner
 	Repo string
+	// Project is the GitHub project Status and Priority are read from; 0 takes
+	// the repo's lowest-numbered open linked one.
+	Project int
 }
 
 // New returns a Client.
@@ -164,14 +167,14 @@ func (c *Client) OpenPRs(ctx context.Context) ([]OpenPR, error) {
 }
 
 // graphQL runs query with the repo's owner and name as variables and decodes
-// the response's "data" object into out.
-func (c *Client) graphQL(ctx context.Context, query string, out any) error {
+// the response's "data" object into out. more is further gh variable flags.
+func (c *Client) graphQL(ctx context.Context, query string, out any, more ...string) error {
 	owner, name, ok := strings.Cut(c.Repo, "/")
 	vars := []string{"-F", "owner={owner}", "-F", "name={repo}"}
 	if ok {
 		vars = []string{"-f", "name=" + name, "-f", "owner=" + owner}
 	}
-	b, err := c.r.Run(ctx, append([]string{"api", "graphql", "-f", "query=" + query}, vars...)...)
+	b, err := c.r.Run(ctx, append([]string{"api", "graphql", "-f", "query=" + query}, append(vars, more...)...)...)
 	if err != nil {
 		return err
 	}

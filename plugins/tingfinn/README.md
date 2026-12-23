@@ -41,6 +41,42 @@ it by hand.
   you through, naming herr-nilsson's pane as the place to go; at that interval since the item was raised or last
   pinged, and never more than one notification a minute. A new top item starts its own interval.
 
+## Issues
+
+```bash
+tingfinn=$("${XDG_CACHE_HOME:-$HOME/.cache}/tingfinn/plugin/build.sh")
+"$tingfinn" issue show <ref>
+"$tingfinn" issue list [--label <label>]
+"$tingfinn" issue status <ref> <status> [--forward]
+"$tingfinn" issue priority <ref> <priority|none>
+"$tingfinn" issue label <ref> --add <label> | --remove <label>
+```
+
+One command to read and change the repo's issues, for scripts and agents. Every subcommand takes
+`--repo owner/name` and `--project <n>`. It prints JSON on stdout; errors go to stderr with a non-zero exit (2 for
+bad arguments, which call nothing).
+
+- `<ref>` is an issue number (`143`, no `#`). A Track key (`ABC-22`) is a reference too, but no tracker reads it yet.
+- Statuses, lowest to highest: `backlog`, `todo`, `in_progress`, `review`, `ready_deploy`, `done`; and `wont_do`.
+  Priorities: `critical`, `high`, `medium`, `low`, or none (`""` in output).
+- `show` prints `ref`, `title`, `url`, `open`, `status`, `priority`, `labels`, `parent` (`""` for none), `blockers`
+  (open ones) and `updated`. `list` prints `{"issues": [...]}`, the open issues with the same fields, newest first.
+  An open blocker in another repository is listed as `owner/repo#n` (not a `<ref>` the command takes); a parent
+  there is left out.
+- `status`, `priority` and `label` print `ref` and `changed`, with the `status` or `priority` set. `--forward`
+  changes nothing when the issue is already as far or further, or is `done` or `wont_do`; it exits 0 with
+  `"changed": false` and the status the issue has.
+
+On GitHub, Status and Priority are single-select fields named so on a GitHub project linked to the repo: the
+lowest-numbered open one, or `--project <n>`. Option names match without regard to case, spaces, underscores or
+apostrophes, and `Ready to deploy` is `ready_deploy`. An open issue that is not on the project is `backlog` with no
+priority, and setting either adds it first. A closed issue is `done`, or `wont_do` when closed as not planned,
+whatever the project says; setting a status does not close or reopen it.
+
+Reading a project needs the token's `read:project` scope, writing needs `project`. Without the scope or a project,
+reads still work (open issues are `backlog` with no priority) and say why in a `warning` field; writing a status or
+priority fails, naming `setup-project.sh` and `gh auth refresh -s project`.
+
 ## Snapshot
 
 ```bash

@@ -16,19 +16,24 @@ import (
 
 	"github.com/daveHylde/Clibbi/plugins/tingfinn/internal/dash"
 	"github.com/daveHylde/Clibbi/plugins/tingfinn/internal/gh"
+	"github.com/daveHylde/Clibbi/plugins/tingfinn/internal/issue"
 	"github.com/daveHylde/Clibbi/plugins/tingfinn/internal/nilsson"
+	"github.com/daveHylde/Clibbi/plugins/tingfinn/internal/tracker"
 	"github.com/daveHylde/Clibbi/plugins/tingfinn/internal/train"
 )
 
 func main() {
 	args := os.Args[1:]
+	if len(args) > 0 && args[0] == "issue" {
+		os.Exit(runIssue(args[1:])) // coverage-ignore: main has no test; issue.Run is tested
+	}
 	snapshot := len(args) > 0 && args[0] == "snapshot"
 	if snapshot {
 		args = args[1:]
 	}
 	fs := flag.NewFlagSet("tingfinn", flag.ExitOnError)
 	fs.Usage = func() {
-		fmt.Fprintln(fs.Output(), "usage: tingfinn [snapshot] [flags]\n\nsnapshot prints the board once as Markdown and exits.")
+		fmt.Fprintln(fs.Output(), "usage: tingfinn [snapshot] [flags]\n       tingfinn issue <command> [flags]\n\nsnapshot prints the board once as Markdown and exits; issue reads and changes the repo's issues.")
 		fs.PrintDefaults()
 	}
 	repo := fs.String("repo", "", "repository as owner/name (default: the current directory's)")
@@ -79,6 +84,24 @@ func main() {
 		fmt.Fprintln(os.Stderr, "tingfinn:", err)
 		os.Exit(1)
 	}
+}
+
+// runIssue runs `tingfinn issue args` against the repo's tracker.
+func runIssue(args []string) int { // coverage-ignore: main has no test; issue.Run is tested
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	return issue.Run(ctx, args, func(project int) (tracker.Tracker, error) {
+		name, err := gh.New(gh.ExecRunner{}, issue.Repo(args)).ResolveRepo(ctx)
+		if err == nil && name == "" {
+			err = fmt.Errorf("empty repository name")
+		}
+		if err != nil {
+			return nil, fmt.Errorf("cannot resolve repository (run inside a GitHub repo or pass --repo owner/name): %w", err)
+		}
+		c := gh.New(gh.ExecRunner{}, name)
+		c.Project = project
+		return c, nil
+	}, os.Stdout, os.Stderr)
 }
 
 // runTrain starts the merge train under supervision, its notes going to p's

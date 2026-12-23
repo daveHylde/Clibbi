@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.1.0 - 2026-12-23
+
+- `tingfinn issue show|list|status|priority|label` reads and changes the repo's GitHub issues and prints JSON.
+  Status and Priority are single-select fields on a GitHub project linked to the repo (the lowest-numbered open one,
+  or `--project <n>`); without one, or without the `read:project` scope, reads warn and writes fail.
+
 ## 1.0.1 - 2026-12-22
 
 - A repo name with a dot (or any character outside `[a-z0-9_-]`) gets `-` there in `herr-nilsson-<repo>`, the name
