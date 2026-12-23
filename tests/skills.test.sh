@@ -451,3 +451,10 @@ test_a_quiet_ticket_agent_does_not_idle() {
   grep -qF '`sleep 1200`' <<<"$of" || fail "the owner keeps no timer over its ticket agents"
   grep -qF 'no new commit or file change' <<<"$of" || fail "the owner does not look at a quiet ticket agent"
 }
+
+test_a_herr_nilsson_owner_ends_no_turn_with_nothing_to_wake_it() {
+  local of; of=$(flat_skill spec-owner)
+  grep -qF '**End a turn only when something will wake you:**' <<<"$of" || fail "the owner has no rule for ending a turn"
+  grep -qF 'a background job other than the mail wait' <<<"$of" || fail "the mail wait counts as a wake"
+  grep -qF 'start the fixes in the turn they arrive' <<<"$of" || fail "review findings can be left waiting"
+}

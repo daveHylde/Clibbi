@@ -46,6 +46,10 @@ this skill where they differ:
   user, open decisions included; `waiting: …` for steps only the user can do; `stuck: …`; `done: …`. Ticket
   implementers bring their questions back to you in their report; answer what is within the spec (SendMessage), fix
   the ticket when it was underspecified, and pass the rest up with your recommendation.
+- **End a turn only when something will wake you:** a live subagent, a background job other than the mail wait, a CI
+  wait or a queued PR is running, or a `decide:`, `waiting:` or `stuck:` mail is out (a `CODE REVIEW` line counts: the
+  done gate answers it at once). Otherwise go on in the same turn; on review findings, start the fixes in the turn they
+  arrive.
 - **Keep the kickoff line.** Compaction is your handoff: the kickoff's `started by …` line stays verbatim in the
   summary and in any handoff brief, so the next context still knows its report target.
 - **Your PR to the end.** You own the spec PR until it merges, then clean up after it. Once its CI is green (CI
