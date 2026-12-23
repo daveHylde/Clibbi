@@ -46,10 +46,11 @@ this skill where they differ:
   user, open decisions included; `waiting: …` for steps only the user can do; `stuck: …`; `done: …`. Ticket
   implementers bring their questions back to you in their report; answer what is within the spec (SendMessage), fix
   the ticket when it was underspecified, and pass the rest up with your recommendation.
-- **End a turn only when something will wake you:** a live subagent, a background job other than the mail wait, a CI
-  wait or a queued PR is running, or a `decide:`, `waiting:` or `stuck:` mail is out (a `CODE REVIEW` line counts: the
-  done gate answers it at once). Otherwise go on in the same turn; on review findings, start the fixes in the turn they
-  arrive.
+- **End a turn only when something will wake you:** a live subagent, a background job other than the mail wait and the
+  `sleep 1200` timer, a CI wait or a queued PR is running, or a `decide:`, `waiting:` or `stuck:` mail is out (a `CODE REVIEW`
+  line counts only for the branch's first review). Otherwise go on in the same turn. When the reviewers' reports are in,
+  start the next step before posting them and ending the turn: findings → launch the fix implementer; none →
+  `gh pr ready` and the CI wait.
 - **Keep the kickoff line.** Compaction is your handoff: the kickoff's `started by …` line stays verbatim in the
   summary and in any handoff brief, so the next context still knows its report target.
 - **Your PR to the end.** You own the spec PR until it merges, then clean up after it. Once its CI is green (CI
@@ -139,7 +140,7 @@ this skill where they differ:
 - **The brief is pointers:** the `implement` skill to follow (`<pb skills>/implement/SKILL.md`; this is the one place
   `/implement` is used), ticket and spec links, the exploration notes dir, the integration branch, the ticket's branch and worktree path, and its own scratch folder `<scratchpad>/t<ticket id>/` (`<scratchpad>` is your session's scratchpad; create the folder before the launch, delete it once the ticket has landed). It also says to run the final check in the foreground (Bash `timeout` up to 600000 ms), or to end the turn only with a background job whose exit wakes it. Add nothing the ticket already says. When an implementer has to ask or guess, the ticket was underspecified: fix the ticket on the tracker, then answer.
 - **Implementers delegate too.** Inside its ticket an implementer may run its own Explore, researcher and diagnoser subagents (Claude Code allows nesting up to three levels below main), but no reviewers. It follows the `implement-spec` skill's step 4 (`tdd`, merge the integration tip), commits on its ticket branch and does not land it. Before reporting it runs the repo's checks and ends its turn with `TASK DONE` (verification only; no code review per ticket). Report in ≤12 lines: branch, head commit, checks run, open questions.
-- **A quiet implementer wakes nobody.** While any run, keep one `sleep 1200` as a background Bash (`run_in_background`); when it exits, look, and start it again if any still run. One that ended its turn with no report, or whose worktree shows no new commit or file change for about 20 minutes: check its worktree and running jobs, then send it on (SendMessage).
+- **A quiet implementer wakes nobody** (`subagents` mode only). While any run, keep one `sleep 1200` as a background Bash (`run_in_background`); when it exits, look, and start it again if any still run; stop the timer (TaskStop) when the last implementer has reported. One that ended its turn with no report, or whose worktree shows no new commit or file change for about 20 minutes: check its worktree and running jobs, then send it on (SendMessage).
 
 ### Both modes: ticket agents and the spec's review
 
