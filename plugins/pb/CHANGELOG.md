@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.35.0 - 2026-12-23
+
+- wizard: `wizard/wizard.sh` opens a wizard in its own herdr tab (a Sonnet session, the plan view and a shell) from a
+  brief and a plan. Its hook records the user's approval of the plan in the question dialog, tied to the plan's exact
+  content, and the script refuses every step without it. Running steps is not built yet; the wizard skill and its
+  template work as before.
+
 ## 0.34.1 - 2026-12-23
 
 - herr-nilsson, merge-train: a repo name with a dot (or any character outside `[a-z0-9_-]`) gets `-` there in
