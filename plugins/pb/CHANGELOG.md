@@ -10,6 +10,11 @@
 - herr-nilsson: the dispatcher keeps each session's issue status current, forward only: `in_progress` when it starts,
   `review` while its PR is open and not a draft, `done` once merged, before the session is dropped. It puts open issues
   missing from the GitHub project on it. Without a project or the scope this is skipped and logged once.
+- merge-train: the ready gate also holds a PR for `needs-human` on a Track issue, found by its `spec/<KEY>-…` branch or
+  a key of the repo's queue in its branch or title; an unreadable issue or queue queues nothing. A branch or title with
+  anything shaped like a key (`utf-8`) now needs the `tingfinn` plugin, on GitHub too.
+- merge-train: with no recorded owner or target, reports go to the claimed inbox of the branch's spec owner
+  (`spec/ABC-22-…`: `specabc-22-owner`; `spec/42-…`: `spec42-owner`).
 
 ## 0.34.1 - 2026-12-23
 
