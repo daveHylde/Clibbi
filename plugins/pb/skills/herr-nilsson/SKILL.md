@@ -164,7 +164,7 @@ In the repo's workspace `<ws>`, your pane sits in the **first tab**, labelled `h
    ```bash
    tf=$(herdr pane split "$HERDR_PANE_ID" --direction right --ratio 0.5 --cwd <checkout> --no-focus | jq -r .result.pane.pane_id)
    herdr pane rename "$tf" tingfinn
-   herdr pane run "$tf" "<dash> --decisions ~/.claude/herr-nilsson/<owner_repo>.decisions.json --sessions ~/.claude/herr-nilsson/<owner_repo>.sessions.json --train <merge-train skill dir>/merge-train.sh --capacity <skill dir>/capacity.sh --dispatch <skill dir>/dispatch.sh"
+   herdr pane run "$tf" "<dash> --decisions ~/.claude/herr-nilsson/<owner_repo>.decisions.json --sessions ~/.claude/herr-nilsson/<owner_repo>.sessions.json --train <merge-train skill dir>/merge-train.sh --slots <skill dir>/slots.mts --dispatch <skill dir>/dispatch.sh"
    ```
 
    A pane labelled `dashboard` or `lille-gubben`, one running `nilsson-dash` (the old layout), or a tingfinn without `--dispatch` → quit it first (`herdr pane send-keys <pane> ctrl+c`, which quits without asking while PRs are queued; the train stops with it and restarts with the new tingfinn, and queued PRs stay queued), close the pane (`herdr pane close <pane>`), then run the block above.

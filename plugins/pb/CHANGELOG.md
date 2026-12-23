@@ -10,6 +10,12 @@
   the limit only a spec that blocks a started one starts. When they cannot be counted (`gh`), no new spec starts.
 - Which spec a session works for is `PB_SPEC`, set by the dispatcher and `spec-owner` on their tabs, else its herdr name.
 - `slots.mts`: new `report` and `gate`, `claim spec --started`, and `status` gives the unfinished specs used.
+- `slots.mts line turn|leave`: the line `heavy` asks. Heavy jobs of your own sessions and herr-nilsson's go first, then
+  specs in plan order, then the rest by age; a job that has waited 10 minutes goes first, and when the order cannot be
+  told it is first come, first served. A waiting or running heavy job counts as its spec working.
+- `status --json`: a count that cannot be read is `null`, and `paused` gives why new work is paused.
+- At the unfinished limit a Track spec that blocks a started one now starts.
+- `capacity.sh` is removed: tingfinn (1.3.0) shows the slots, with `--slots`.
 
 ## 0.38.0 - 2026-12-23
 

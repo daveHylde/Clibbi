@@ -313,7 +313,7 @@ test_unreadable_blockers_start_nothing_that_round_and_log_why() {
 
 test_without_the_tingfinn_plugin_nothing_starts_and_the_log_says_why() {
   setup_dispatch; plan 'Do the thing (#42)'
-  OUT=$(cd "$T" && T="$T" PATH="$T/bin:$PATH" XDG_STATE_HOME="$T/state" XDG_CACHE_HOME="$T/cache" DISPATCH_CAPACITY="$T/bin/capacity" \
+  OUT=$(cd "$T" && T="$T" PATH="$T/bin:$PATH" XDG_STATE_HOME="$T/state" XDG_CACHE_HOME="$T/cache" \
     TINGFINN= bash "$DISPATCH" --notify herr-nilsson-r --decisions "$T/board/o_r.decisions.json" --sessions "$T/board/sessions.json" --once 2>&1)
   expect_eq "$(started)" ""
   expect_contains "$OUT" "tingfinn plugin is not installed"
@@ -500,14 +500,13 @@ test_a_same_named_agent_in_another_repos_workspace_does_not_hold_an_item() {
 
 test_cpu_memory_usage_and_a_waiting_heavy_job_hold_nothing() {
   setup_dispatch; machine 2; plans 1 2
-  # Every heavy slot busy with a job in line, a full usage window; the capacity script's old signals hold nothing.
+  # Every heavy slot busy with a job in line, a full usage window; none of it holds a start.
   touch "$T/heavy/slot.1" "$T/heavy/slot.2" "$T/heavy/queue"
   exec 7<"$T/heavy/slot.1" 8<"$T/heavy/slot.2" 9<"$T/heavy/queue"; flock 7; flock 8; flock 9
   mkdir -p "$T/home/.claude" "$T/proc/pressure"
   echo '{"used_percentage":100,"resets_at":9999999999}' >"$T/home/.claude/usage-window.json"
   echo 'some avg10=99 avg60=99.00 avg300=99 total=1' >"$T/proc/pressure/cpu"
   echo 'MemAvailable: 1 kB' >"$T/proc/meminfo"
-  export CAPACITY_PROC="$T/proc" CAPACITY_HEAVY_DIR="$T/heavy"
   dispatch
   expect_eq "$(started)" "spec1-owner spec2-owner"
 }

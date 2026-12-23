@@ -15,19 +15,29 @@
 //   slots.mts gate --pid <n>                                   the same, before a call that starts a subagent: passes, or
 //                                                              exit 3 while the spec waits for a spec slot
 //   slots.mts pause [--repo <owner/name>]                      "paused: <why>" from the repo's standing orders, else nothing
+//   slots.mts line turn heavy --pid <n> --id <s> --held <n> [--slots <n>] [--waited <seconds>]
+//                                                              `heavy` asks who is next: "next <slots>" or
+//                                                              "wait <slots> <ahead>". It gives no heavy slot: `heavy`
+//                                                              takes its flock, so no more run than there are slots
+//   slots.mts line leave heavy --pid <n> --id <s>              the job has its slot: it is running until its process ends
 //
 // Exit 1: the slots cannot be read. Exit 2: bad arguments. --repo defaults to the origin remote here.
 //
 // A spec holds a spec slot while its session or one of its subagents works, and for 2 minutes after the last of them
-// stopped or after the claim. That is worked out whenever the records are read: no daemon. Work never takes a slot back
+// stopped or after the claim. A heavy job of the spec that waits or runs counts as working. That is worked out whenever the records are read: no daemon. Work never takes a slot back
 // by itself once it is free; a claim or the gate does. A session is a spec's by PB_SPEC, which the dispatcher and
 // `spec-owner` set on its tab, else by its herdr name, spec<n|key>-owner or spec<n|key>-t<ticket>.
 // The numbers come from ${XDG_CONFIG_HOME:-~/.config}/slots/<hostname>.json, read at every use. The records are in
-// ${XDG_STATE_HOME:-~/.local/state}/slots, shared with Pibbi on the same machine and changed under one flock, so their
+// ${XDG_STATE_HOME:-~/.local/state}/slots, shared with Pibbi on the same machine and changed under one flock (line.json
+// also under line.lock), so their
 // formats cannot change alone (times in epoch ms, `start` the process's start time):
 //   specs.json  [{"repo", "spec", "at"}]                                       the spec slots held
 //   slots.json  [{"kind": "agent", "pid", "id", "start", "who", "subagent"}]   the working agents
-//   line.json   [{"kind", "pid", "id", "start", "since", "seen", "who", "subagent"}]  who waits
+//   line.json   [{"kind", "pid", "id", "start", "since", "seen", "who", "subagent", "slots", "running"}]  who waits
+//
+// The line's order for heavy jobs: one that has waited 10 minutes, the longest first; the user's own sessions and
+// herr-nilsson's; specs by their place in their repo's plan; the other specs; else by age. When whom a job works for or a
+// plan cannot be read, the whole line is first come, first served.
 // `who` is {"repo", "spec"} for a spec's agent, else "own". unfinished.json is this command's own: each repo's
 // unfinished specs as last read from GitHub. Heavy slots are `heavy`'s flocks on slot.<n> in /run/heavy, else
 // $XDG_RUNTIME_DIR/heavy.
@@ -43,20 +53,21 @@ type Held = { repo: string; spec: Spec; at: number };
 type Who = "own" | { repo: string | null; spec?: Spec; ticket?: number } | null | undefined;
 type Holder = { pid: number; start: string };
 type Agent = Holder & { kind: string; id: string; who?: Who; subagent?: boolean };
-type Waiter = Holder & { kind: string; id: string; since: number; seen: number; who?: Who; subagent?: boolean; running?: boolean };
+type Waiter = Holder & { kind: string; id: string; since: number; seen: number; who?: Who; subagent?: boolean; running?: boolean; slots?: number };
 type Unfinished = Record<string, { repo: string; seen: number; at: number; specs: Spec[] }>;
 
 const DEFAULTS = { spec: 5, agent: 12, heavy: 2, unfinishedSpecs: 10 };
 const CLAIM_MS = 120_000;
 /** A waiter asks every few seconds; a silent one has given up and is passed over. */
 const SILENT_MS = 30_000;
+const LONG_WAIT_MS = 600_000;
 /** How long a repo's unfinished specs, as read from GitHub, are used. */
 const COUNT_MS = 300_000;
 const SESSION = /^spec([1-9]\d*|[a-z][a-z0-9]*-[1-9]\d*)-(?:owner|t[\w-]+)$/;
 const SPEC = /^#?([1-9]\d*|[A-Za-z][A-Za-z0-9]*-[1-9]\d*)$/;
 const SPEC_BRANCH = /^([1-9]\d*|[a-z][a-z0-9]*-[1-9]\d*)-/i;
 const USAGE =
-	"usage: slots.mts status [--json] | claim|release spec --spec <n|KEY> [--repo <owner/name>] [--started] | report|gate --pid <n> | pause [--repo <owner/name>]";
+	"usage: slots.mts status [--json] | claim|release spec --spec <n|KEY> [--repo <owner/name>] [--started] | report|gate --pid <n> | pause [--repo <owner/name>] | line turn heavy --pid <n> --id <s> --held <n> [--slots <n>] [--waited <seconds>] | line leave heavy --pid <n> --id <s>";
 
 const env = process.env;
 const now = env.SLOTS_NOW ? Number(env.SLOTS_NOW) * 1000 : Date.now();
@@ -130,19 +141,42 @@ function storedSpecs(): Held[] {
 	return stored;
 }
 
-/**
- * Runs `edit` under the store's lock. `held` are the spec slots in use now, by key: those claimed less than 2 minutes ago
- * and those that one of `agents` works for, renewed. `edit` may take one (set), give one back (delete) and change
- * `agents`.
- */
-function change<T>(edit: (held: Map<string, Held>, agents: Agent[]) => T): T {
+/** Runs `run` with no other holder of the store's file `name` in between. */
+function locked<T>(name: string, run: () => T): T {
 	mkdirSync(store, { recursive: true, mode: 0o700 });
-	const lock = openSync(join(store, "lock"), "a");
+	const lock = openSync(join(store, name), "a");
 	try {
 		if (spawnSync("flock", ["-w", "30", "3"], { stdio: ["ignore", "ignore", "inherit", lock] }).status !== 0)
-			throw new Error(`could not lock ${join(store, "lock")}`);
+			throw new Error(`could not lock ${join(store, name)}`);
+		return run();
+	} finally {
+		closeSync(lock);
+	}
+}
+
+/** Changes the line, without the dead, under the lock every writer of it takes. */
+function editLine<T>(edit: (line: Waiter[]) => T): T {
+	return locked("line.lock", () => {
+		const line = list<Waiter>("line.json");
+		const result = edit(line);
+		write("line.json", line);
+		return result;
+	});
+}
+
+/** Whether a waiter still asks, or runs the heavy job it asked for. */
+const alive = (waiter: Waiter) => waiter.running || now - waiter.seen < SILENT_MS;
+
+/**
+ * Runs `edit` under the store's lock. `held` are the spec slots in use now, by key: those claimed less than 2 minutes ago
+ * and those that one of `agents` or a heavy job works for, renewed. `edit` may take one (set), give one back (delete) and
+ * change `agents`.
+ */
+function change<T>(edit: (held: Map<string, Held>, agents: Agent[]) => T): T {
+	return locked("lock", () => {
 		const agents = list<Agent>("slots.json");
-		const busy = new Set(agents.filter((agent) => agent.kind === "agent").map((agent) => specKey(agent.who)));
+		const heavy = list<Waiter>("line.json").filter((waiter) => waiter.kind === "heavy" && alive(waiter));
+		const busy = new Set([...agents.filter((agent) => agent.kind === "agent"), ...heavy].map((one) => specKey(one.who)));
 		const held = new Map<string, Held>();
 		for (const record of storedSpecs()) {
 			const key = keyOf(record.repo, record.spec);
@@ -153,9 +187,7 @@ function change<T>(edit: (held: Map<string, Held>, agents: Agent[]) => T): T {
 		write("specs.json", [...held.values()]);
 		write("slots.json", agents);
 		return result;
-	} finally {
-		closeSync(lock);
-	}
+	});
 }
 
 /** The specs without a spec slot that someone waits to work for, longest wait first. */
@@ -242,9 +274,25 @@ function unfinished(repo: string | undefined): Set<string> | undefined {
 	}
 }
 
+/** `blocksStarted` for a Track spec, from the open issues of the repo's queue with their parents and blockers. */
+function blocksStartedInTrack(repo: string, spec: string, started: Set<string>): boolean {
+	try {
+		const tingfinn = spawnSync(join(import.meta.dirname, "tingfinn.sh"), ["issue", "list", "--repo", repo], { encoding: "utf8", timeout: 60_000 });
+		if (tingfinn.status !== 0) throw new Error((tingfinn.error?.message ?? tingfinn.stderr).trim());
+		const issues: { ref: string; parent: string; blockers: string[] }[] = JSON.parse(tingfinn.stdout).issues;
+		const own = new Set([spec, ...issues.filter((issue) => issue.parent === spec).map((issue) => issue.ref)]);
+		return issues.some(
+			(blocked) => blocked.blockers.some((ref) => own.has(ref)) && [blocked.ref, blocked.parent].some((of) => of && started.has(keyOf(repo, of))),
+		);
+	} catch (error) {
+		console.error(`slots: what ${repo} ${spec} blocks cannot be read: ${(error as Error).message}`);
+		return false;
+	}
+}
+
 /** Whether the issue, or one of its tickets, blocks a started spec or one of that spec's tickets. */
 function blocksStarted(repo: string, spec: Spec, started: Set<string>): boolean {
-	if (typeof spec !== "number") return false;
+	if (typeof spec !== "number") return blocksStartedInTrack(repo, spec, started);
 	const query = `fragment b on Issue{blocking(first:50){nodes{number state repository{nameWithOwner} parent{number repository{nameWithOwner}}}}} query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){issue(number:$number){...b subIssues(first:50){nodes{...b}}}}}`;
 	try {
 		const { issue } = github(query, { ...repoVariables(repo), number: spec }).repository;
@@ -294,24 +342,29 @@ function release(repo: string, spec: Spec): void {
 	change((held) => held.delete(keyOf(repo, spec)));
 }
 
-/** The name herdr gives this pane's agent; "" outside herdr, without a name, or when herdr cannot tell. */
-function herdrName(): string {
+/** The name herdr gives this pane's agent; "" outside herdr or without a name, undefined when herdr cannot tell. */
+function herdrName(): string | undefined {
 	if (!env.HERDR_PANE_ID) return "";
 	try {
 		const herdr = spawnSync("herdr", ["agent", "list"], { encoding: "utf8", timeout: 2000 });
 		const agents: { pane_id: string; name?: string }[] = JSON.parse(herdr.stdout).result.agents;
 		return agents.find((agent) => agent.pane_id === env.HERDR_PANE_ID)?.name ?? "";
 	} catch {
-		return "";
+		return undefined;
 	}
 }
 
-/** Whom the session in `cwd` works for. */
+/** Whom the session in `cwd` works for; null when that cannot be told. */
 function whoFor(cwd: string | undefined): Who {
-	const found = SPEC.exec(env.PB_SPEC ?? "")?.[1] ?? SESSION.exec(herdrName())?.[1];
+	let found = SPEC.exec(env.PB_SPEC ?? "")?.[1];
+	if (!found) {
+		const name = herdrName();
+		if (name === undefined) return null;
+		found = SESSION.exec(name)?.[1];
+	}
 	if (!found) return "own";
 	const repo = originRepo(env.CLAUDE_PROJECT_DIR || cwd);
-	return repo ? { repo, spec: specOf(found) } : "own";
+	return repo ? { repo, spec: specOf(found) } : null;
 }
 
 type Task = { id: string; type: string };
@@ -385,24 +438,129 @@ function gate(pid: number, input: HookInput): string | undefined {
 	const start = startTime(pid);
 	if (!start) throw new Error(`no running process ${pid}`);
 	const total = machine().spec;
-	return change((held) => {
-		const id = `spec:${input.session_id}`;
-		const line = list<Waiter>("line.json");
-		const at = line.findIndex((waiter) => waiter.pid === pid && waiter.id === id);
-		const since = at < 0 ? now : line.splice(at, 1)[0].since;
-		let why: string | undefined;
-		if (!held.has(key)) {
-			line.push({ kind: "agent", pid, id, start, since, seen: now, who, subagent: true });
-			const first = wanting(line, held);
-			const place = first.indexOf(key);
-			if (place >= total - held.size) {
-				why = `${named(key)} waits for a spec slot: ${heldBy(held, total)}${place ? `, ${place} waiting ahead` : ""}`;
-			} else line.pop();
-		}
-		if (why === undefined) held.set(key, { repo: who.repo!, spec: who.spec!, at: now });
-		write("line.json", line);
-		return why;
+	return change((held) =>
+		editLine((line) => {
+			const id = `spec:${input.session_id}`;
+			const at = line.findIndex((waiter) => waiter.pid === pid && waiter.id === id);
+			const since = at < 0 ? now : line.splice(at, 1)[0].since;
+			let why: string | undefined;
+			if (!held.has(key)) {
+				line.push({ kind: "agent", pid, id, start, since, seen: now, who, subagent: true });
+				const first = wanting(line, held);
+				const place = first.indexOf(key);
+				if (place >= total - held.size) {
+					why = `${named(key)} waits for a spec slot: ${heldBy(held, total)}${place ? `, ${place} waiting ahead` : ""}`;
+				} else line.pop();
+			}
+			if (why === undefined) held.set(key, { repo: who.repo!, spec: who.spec!, at: now });
+			return why;
+		}),
+	);
+}
+
+/** The specs on the repo's plan in herr-nilsson's decisions file, top first; throws when the file cannot be read. */
+function plan(repo: string): Spec[] {
+	const file = join(homedir(), ".claude", "herr-nilsson", `${repo.replace("/", "_")}.decisions.json`);
+	let text: string;
+	try {
+		text = readFileSync(file, "utf8");
+	} catch (error) {
+		if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
+		throw error;
+	}
+	const decisions = JSON.parse(text);
+	if (decisions.version !== 1) throw new Error(`${file}: schema version ${decisions.version}`);
+	// An item's issue is its `issue` field, else the last reference in parentheses.
+	return (decisions.plan ?? []).flatMap((entry: any) => {
+		if (typeof entry?.item !== "string") return [];
+		const ref = entry.issue || [...entry.item.matchAll(/\((#[1-9]\d*|[A-Z]+-\d+)\)/g)].at(-1)?.[1];
+		const found = SPEC.exec(String(ref ?? ""))?.[1];
+		return found ? [specOf(found)] : [];
 	});
+}
+
+/** The heavy jobs of `line` that wait, in the order they get heavy slots. */
+function ranked(line: Waiter[]): Waiter[] {
+	const waiting = line.filter((waiter) => waiter.kind === "heavy" && !waiter.running && now - waiter.seen < SILENT_MS);
+	/** 1 the user's own, 2 a spec on its plan (with its place), 3 another spec; undefined when that cannot be told. */
+	const standing = ({ who }: Waiter): [number, number] | undefined => {
+		if (who === "own") return [1, 0];
+		if (!who?.repo) return undefined;
+		try {
+			const at = who.spec === undefined ? -1 : plan(who.repo).indexOf(who.spec);
+			return at < 0 ? [3, 0] : [2, at];
+		} catch (error) {
+			console.error(`slots: the plan of ${who.repo} cannot be read: ${(error as Error).message}`);
+			return undefined;
+		}
+	};
+	const standings = waiting.map(standing);
+	const told = !standings.includes(undefined);
+	const place = waiting.map((waiter, i) => ({ waiter, rank: told && now - waiter.since < LONG_WAIT_MS ? standings[i]! : [0, 0] }));
+	place.sort((a, b) => a.rank[0] - b.rank[0] || a.rank[1] - b.rank[1] || a.waiter.since - b.waiter.since || a.waiter.pid - b.waiter.pid);
+	return place.map((one) => one.waiter);
+}
+
+/**
+ * Puts the heavy job of process `pid` in line, or keeps it there, and says whether it is next. A job of a spec is next
+ * only if its spec holds a spec slot or can take one, which it then does.
+ */
+function turn(pid: number, id: string, held: number, own: number | undefined, waited: number): string {
+	const start = startTime(pid);
+	if (!start) throw new Error(`no running process ${pid}`);
+	const mine = (waiter: Waiter) => waiter.kind === "heavy" && waiter.pid === pid && waiter.id === id && waiter.start === start;
+	// Asked outside the lock: it runs herdr and git.
+	const known = list<Waiter>("line.json").find(mine);
+	const who = known ? known.who : whoFor(process.cwd());
+	const { heavy, spec: specs } = machine();
+	const slots = own ?? heavy;
+	const answer = change((specsHeld) =>
+		editLine((line) => {
+			const at = line.findIndex(mine);
+			const since = at < 0 ? now - waited * 1000 : line.splice(at, 1)[0].since;
+			const me: Waiter = { kind: "heavy", pid, id, start, since, seen: now, slots: own, who };
+			line.push(me);
+			const first = wanting(line, specsHeld).slice(0, Math.max(0, specs - specsHeld.size));
+			const blocked = (waiter: Waiter) => {
+				const key = specKey(waiter.who);
+				return key !== undefined && !specsHeld.has(key) && !first.includes(key);
+			};
+			const order = ranked(line);
+			const ahead = order.slice(0, order.indexOf(me)).filter((waiter) => (waiter.slots ?? heavy) > held && !blocked(waiter)).length;
+			const out = blocked(me);
+			const next = !out && ahead < slots - held;
+			const key = specKey(who);
+			if (key && who && who !== "own" && (next || specsHeld.has(key))) specsHeld.set(key, { repo: who.repo!, spec: who.spec!, at: now });
+			// Never "0 ahead" for one passed over: `heavy` would keep its gate as the head of the line.
+			return { next, ahead: out ? Math.max(1, ahead) : ahead };
+		}),
+	);
+	return answer.next ? `next ${slots}` : `wait ${slots} ${answer.ahead}`;
+}
+
+/** `heavy` leaves the line with its slot in hand: its job is kept, as running, until its process ends. */
+function leave(pid: number, id: string): void {
+	editLine((line) => {
+		for (const waiter of line) if (waiter.kind === "heavy" && waiter.pid === pid && waiter.id === id) waiter.running = true;
+	});
+}
+
+/** `line …`'s exit code. */
+function lineCommand([command, kind, ...args]: string[]): number {
+	const flags = new Map<string, string>();
+	while (args.length) flags.set(args.shift()!, args.shift() ?? "");
+	const number = (flag: string) => (/^\d+$/.test(flags.get(flag) ?? "") ? Number(flags.get(flag)) : undefined);
+	const pid = number("--pid");
+	const id = flags.get("--id");
+	if (kind !== "heavy" || !pid || !id) return usage();
+	if (command === "leave") {
+		leave(pid, id);
+		return 0;
+	}
+	const held = number("--held");
+	if (command !== "turn" || held === undefined) return usage();
+	console.log(turn(pid, id, held, number("--slots"), number("--waited") ?? 0));
+	return 0;
 }
 
 /**
@@ -447,11 +605,19 @@ function pause(repo: string): string | undefined {
 
 function status(json: boolean): void {
 	const numbers = machine();
-	const known = unfinished(originRepo());
+	const repo = originRepo();
+	const known = unfinished(repo);
 	const { used, count } = change((held) => ({ used: held.size, count: known && new Set([...known, ...held.keys()]).size }));
 	const spec = { used, total: numbers.spec };
 	const heavy = { used: busyHeavy(numbers.heavy), total: numbers.heavy };
-	const all = { spec, agent: { total: numbers.agent }, heavy, unfinishedSpecs: { used: count, limit: numbers.unfinishedSpecs } };
+	// In JSON a count that cannot be read is null, and one that is not made (agents) has no `used`.
+	const all = {
+		spec,
+		agent: { total: numbers.agent },
+		heavy: { used: heavy.used ?? null, total: heavy.total },
+		unfinishedSpecs: { used: count ?? null, limit: numbers.unfinishedSpecs },
+		paused: repo === undefined ? undefined : pause(repo),
+	};
 	console.log(
 		json
 			? JSON.stringify(all)
@@ -465,6 +631,7 @@ function main([command, ...args]: string[]): number {
 		status(args.length === 1);
 		return 0;
 	}
+	if (command === "line") return lineCommand(args);
 	if (command === "report" || command === "gate") {
 		const pid = Number(args[1]);
 		if (args.length !== 2 || args[0] !== "--pid" || !(pid > 0)) return usage();

@@ -90,7 +90,7 @@ test_an_unreadable_heavy_directory_leaves_the_heavy_count_out() {
   JSON="$CODE $(jq -c .heavy <<<"$OUT" 2>/dev/null)"
   slots status
   chmod 700 "$T/heavy"
-  expect_eq "$JSON" '0 {"total":2}'
+  expect_eq "$JSON" '0 {"used":null,"total":2}'
   expect_eq "$CODE $OUT" "0 spec slots 0/5 · agent slots 12 in all · heavy slots 2 in all · unfinished specs 0/10"
 }
 
@@ -305,7 +305,7 @@ test_a_count_that_cannot_be_made_starts_no_new_spec() {
   claim 1; expect_eq "$CODE" 5
   expect_contains "$ERR" "cannot be counted"
   claim 1 --started; expect_eq "$CODE" 0
-  slots status --json; expect_eq "$CODE $(jq -c .unfinishedSpecs <<<"$OUT")" '0 {"limit":10}'
+  slots status --json; expect_eq "$CODE $(jq -c .unfinishedSpecs <<<"$OUT")" '0 {"used":null,"limit":10}'
 }
 
 test_claims_at_once_never_go_over_the_machines_number() {
@@ -339,4 +339,146 @@ test_bad_arguments_exit_2() {
   for args in "" "claim spec" "claim spec --spec x" "claim agent --spec 1" "status --yaml" report "gate --pid x"; do
     slots $args; expect_eq "$args: $CODE" "$args: 2"
   done
+}
+
+# The heavy line, as `heavy` asks it: a job is a process of its own.
+job() { sleep 300 >/dev/null 2>&1 & JOB=$!; }
+turn() { # turn PID SPEC HELD [FLAG...]: the job of PID, "" for a session that is no spec's, asks who is next
+  PB_SPEC=$2 slots line turn heavy --pid "$1" --id heavy --held "$3" "${@:4}"
+}
+plan() { # plan REPO REF...: the plan in herr-nilsson's decisions file
+  local repo=$1; shift
+  mkdir -p "$T/home/.claude/herr-nilsson"
+  jq -n '{version: 1, plan: [$ARGS.positional[] | {item: "work (\(.))"}]}' --args "$@" >"$T/home/.claude/herr-nilsson/o_$repo.decisions.json"
+}
+# line_up SPEC...: a job each, a second apart, while every slot is busy; JOBS holds their processes.
+line_up() {
+  local spec
+  JOBS=()
+  for spec; do
+    job; JOBS+=("$JOB")
+    SLOTS_NOW=$((SLOTS_NOW + 1)); turn "$JOB" "$spec" 9
+  done
+}
+# order SPEC...: the order the jobs of line_up get their one free slot in, as they are told how many are ahead.
+order() {
+  local i=0 spec answers=""
+  for spec; do
+    turn "${JOBS[i]}" "$spec" 0
+    case $OUT in next*) answers+="${spec:-own}=0 " ;; *) answers+="${spec:-own}=${OUT##* } " ;; esac
+    i=$((i + 1))
+  done
+  echo "$answers"
+}
+
+test_the_users_own_jobs_go_first_then_specs_in_plan_order_then_the_rest_by_age() {
+  fake_slots; machine_file '{"spec":9,"agent":9,"heavy":1,"unfinishedSpecs":9}'
+  plan r '#1' '#2'
+  line_up 8 2 7 1 ""
+  expect_eq "$(order 8 2 7 1 "")" "8=3 2=2 7=4 1=1 own=0 "
+}
+
+test_a_job_that_has_waited_10_minutes_goes_first() {
+  fake_slots; machine_file '{"spec":9,"agent":9,"heavy":1,"unfinishedSpecs":9}'
+  line_up 8
+  job; turn "$JOB" "" 0
+  expect_eq "$OUT" "next 1"
+  turn "${JOBS[0]}" 8 0 --waited 0; expect_eq "$OUT" "wait 1 1"
+  # It has asked all along, and 10 minutes have passed since it came.
+  local own=$JOB
+  SLOTS_NOW=$((NOW + 601)); turn "${JOBS[0]}" 8 1
+  turn "$own" "" 0; expect_eq "$OUT" "wait 1 1"
+  turn "${JOBS[0]}" 8 0; expect_eq "$OUT" "next 1"
+  # The wait before its first question counts too.
+  job; turn "$JOB" 9 0 --waited 700; expect_eq "$OUT" "next 1"
+}
+
+test_an_order_that_cannot_be_told_is_first_come_first_served() {
+  fake_slots; machine_file '{"spec":9,"agent":9,"heavy":1,"unfinishedSpecs":9}'
+  mkdir -p "$T/home/.claude/herr-nilsson"; echo '{nope' >"$T/home/.claude/herr-nilsson/o_r.decisions.json"
+  line_up 8 ""
+  expect_eq "$(order 8 "")" "8=0 own=1 "
+  rm "$T/home/.claude/herr-nilsson/o_r.decisions.json" "$T/state/slots/line.json"
+  # herdr cannot say whom a job works for.
+  export HERDR_PANE_ID=p1; echo garbage >"$T/agents.json"
+  line_up 8 ""
+  expect_eq "$(order 8 "")" "8=0 own=1 "
+}
+
+test_no_more_jobs_are_next_than_there_are_free_slots() {
+  fake_slots; machine_file '{"spec":9,"agent":9,"heavy":2,"unfinishedSpecs":9}'
+  line_up "" "" ""
+  expect_eq "$(order "" "" "")" "own=0 own=0 own=2 "
+  turn "${JOBS[0]}" "" 2; expect_eq "$OUT" "wait 2 0"
+  turn "${JOBS[1]}" "" 1; expect_eq "$OUT" "wait 2 1"
+}
+
+test_the_machine_file_changes_the_heavy_slots_without_a_restart() {
+  fake_slots; machine_file '{"spec":9,"agent":9,"heavy":1,"unfinishedSpecs":9}'
+  job; turn "$JOB" "" 1; expect_eq "$OUT" "wait 1 0"
+  machine_file '{"spec":9,"agent":9,"heavy":3,"unfinishedSpecs":9}'
+  turn "$JOB" "" 1; expect_eq "$OUT" "next 3"
+  # A job's own number (HEAVY_SLOTS) counts for it alone.
+  turn "$JOB" "" 1 --slots 1; expect_eq "$OUT" "wait 1 0"
+}
+
+test_a_heavy_job_of_a_spec_without_a_spec_slot_takes_one_before_it_runs() {
+  fake_slots; machine_file '{"spec":1,"agent":9,"heavy":2,"unfinishedSpecs":9}'
+  claim 1
+  job; turn "$JOB" 2 0; expect_eq "$OUT" "wait 2 1"
+  expect_eq "$(records | jq -c '[.[].spec]')" "[1]"
+  claim 3; expect_eq "$CODE" 3
+  # It holds no one back who needs no spec slot.
+  local waiting=$JOB
+  job; turn "$JOB" "" 1; expect_eq "$OUT" "next 2"
+  slots release spec --spec 1
+  turn "$waiting" 2 0; expect_eq "$OUT" "next 2"
+  expect_eq "$(records | jq -c '[.[].spec]')" "[2]"
+}
+
+test_a_spec_works_while_its_heavy_job_waits_or_runs() {
+  fake_slots; claim 1
+  job; turn "$JOB" 1 9
+  local s
+  for s in 25 50 75 100 125 150; do SLOTS_NOW=$((NOW + s)); turn "$JOB" 1 9; done
+  expect_eq "$(used)" 1
+  turn "$JOB" 1 0; expect_eq "$OUT" "next 2"
+  slots line leave heavy --pid "$JOB" --id heavy; expect_eq "$CODE $OUT$ERR" "0 "
+  SLOTS_NOW=$((NOW + 3000)); expect_eq "$(used)" 1
+  # A running job is ahead of no one.
+  local running=$JOB
+  job; turn "$JOB" "" 1; expect_eq "$OUT" "next 2"
+  kill "$running"; wait "$running"
+  SLOTS_NOW=$((NOW + 3121)); expect_eq "$(used)" 0
+}
+
+test_the_line_answers_heavys_two_calls_and_nothing_else() {
+  fake_slots; job
+  local args
+  for args in "line" "line size --repo o/r -- true" "line turn heavy --pid $JOB --id heavy" "line turn agent --pid $JOB --id a --held 0" "line leave heavy --id heavy"; do
+    slots $args; expect_eq "$args: $CODE [$OUT]" "$args: 2 []"
+  done
+  turn 999999999 "" 0; expect_eq "$CODE [$OUT]" "1 []"
+}
+
+test_at_the_limit_a_track_spec_that_blocks_a_started_one_starts() {
+  fake_slots; machine_file '{"spec":5,"agent":9,"heavy":1,"unfinishedSpecs":1}'
+  branches r abc-5-five:OPEN
+  # tingfinn lists the queue's open issues, with their parents and blockers.
+  printf '#!/bin/bash\n[ "$*" = "issue list --repo o/r" ] && cat "$T/issues.json"\n' >"$T/bin/tingfinn"
+  chmod +x "$T/bin/tingfinn"; export TINGFINN="$T/bin/tingfinn"
+  issue() { jq -nc --arg r "$1" --arg p "${2-}" --arg b "${3-}" '{ref: $r, parent: $p, blockers: ($b | split(" "))}'; }
+  { issue ABC-5; issue ABC-51 ABC-5 ABC-101; issue ABC-10; issue ABC-101 ABC-10; issue ABC-11; } | jq -s '{issues: .}' >"$T/issues.json"
+  claim ABC-11; expect_eq "$CODE" 4
+  claim ABC-10; expect_eq "$CODE $ERR" "0 "
+  rm "$T/issues.json"; slots release spec --spec ABC-10
+  claim ABC-10; expect_eq "$CODE" 4
+}
+
+test_status_says_when_new_work_is_paused_and_what_cannot_be_read() {
+  fake_slots; touch "$T/gh-fails"
+  mkdir -p "$T/home/.claude/herr-nilsson"
+  printf -- '- pause: release freeze\n' >"$T/home/.claude/herr-nilsson/o_r.orders.md"
+  slots status --json
+  expect_eq "$CODE $(jq -c '[.paused, .unfinishedSpecs, .agent]' <<<"$OUT")" '0 ["release freeze",{"used":null,"limit":10},{"total":12}]'
 }
