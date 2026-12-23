@@ -13,6 +13,8 @@
 - A board row shows its issue's sub-issue progress, its place on the plan and what it waits for. A sub-issue has a row
   only while it has a session, a PR of its own or a waiting item. `issue` in the board files takes a number or a Track
   key, on `waiting`, `upcoming` and `plan` items too.
+- `setup-project.sh` gives a repo that project: it creates and links one when there is none, adds the Status and
+  Priority fields or their missing options and puts the open issues on it, without changing a value already set.
 
 ## 1.0.1 - 2026-12-22
 

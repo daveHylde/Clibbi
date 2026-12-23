@@ -78,6 +78,23 @@ Reading a project needs the token's `read:project` scope, writing needs `project
 reads still work (open issues are `backlog` with no priority) and say why in a `warning` field; writing a status or
 priority fails, naming `setup-project.sh` and `gh auth refresh -s project`.
 
+### Set up the GitHub project
+
+Run this once in a repo whose issues are on GitHub and have no project with Status and Priority yet (the board and
+`tingfinn issue` then name it). It needs `gh`, `jq` and the `project` scope (`gh auth refresh -s project`), and works
+on the repo of the checkout you run it in:
+
+```bash
+bash "${XDG_CACHE_HOME:-$HOME/.cache}/tingfinn/plugin/setup-project.sh"
+```
+
+It takes the lowest-numbered open project linked to the repo, or creates one and links it; adds the Status
+(`Backlog`, `Todo`, `In progress`, `Review`, `Ready to deploy`, `Done`, `Won't do`) and Priority (`Critical`, `High`,
+`Medium`, `Low`) fields or the options they lack, keeping your own; and adds the open issues that are not on it. An
+open issue with no status gets `Todo` when labelled `ready-for-agent` (or what `docs/agents/triage-labels.md` maps
+that to), else `Backlog`. Priority is yours to set. Running it again is safe and picks up new issues: a status or
+priority already set stays. Without the scope it changes nothing.
+
 ### Which tracker
 
 tingfinn reads the repo's tracker doc: the one its `AGENTS.md` or `CLAUDE.md` names (under an "Issue tracker"
