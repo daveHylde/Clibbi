@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.39.0 - 2026-12-23
+
+- `spec-owner`: a ticket agent runs its final check in the foreground, or ends its turn only with a job that wakes it;
+  the owner looks at a quiet one every 20 minutes (#171).
+- `spec-owner`: an owner started for herr-nilsson ends a turn only when something will wake it, and starts review
+  fixes in the turn the findings arrive (#172).
+- `spec-owner`: each ticket agent has its own scratch folder, deleted once its ticket has landed (#173).
+
 ## 0.38.0 - 2026-12-23
 
 - `code-review` and `shippediduda` say that a large follow-up is reviewed again (done-gate's `rereviewLines`).

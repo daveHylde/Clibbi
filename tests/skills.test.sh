@@ -458,3 +458,9 @@ test_a_herr_nilsson_owner_ends_no_turn_with_nothing_to_wake_it() {
   grep -qF 'a background job other than the mail wait' <<<"$of" || fail "the mail wait counts as a wake"
   grep -qF 'start the fixes in the turn they arrive' <<<"$of" || fail "review findings can be left waiting"
 }
+
+test_each_ticket_agent_gets_its_own_scratch_folder() {
+  local of; of=$(flat_skill spec-owner)
+  grep -qF '`<scratchpad>/t<ticket id>/`' <<<"$of" || fail "ticket agents share the scratchpad"
+  grep -qF 'delete it once the ticket has landed' <<<"$of" || fail "scratch folders are never deleted"
+}
