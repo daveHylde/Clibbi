@@ -1,7 +1,6 @@
 ---
 name: to-tickets
-description: Break a plan, spec, or the current conversation into a set of tracer-bullet tickets, each declaring its blocking edges, published to the configured tracker (edges as text in one file per ticket locally, or native blocking links on a real tracker).
-disable-model-invocation: true
+description: Break a plan, spec, or the current conversation into a set of tracer-bullet tickets, each declaring its blocking edges, published to the configured tracker (edges as text in one file per ticket locally, or native blocking links on a real tracker). Use when the user explicitly asks for tickets, or when spec-n-ticket runs it at the end of a grilling; never on your own.
 ---
 
 # To Tickets
@@ -43,6 +42,8 @@ Give each ticket its **blocking edges**: the other tickets that must complete be
 
 ### 4. Quiz the user
 
+Run from `spec-n-ticket`: skip this quiz, the breakdown on its closing card is approved; publish that one.
+
 Present the proposed breakdown as a numbered list. For each ticket, show:
 
 - **Title**: short descriptive name
@@ -70,7 +71,7 @@ Do NOT close or modify any parent issue.
 
 ### 6. Stop
 
-Close with one line per published ticket (link or path) and end the turn. Do not start, offer or hand off implementation.
+Close with one line per published ticket (link or path) and end the turn; run from `spec-n-ticket`, its close replaces this one. Do not start, offer or hand off implementation.
 
 <local-ticket-template>
 

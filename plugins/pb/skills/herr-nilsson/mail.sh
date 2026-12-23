@@ -43,6 +43,15 @@ take() { # take <name>
   return 0
 }
 
+# A sent `waiting:`, `decide:` or `stuck:` to herr-nilsson says whom the sending session now waits for (pb's
+# attention); a `from <name>: ` may come first. Best effort: the mail is delivered whatever happens here.
+declare_wait() { # declare_wait <to> <text>
+  [[ $1 == herr-nilsson-* && $2 =~ ^(from\ [^:]+:\ )?(waiting|decide|stuck): ]] || return 0
+  local who=other
+  [ "${BASH_REMATCH[2]}" != waiting ] || who=user
+  "$(dirname "${BASH_SOURCE[0]}")/../../bin/attention" declare "$who" "$2" >/dev/null 2>&1 || true
+}
+
 has_mail() { [ -n "$(ls -A "$root/$1/new" 2>/dev/null)" ]; }
 
 cmd=${1-}
@@ -65,8 +74,9 @@ case "$cmd" in
     if [ -f "$box/pane" ]; then
       mkdir -p "$box/tmp" "$box/new" "$box/cur" || exit 1
       f="$(date +%s%N).$$.$RANDOM.msg"
-      printf '%s' "$text" >"$box/tmp/$f" && mv "$box/tmp/$f" "$box/new/$f"
-      exit
+      printf '%s' "$text" >"$box/tmp/$f" && mv "$box/tmp/$f" "$box/new/$f" || exit 1
+      declare_wait "$to" "$text"
+      exit 0
     fi
     # A prompt typed into an open selection dialog answers it as free text; refuse instead, as `agent_blocked`.
     if herdr agent read "$to" --source visible 2>/dev/null | tail -n 15 | grep -Eq 'to navigate|Enter to select|enter to confirm'; then
@@ -74,7 +84,8 @@ case "$cmd" in
       echo agent_blocked
       exit 3
     fi
-    herdr agent prompt "$to" "$text"
+    herdr agent prompt "$to" "$text" || exit
+    declare_wait "$to" "$text"
     ;;
   take)
     [ $# -eq 1 ] || usage

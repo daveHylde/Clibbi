@@ -216,4 +216,5 @@ gh pr merge "$pr" --squash --auto --match-head-commit "$head" >/dev/null ||
   { echo "gh pr merge $pr --squash --auto failed (head $head judged)" >&2; exit 2; }
 # A green PR can merge before the train's next poll: this marker makes the train track it, and so report the merge.
 { mkdir -p "$state" && : >"$state/queued-$pr"; } || echo "cannot tell the merge train about #$pr: its merge may go unreported" >&2
+"$here/../../bin/attention" declare other "the merge train lands #$pr" >/dev/null 2>&1 || true
 echo "queued #$pr: auto-merge on; the merge train lands it"

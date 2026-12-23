@@ -28,6 +28,10 @@ It turns on squash auto-merge for the PR, records the `--notify` target as the o
 to, and starts the train (step 2) if none runs. The branch is now the train's; nobody else pushes to it or runs
 `gh pr update-branch` on it. Without herdr, drop `--notify` and read the train's log.
 
+In herdr, `enqueue` (and the ready gate's `queued`) tells pb's `attention` that your session waits for the train, not the
+user, until your next turn starts. Woken and still waiting for it → `attention declare other 'the merge train lands #<N>'`
+before you end the turn; the same goes for CI or another session you wait for, naming that.
+
 ### The ready gate
 
 Under `/herr-nilsson`, `ready-gate.sh [--yes] [--approved <id>] <N>` (beside this file, run from the repo's checkout) does step 1 and

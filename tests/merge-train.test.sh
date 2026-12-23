@@ -394,6 +394,27 @@ test_a_marked_pr_is_kept_while_github_cannot_be_read() {
   grep -q 'merged #9' "$T/herdr.log" || fail "merge lost: $OUT"
 }
 
+test_enqueue_declares_that_its_session_waits_for_the_train() {
+  setup_train
+  hold_train_lock
+  HERDR_PANE_ID=w1:p2 CLAUDE_CODE_SESSION_ID=s1 run_enqueue 9
+  kill "$HOLDER"
+  expect_eq "$(XDG_STATE_HOME="$T/state" declared w1:p2 s1)" "other: the merge train lands #9"
+}
+
+test_enqueue_is_the_same_outside_herdr_and_when_declaring_fails() {
+  setup_train
+  hold_train_lock
+  run_enqueue 9
+  expect_eq "$?" 0
+  local plain=$OUT
+  printf '#!/bin/bash\nexit 1\n' >"$T/bin/herdr"
+  HERDR_PANE_ID=w1:p2 run_enqueue 9
+  expect_eq "$?" 0
+  expect_eq "$OUT" "$plain"
+  kill "$HOLDER"
+}
+
 test_a_report_for_a_key_branch_goes_into_the_spec_owners_inbox() {
   setup_train; claim specabc-22-owner
   echo "[$(branch_pr 9 DIRTY spec/ABC-22-thing)]" >"$T/gh/prs.json"

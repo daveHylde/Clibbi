@@ -163,7 +163,9 @@ report to the user).
 
 **Done means: all GitHub checks are green on the PR head, and — only when feedback exists — zero unresolved threads
 and no `CHANGES_REQUESTED`.** A PR with no feedback ships straight after its checks. Run the waits in the background
-or a subagent where you can; each is one bounded wait, never a polling loop of tool calls.
+or a subagent where you can; each is one bounded wait, never a polling loop of tool calls. Before you end a turn that
+waits for CI, the merge train or another session, run `attention declare other '<what>'`, and again after a wake that
+leaves you still waiting; a session that says nothing counts as waiting for the user.
 
 1. **CI.** Green counts only for the PR head (`headRefOid`): right after a push, `gh pr checks` still shows the
    previous commit's runs. herr-nilsson's `ci-watch.sh` handles that in one job: it waits for a run on the new head

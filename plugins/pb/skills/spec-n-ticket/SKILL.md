@@ -1,35 +1,45 @@
 ---
 name: spec-n-ticket
-description: "Turn the current conversation into a published spec, then break it into tickets: /to-spec, then /to-tickets."
-disable-model-invocation: true
+description: "Publish a spec and its tickets from the current conversation, behind one closing card. Use when the user explicitly asks for a spec with tickets, or at the end of a grill-me or grill-with-docs grilling; never on your own."
 ---
 
-Planning in one step: publish a spec from this conversation, then break that spec into tickets. Follow any extra
-guidance the user gave.
+Planning in one step: one closing card, then a spec and its tickets, published without another stop. Follow any extra
+guidance the user gave. The same holds when the conversation had no grilling.
 
-## 1. Spec
+## 1. Draft the ticket breakdown
 
-Run `/to-spec` with the `Skill` tool and follow it. It is user-only, so Claude Code may block the call:
-then ask the user to type `/to-spec` and follow it when they do.
+Draft the ticket breakdown from the conversation as steps 1–3 of the `to-tickets` skill (`../to-tickets/SKILL.md`) say,
+each ticket with its blockers. Publish nothing.
 
-**If the user cancels at the spec step** (declines, aborts, or no spec gets published), stop here. Create no tickets
-and do not move on to step 2.
+## 2. The closing card
 
-## 2. Tickets
+Ask one `AskUserQuestion` call with two questions. Write it as if the user may see only the dialog: nothing they need
+stays in the chat above it.
 
-Run `/to-tickets` on the spec from step 1, the same way: the `Skill` tool, or, if Claude Code blocks it, ask the user
-to type `/to-tickets` and follow it.
+1. The plan. The question text holds the decisions and the planned tickets, numbered, each with what it delivers and
+   its blockers, one short line per item. Options:
+   - **Publish**: the spec and these tickets.
+   - **Change something**: they say what.
+   - **Publish nothing**.
+2. Whether a human must verify the result before it merges: yes or no. Recommend yes for any UI or visual change and
+   any user-facing behaviour.
 
+On **Change something**, take what they typed, else ask what. Correct the draft and ask the whole call again: a
+corrected card. On **Publish nothing**, or a dismissed card, stop: no spec and no tickets.
 
-## 3. Needs a human to verify?
+## 3. Publish
 
-Ask the user once (`AskUserQuestion`) whether the spec needs human verification before it merges: recommend yes for
-any UI or visual change and any user-facing behaviour. On yes, label the spec issue `needs-human` (the flag's label in
-`docs/agents/triage-labels.md`, else `needs-human`; create it when missing, as `setup-matt-pocock-skills`'
-`triage-labels.md` shows): `<tingfinn> issue label <id> --add needs-human`, `<tingfinn>` being
-`<skill dir>/../herr-nilsson/tingfinn.sh` (`<skill dir>` is this file's folder) and `<id>` the spec's number without
-`#`, or its Track key; without the `tingfinn` plugin (exit 127), add it as the tracker doc says. Its PR then waits for the user's approval in
-a verification wizard, whatever the merge mode.
+The answer **Publish** approves the spec, its test seams and the breakdown. Ask nothing more until both are published.
+
+1. Run `/to-spec` with the `Skill` tool and follow it. **If it publishes no spec** (a cancel or a declined call), stop:
+   create no tickets.
+2. Human verification answered yes: label the spec issue `needs-human` (the flag's label in
+   `docs/agents/triage-labels.md`, else `needs-human`; create it when missing, as `setup-matt-pocock-skills`'
+   `triage-labels.md` shows): `<tingfinn> issue label <id> --add needs-human`, `<tingfinn>` being
+   `<skill dir>/../herr-nilsson/tingfinn.sh` (`<skill dir>` is this file's folder) and `<id>` the spec's number without
+   `#`, or its Track key; without the `tingfinn` plugin (exit 127), add it as the tracker doc says. Its PR then waits
+   for the user's approval in a verification wizard, whatever the merge mode.
+3. Run `/to-tickets` with the `Skill` tool on that spec, publishing the breakdown on the card.
 
 **Priority stays unset.** Where the repo's issue-tracker doc declares a Priority field, set none on the spec or its
 tickets: Priority is the user's call, which herr-nilsson asks for.

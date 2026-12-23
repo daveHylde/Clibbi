@@ -605,3 +605,10 @@ test_a_wrong_id_on_a_user_labelled_pr_leaves_the_label_the_users() {
   gate --approved 000000000000 7
   [ ! -e "$T/state/merge-train/o_R/relabelled-7" ] || fail "claimed the user's label"
 }
+
+test_a_queued_pr_declares_that_its_session_waits_for_the_train() {
+  setup_gate; view 7; runs completed/success; mode all
+  HERDR_PANE_ID=w1:p2 CLAUDE_CODE_SESSION_ID=s1 gate 7
+  [ "$CODE" = 0 ] || fail "exit $CODE: $OUT"
+  expect_eq "$(XDG_STATE_HOME="$T/state" declared w1:p2 s1)" "other: the merge train lands #7"
+}
