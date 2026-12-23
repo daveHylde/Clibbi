@@ -1,5 +1,5 @@
 // Package gh reads and writes what the dashboard needs from GitHub through the
-// gh CLI: open PRs, needs-triage issues, and auto-merge off.
+// gh CLI: open PRs, issues with their project fields, and auto-merge off.
 package gh
 
 import (
@@ -8,7 +8,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"strconv"
 	"strings"
 )
@@ -39,10 +41,15 @@ func (ExecRunner) Run(ctx context.Context, args ...string) ([]byte, error) {
 type Client struct {
 	r    Runner
 	Repo string
+	// Project is the GitHub project Status and Priority are read from; 0 takes
+	// the repo's lowest-numbered open linked one.
+	Project int
+	// ReadyLabel is the label that gives an issue AddMissing adds the status todo.
+	ReadyLabel string
 }
 
 // New returns a Client.
-func New(r Runner, repo string) *Client { return &Client{r: r, Repo: repo} }
+func New(r Runner, repo string) *Client { return &Client{r: r, Repo: repo, ReadyLabel: defaultReady} }
 
 func (c *Client) run(ctx context.Context, args ...string) ([]byte, error) {
 	if c.Repo != "" {
@@ -76,12 +83,14 @@ type OpenPR struct {
 	ChecksState    string // pass, fail, pending or ""
 	OpenThreads    int    // unresolved review threads
 	Labels         []string
+	Closes         []int // this repo's issues merging it closes
 }
 
 const openPRsQuery = `query($owner:String!,$name:String!){repository(owner:$owner,name:$name){` +
 	`pullRequests(first:100,states:[OPEN],orderBy:{field:CREATED_AT,direction:ASC}){nodes{` +
 	`number title isDraft author{login} headRefName reviewDecision mergeStateStatus autoMergeRequest{enabledAt} ` +
-	`commits(last:1){nodes{commit{statusCheckRollup{state}}}} reviewThreads(first:100){nodes{isResolved}} labels(first:20){nodes{name}}}}}}`
+	`commits(last:1){nodes{commit{statusCheckRollup{state}}}} reviewThreads(first:100){nodes{isResolved}} labels(first:20){nodes{name}} ` +
+	`closingIssuesReferences(first:20){nodes{number repository{nameWithOwner}}}}}}}`
 
 // NeedsHuman is the flag label for work agents implement and a human verifies
 // before it merges.
@@ -134,6 +143,9 @@ func (c *Client) OpenPRs(ctx context.Context) ([]OpenPR, error) {
 							Name string `json:"name"`
 						} `json:"nodes"`
 					} `json:"labels"`
+					ClosingIssuesReferences struct {
+						Nodes []linked `json:"nodes"`
+					} `json:"closingIssuesReferences"`
 				} `json:"nodes"`
 			} `json:"pullRequests"`
 		} `json:"repository"`
@@ -158,20 +170,25 @@ func (c *Client) OpenPRs(ctx context.Context) ([]OpenPR, error) {
 		for _, l := range n.Labels.Nodes {
 			p.Labels = append(p.Labels, l.Name)
 		}
+		for _, l := range n.ClosingIssuesReferences.Nodes {
+			if c.here(l.Repository) {
+				p.Closes = append(p.Closes, l.Number)
+			}
+		}
 		out = append(out, p)
 	}
 	return out, nil
 }
 
 // graphQL runs query with the repo's owner and name as variables and decodes
-// the response's "data" object into out.
-func (c *Client) graphQL(ctx context.Context, query string, out any) error {
+// the response's "data" object into out. more is further gh variable flags.
+func (c *Client) graphQL(ctx context.Context, query string, out any, more ...string) error {
 	owner, name, ok := strings.Cut(c.Repo, "/")
 	vars := []string{"-F", "owner={owner}", "-F", "name={repo}"}
 	if ok {
 		vars = []string{"-f", "name=" + name, "-f", "owner=" + owner}
 	}
-	b, err := c.r.Run(ctx, append([]string{"api", "graphql", "-f", "query=" + query}, vars...)...)
+	b, err := c.r.Run(ctx, append([]string{"api", "graphql", "-f", "query=" + query}, append(vars, more...)...)...)
 	if err != nil {
 		return err
 	}
@@ -212,25 +229,6 @@ func rollupState(s string) string {
 	return ""
 }
 
-// TriageIssue is an open issue labelled needs-triage.
-type TriageIssue struct {
-	Number int    `json:"number"`
-	Title  string `json:"title"`
-}
-
-// TriageIssues lists up to 100 open issues labelled needs-triage.
-func (c *Client) TriageIssues(ctx context.Context) ([]TriageIssue, error) {
-	b, err := c.run(ctx, "issue", "list", "--state", "open", "--label", "needs-triage", "--limit", "100", "--json", "number,title")
-	if err != nil {
-		return nil, err
-	}
-	out := []TriageIssue{}
-	if err := json.Unmarshal(b, &out); err != nil {
-		return nil, fmt.Errorf("gh issue list: parse: %w", err)
-	}
-	return out, nil
-}
-
 // PRDisableAutoMerge turns auto-merge off for PR n, which takes it off a merge train.
 func (c *Client) PRDisableAutoMerge(ctx context.Context, n int) error {
 	_, err := c.run(ctx, "pr", "merge", strconv.Itoa(n), "--disable-auto")
@@ -241,4 +239,26 @@ func (c *Client) PRDisableAutoMerge(ctx context.Context, n int) error {
 func (c *Client) Browse(ctx context.Context, n int) error {
 	_, err := c.run(ctx, "browse", strconv.Itoa(n))
 	return err
+}
+
+const defaultReady = "ready-for-agent"
+
+// ReadyLabel is the label that marks an issue ready for an agent in the checkout
+// at root: its docs/agents/triage-labels.md may map ready-for-agent to another.
+// setup-project.sh reads it the same way.
+func ReadyLabel(root string) string {
+	b, err := os.ReadFile(filepath.Join(root, "docs", "agents", "triage-labels.md"))
+	if err != nil {
+		return defaultReady
+	}
+	for _, line := range strings.Split(string(b), "\n") {
+		cells := strings.Split(strings.ReplaceAll(line, "`", ""), "|")
+		if len(cells) > 2 && strings.TrimSpace(cells[1]) == defaultReady {
+			if mapped := strings.TrimSpace(cells[2]); mapped != "" {
+				return mapped
+			}
+			break
+		}
+	}
+	return defaultReady
 }

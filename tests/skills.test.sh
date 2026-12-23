@@ -219,7 +219,7 @@ test_herr_nilsson_takes_the_user_through_one_item_at_a_time() {
   grep -qF '<skill dir>/../../bin/attention' "$f" || fail "herr-nilsson cannot tell who waits"
   expect_eq "$(grep -c 'herdr notification show' "$f")" 1
   grep -F 'herdr notification show' "$f" | grep -qF '**`incident:`**' || fail "the one ping is not the incident's"
-  grep -qF '⚑ <n> waiting on you, now:' "$f" || fail "no waiting line"
+  grep -qF '⚑ <count> waiting on you, now:' "$f" || fail "no waiting line"
 }
 
 test_code_runs_operations_and_sessions_report_to_herr_nilsson() {
@@ -266,7 +266,7 @@ test_herr_nilsson_starts_one_spec_session_per_topic() {
   grep -qF -- '--label "grill <slug>"' "$f" || fail "spec session has no tab of its own"
   grep -qF 'herdr agent start grill-<slug> --kind claude --pane "$pane" -- "/pb:grill-with-docs <the user'"'"'s topic, verbatim>' "$f" || fail "spec session not started on grill-with-docs with the topic verbatim"
   grep -qF 'herdr agent rename "$pane" grill-<slug>' "$f" || fail "spec session not renamed after start"
-  grep -qF "spec #<n> ready <url>" "$f" || fail "spec session does not report the ready spec"
+  grep -qF "spec <ref> ready <url>" "$f" || fail "spec session does not report the ready spec"
   grep -qE 'once grilled|/pb:spec-n-ticket' "$f" && fail "the kickoff still tells the grilling how to end"
   grep -qF 'Ask the user directly: this is their session' "$f" || fail "spec session is not the user's"
   grep -qF 'never reuse one for a second grilling' <<<"$flat" || fail "spec sessions get reused"
@@ -319,7 +319,7 @@ test_issues_split_by_readiness_and_specs_start_only_on_the_users_yes() {
   grep -qF 'everything the user wants done becomes ready for an agent' <<<"$ff" || fail "herr-nilsson has no readiness goal"
   grep -qF '**No spec starts unasked.**' <<<"$ff" || fail "specs may start unasked"
   grep -qF 'A **standalone ticket** (ready-for-agent, no parent spec) needs no permission' <<<"$ff" || fail "standalone tickets need a yes"
-  grep -qF '`start spec #<n>? <title>, Priority <level or unset>`' <<<"$ff" || fail "herr-nilsson does not put start-spec to the user"
+  grep -qF '`start spec <ref>? <title>, Priority <level or unset>`' <<<"$ff" || fail "herr-nilsson does not put start-spec to the user"
 }
 
 test_slots_replace_the_session_ceiling_and_one_ticket_at_a_time() {
@@ -353,18 +353,18 @@ test_spec_prs_wait_for_the_users_verification_when_needs_human() {
   local o="$SKILLS/spec-owner/SKILL.md" f="$SKILLS/herr-nilsson/SKILL.md" m="$SKILLS/merge-train/SKILL.md"
   local of; of=$(tr '\n' ' ' <"$o" | tr -s ' ')
   grep -qF '**Verify wizard.**' <<<"$of" || fail "implementation sessions write no verify wizard"
-  grep -qF '~/.claude/herr-nilsson/<owner_repo>.wizards/verify-<n>.sh' "$o" || fail "verify wizard path wrong"
+  grep -qF '~/.claude/herr-nilsson/<owner_repo>.wizards/verify-<id>.sh' "$o" || fail "verify wizard path wrong"
   grep -qF 'records `VERDICT=approve|reject`' <<<"$of" || fail "the wizard records no verdict"
   grep -qF 'visual checks first' <<<"$of" || fail "visual checks are not first"
   grep -qF '**Verify round.**' <<<"$of" || fail "no verify round"
   grep -qF "the repo's \`spin-up-local\` skill" <<<"$of" || fail "no local env for verification"
-  grep -qF 'from wizard verify-<n>: exit' "$o" || fail "the verify wizard does not report its exit"
-  grep -qF -- '--remove-label needs-human' <<<"$of" || fail "approval does not remove needs-human"
+  grep -qF 'from wizard verify-<id>: exit' "$o" || fail "the verify wizard does not report its exit"
+  grep -qF -- 'issue label <id> --remove needs-human' <<<"$of" || fail "approval does not remove needs-human"
   grep -qF "the repo's \`stop-local\` skill" <<<"$of" || fail "the local env is not stopped"
   grep -qF '**reject** → the label stays; `REASON` is fix work' <<<"$of" || fail "rejects do not come back as fix work"
   grep -qF 'is ready to verify in tab <tab>' "$f" || fail "herr-nilsson does not queue verification"
   grep -qF 'verify' "$m" || fail "the ready gate has no verify outcome"
-  grep -qF -- '--add-label needs-human' "$SKILLS/spec-n-ticket/SKILL.md" || fail "spec sessions never apply needs-human"
+  grep -qF -- 'issue label <id> --add needs-human' "$SKILLS/spec-n-ticket/SKILL.md" || fail "spec sessions never apply needs-human"
   grep -qF '| `needs-human` |' "$SKILLS/setup-matt-pocock-skills/triage-labels.md" || fail "needs-human missing from the label mapping"
 }
 
@@ -381,5 +381,27 @@ test_skills_say_to_declare_before_ending_a_turn_that_waits() {
   for s in spec-owner spec-branch merge-train shippediduda; do
     grep -qF 'attention declare other' "$SKILLS/$s/SKILL.md" || fail "$s never declares a wait"
     tr '\n' ' ' <"$SKILLS/$s/SKILL.md" | grep -qE 'after (a|any) wake|[Ww]oken and still waiting' || fail "$s does not declare again after a wake"
+  done
+}
+
+test_spec_skills_word_the_kickoff_report_and_branch_for_a_track_key() {
+  local herr="$SKILLS/herr-nilsson/SKILL.md" owner="$SKILLS/spec-owner/SKILL.md" branch="$SKILLS/spec-branch/SKILL.md"
+  local session
+  # The session name as the dispatcher builds it.
+  eval "$(grep -E '^owner\(\)' "$SKILLS/herr-nilsson/dispatch.sh")"
+  session=$(owner ABC-22)
+  grep -qF "$session" "$herr" || fail "herr-nilsson does not name the key's session $session"
+  grep -qF "$session" "$owner" || fail "spec-owner does not name the key's session $session"
+  grep -qF '/implement-spec ABC-22' "$owner" || fail "spec-owner does not show the kickoff for a key"
+  grep -qF 'spec <ref> ready <url> [source <ref>]' "$herr" || fail "herr-nilsson does not accept the report for both forms"
+  grep -qF 'spec ABC-22 ready' "$herr" || fail "herr-nilsson does not show the report for a key"
+  grep -qF 'spec <ref> ready <url>' "$SKILLS/spec-n-ticket/SKILL.md" || fail "spec-n-ticket reports a number only"
+  grep -qF 'spec/ABC-22-' "$branch" || fail "spec-branch does not show the branch of a key"
+}
+
+test_spec_skills_take_any_issue_reference() {
+  local s
+  for s in herr-nilsson spec-n-ticket spec-branch spec-owner merge-train to-spec to-tickets implement-spec implement; do
+    expect_empty "$(grep -nE '#<[nti]>|<n>|spec<n>|gh issue edit|Urgent|issue number \(' "$SKILLS/$s/SKILL.md" | sed "s/^/$s:/")"
   done
 }

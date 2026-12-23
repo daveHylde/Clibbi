@@ -10,7 +10,7 @@
 #   1. Mails lille-gubben to finish, waits until it settles (--wait seconds, default 600), and closes its pane.
 #   2. Splits the old board JSON into `<board base>.decisions.json` (merge_mode, waiting, upcoming, plan; the role-less
 #      kids as `adopted`) and `<board base>.sessions.json` (the implementation and spec kids, plus any live
-#      spec<n>-owner agent in herr-nilsson's workspace; `owners` without lille-gubben's, which fall to herr-nilsson).
+#      spec<n>-owner or spec<key>-owner agent in herr-nilsson's workspace; `owners` without lille-gubben's, which fall to herr-nilsson).
 #      A board file that already exists is kept. The old JSON moves to `<board base>.nilsson.json.pre-takeover`, a copy
 #      of the old ledger to `<board base>.pre-takeover.md`.
 #   3. Prompts each live implementation session once to report to herr-nilsson (`started by herr-nilsson-<repo>`),
@@ -87,8 +87,8 @@ else
     [(.kids // [])[] | select(.role == "implementation" or .role == "spec")
       | if .role == "implementation" then .inbox //= .name else . end] as $kids
     | {version: 1, repo: (.repo // ""), updated_at: $at,
-       kids: ($kids + [$live[] | select(test("^spec[0-9]+-owner$")) | . as $n | select([$kids[].name] | index($n) | not)
-         | {name: ., role: "implementation", issue: (ltrimstr("spec") | rtrimstr("-owner") | tonumber), inbox: ., state: "working"}]),
+       kids: ($kids + [$live[] | select(test("^spec([0-9]+|[a-z]+-[0-9]+)-owner$")) | . as $n | select([$kids[].name] | index($n) | not)
+         | {name: ., role: "implementation", issue: (ltrimstr("spec") | rtrimstr("-owner") | tonumber? // ascii_upcase), inbox: ., state: "working"}]),
        owners: ((.owners // {}) | with_entries(select(.value | test("^lille-gubben(-|$)") | not)))}' <<<"$doc" >"$sessions.tmp.$$" &&
     mv "$sessions.tmp.$$" "$sessions" || die "could not write $sessions"
   say "wrote $sessions"

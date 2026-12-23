@@ -21,6 +21,24 @@ _Avoid_: verify gate (its former name)
 **Waiting on the user**:
 A session that goes no further until the user acts: a question or permission dialog is open, or its turn is over or broken off and nothing else is going to take it on. Not waiting: a session still working, one waiting for something else (CI, the merge train, another session, its own running job), and one that is finished.
 
+**Board**:
+One list of a repo's issues grouped by priority, one row per issue.
+
+**Track**:
+Itf.Track, a self-hosted issue tracker with queues and keys such as `ABC-22`.
+
+**Queue**:
+A named set of issues on Track, whose name starts their keys (`ABC` in `ABC-22`).
+
+**Issue reference**:
+What names one issue: a GitHub number or a Track key.
+
+**Status**:
+How far an issue has come. Lowest to highest: `backlog`, `todo`, `in_progress`, `review`, `ready_deploy`, `done`; `wont_do` ends an issue without doing it.
+
+**Priority**:
+How much an issue matters: `critical`, `high`, `medium`, `low`, or none.
+
 **Slot**:
 The right to one of a limited number of places on a machine. Work without a free slot waits.
 _Avoid_: Slice, capacity, headroom

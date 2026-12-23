@@ -44,8 +44,14 @@ first word is the outcome, and exits with that outcome's code:
 | 0 | `queued #N: …` | CI green, no unresolved thread, and the mode allows it (`all`; `safe-only` with no risky path; any mode with `--yes`) | it ran `gh pr merge <N> --squash --auto`; the train has it |
 | 1 | `not-ready #N: CI: …; <k> unresolved review threads` | `ci-green.sh` exits 1 (it names each failing, running or missing run) or a review thread is open | fix what it names, run the gate again |
 | 3 | `decide #N: …` | mode `none` (or unset), or `safe-only` and the PR touches a risky path | it mailed `herr-nilsson-<repo>` `decide: merge #N? …`; wait for the yes |
-| 4 | `verify #N: …` | `needs-human` on the PR, on its spec issue (branch `spec/<n>-…`) or on an issue it closes, whatever the mode, `--yes` included | run your verify round; nothing is queued |
-| 2 | (stderr) | bad arguments, or `gh` (in `ci-green.sh` too), the queue or the mail failed | |
+| 4 | `verify #N: …` | `needs-human` on the PR or on one of its issues (below), whatever the mode, `--yes` included | run your verify round; nothing is queued |
+| 2 | (stderr) | bad arguments, or `gh` (in `ci-green.sh` too), `tingfinn`, the queue or the mail failed | |
+
+The PR's issues are those it closes, that of its branch `spec/<number>-…` and, in a repo on Track, each key of the repo's
+queue (`ABC-22`, any case) in its branch name or title; another queue's key is ignored. Numbers are read with `gh`,
+keys with `tingfinn issue show`, so those need the `tingfinn` plugin and a valid token. `tingfinn issue queue` is
+asked whenever the branch or title has something shaped like a key (`utf-8` too), on either tracker. An issue or queue
+that cannot be read exits 2 and queues nothing.
 
 Readiness is checked first, so `verify` and `decide` come only for a ready PR. `safe-only`'s risky paths are built in,
 with no per-repo override: migrations (`*migrat*`), CI config (`.github/`, `.gitlab-ci.yml`, `.circleci/`,
@@ -102,7 +108,8 @@ gone means the train died.
 ## 3. Act on its reports
 
 Reports arrive as `from merge-train (<repo>): …`, to the PR's owning session (the sessions file's kid or `owners`,
-then the decisions file's `adopted`), else to the PR's recorded enqueue target, else to `--notify`, else to
+then the decisions file's `adopted`), else to the PR's recorded enqueue target, else to the claimed inbox of its
+branch's spec owner (`spec/ABC-22-…`: `specabc-22-owner`; `spec/42-…`: `spec42-owner`), else to `--notify`, else to
 `herr-nilsson-<repo>`: as mail when the receiver (a session's `inbox`, else its `name`) has claimed an inbox with
 `../herr-nilsson/mail.sh`, so nothing is typed into its input field, else as a prompt; one refused while the receiver
 waits on its user is resent next round.

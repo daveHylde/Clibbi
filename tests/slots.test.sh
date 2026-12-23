@@ -75,6 +75,17 @@ test_a_claim_with_no_free_slot_exits_3_and_says_why() {
   claim abc-22; expect_eq "$CODE $(records)" "0 [{\"repo\":\"o/r\",\"spec\":\"ABC-22\",\"at\":${NOW}000}]"
 }
 
+test_a_track_spec_is_written_by_its_key_and_holds_one_slot_with_its_session() {
+  fake_slots; machine_file '{"spec":1,"agent":1,"heavy":1,"unfinishedSpecs":1}'
+  claim abc-22
+  herdr_shows specabc-22-owner:working:r
+  expect_eq "$(used)" 1
+  claim abc-23; expect_eq "$CODE" 3
+  expect_contains "$ERR" "o/r ABC-23 waits"
+  expect_contains "$ERR" "held by o/r ABC-22"
+  claim 7; expect_contains "$ERR" "o/r#7 waits"
+}
+
 test_the_record_format_is_pibbis() {
   fake_slots; machine_file '{"spec":2,"agent":1,"heavy":1,"unfinishedSpecs":1}'
   mkdir -p "$T/state/slots"

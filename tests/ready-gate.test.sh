@@ -40,7 +40,11 @@ runs() { # runs STATUS/CONCLUSION ...: one workflow per argument
 }
 mode() { echo "{\"merge_mode\":{\"mode\":\"$1\"}}" >"$T/.claude/herr-nilsson/o_R.decisions.json"; }
 
-gate() { OUT=$(HOME="$T" T="$T" PATH="$T/bin:$PATH" XDG_STATE_HOME="$T/state" bash "$GATE" "$@" 2>&1); CODE=$?; }
+gate() {
+  OUT=$(HOME="$T" T="$T" PATH="$T/bin:$PATH" XDG_STATE_HOME="$T/state" XDG_CACHE_HOME="$T/cache" \
+    TINGFINN="${TINGFINN_BIN-$T/bin/tingfinn}" bash "$GATE" "$@" 2>&1)
+  CODE=$?
+}
 
 test_a_green_pr_in_mode_all_is_queued() {
   setup_gate; view 7; runs completed/success; mode all
@@ -102,6 +106,113 @@ test_bad_arguments_exit_2() {
   setup_gate
   gate
   [ "$CODE" = 2 ] || fail "exit $CODE"
+}
+
+# A repo on Track, queue ABC: a fake tingfinn answering from $T/tf and failing as tingfinn does (exit 2, the reason on
+# stderr) on what has no fixture.
+setup_track() {
+  setup_gate; runs completed/success; mode all
+  mkdir -p "$T/tf"
+  echo '{"queue":"ABC"}' >"$T/tf/queue.json"
+  cat >"$T/bin/tingfinn" <<'EOF2'
+#!/bin/bash
+echo "$*" >>"$T/tingfinn.log"
+case "$1 $2" in
+  "issue queue") cat "$T/tf/queue.json" 2>/dev/null && exit 0 ;;
+  "issue show") cat "$T/tf/issue-$3.json" 2>/dev/null && exit 0 ;;
+esac
+echo "tingfinn: the token for track.example has expired" >&2
+exit 2
+EOF2
+  chmod +x "$T/bin/tingfinn"
+}
+track_issue() { # track_issue KEY [LABEL]
+  jq -n --arg r "$1" --arg l "${2:-}" '{ref: $r, labels: (if $l == "" then [] else [$l] end)}' >"$T/tf/issue-$1.json"
+}
+titled() { # titled N TITLE [BRANCH]
+  view "$1" "${3:-feat}"
+  jq --arg t "$2" '.title = $t' "$T/gh/view-$1.json" >"$T/v" && mv "$T/v" "$T/gh/view-$1.json"
+}
+not_queued() { if grep -q 'pr merge' "$T/gh.log"; then fail "queued: $OUT"; fi; }
+
+test_needs_human_on_a_track_issue_means_verify_even_with_yes() {
+  setup_track; view 7 spec/ABC-22-thing; track_issue ABC-22 needs-human
+  gate --yes 7
+  [ "$CODE" = 4 ] || fail "exit $CODE: $OUT"
+  expect_contains "$OUT" "needs-human on issue ABC-22;"
+  not_queued
+}
+
+test_a_track_issue_without_needs_human_is_queued() {
+  setup_track; view 7 spec/ABC-22-thing; track_issue ABC-22 ready-for-agent
+  gate 7
+  [ "$CODE" = 0 ] || fail "exit $CODE: $OUT"
+  grep -qx 'issue show ABC-22' "$T/tingfinn.log" || fail "did not read ABC-22: $OUT"
+}
+
+test_a_key_only_in_the_title_is_read_in_any_case() {
+  setup_track; titled 7 'fix(x): a thing (abc-22)'; track_issue ABC-22 needs-human
+  gate 7
+  [ "$CODE" = 4 ] || fail "exit $CODE: $OUT"
+  expect_contains "$OUT" "issue ABC-22"
+  not_queued
+}
+
+test_an_unreadable_track_issue_queues_nothing() {
+  setup_track; view 7 spec/ABC-22-thing
+  gate --yes 7
+  [ "$CODE" = 2 ] || fail "exit $CODE: $OUT"
+  expect_contains "$OUT" "has expired"
+  expect_contains "$OUT" "cannot read issue ABC-22"
+  not_queued
+}
+
+test_an_unreadable_queue_queues_nothing() {
+  setup_track; view 7 spec/ABC-22-thing; rm "$T/tf/queue.json"
+  gate --yes 7
+  [ "$CODE" = 2 ] || fail "exit $CODE: $OUT"
+  expect_contains "$OUT" "has expired"
+  expect_contains "$OUT" "cannot read the repo's queue"
+  not_queued
+}
+
+test_without_the_tingfinn_plugin_a_key_queues_nothing() {
+  setup_track; view 7 spec/ABC-22-thing
+  TINGFINN_BIN= gate --yes 7
+  [ "$CODE" = 2 ] || fail "exit $CODE: $OUT"
+  expect_contains "$OUT" "tingfinn plugin is not installed"
+  not_queued
+}
+
+test_another_queues_key_is_ignored() {
+  setup_track; titled 7 'XABC-22 and XYZ-3' spec/XYZ-3-thing
+  gate 7
+  [ "$CODE" = 0 ] || fail "exit $CODE: $OUT"
+  if grep -q 'issue show' "$T/tingfinn.log"; then fail "read an issue: $(cat "$T/tingfinn.log")"; fi
+}
+
+test_a_key_shaped_name_on_github_is_no_issue() {
+  setup_track; titled 7 'Read utf-8 as ABC-22'; echo '{"queue":""}' >"$T/tf/queue.json"
+  gate 7
+  [ "$CODE" = 0 ] || fail "exit $CODE: $OUT"
+}
+
+test_a_github_issue_closed_on_track_still_counts() {
+  setup_track; view 7; echo '{"labels":[{"name":"needs-human"}]}' >"$T/gh/issue-42.json"
+  jq '.closingIssuesReferences = [{number: 42}]' "$T/gh/view-7.json" >"$T/v" && mv "$T/v" "$T/gh/view-7.json"
+  gate 7
+  [ "$CODE" = 4 ] || fail "exit $CODE: $OUT"
+  expect_contains "$OUT" "issue #42"
+}
+
+test_an_approved_track_pr_is_queued_past_the_merge_mode() {
+  setup_track; mode none; view 7 spec/ABC-22-thing needs-human; track_issue ABC-22 needs-human
+  gate --yes 7
+  [ "$CODE" = 4 ] || fail "before approval: $CODE $OUT"
+  view 7 spec/ABC-22-thing; track_issue ABC-22
+  gate --yes 7
+  [ "$CODE" = 0 ] || fail "exit $CODE: $OUT"
+  grep -qx 'pr merge 7 --squash --auto' "$T/gh.log" || fail "did not queue: $(cat "$T/gh.log")"
 }
 
 green() { OUT=$(T="$T" PATH="$T/bin:$PATH" bash "$GREEN" "$@" 2>&1); CODE=$?; }

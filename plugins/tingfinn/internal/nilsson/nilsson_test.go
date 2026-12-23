@@ -8,9 +8,12 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
+
+	"github.com/daveHylde/Clibbi/plugins/tingfinn/internal/tracker"
 	"time"
 )
 
@@ -30,7 +33,7 @@ func TestLoadBoard(t *testing.T) {
 	if err != nil || d.Goal != "g" || d.Repo != "o/r" || d.MergeMode.Mode != "all" || len(d.Plan) != 1 || d.Owners[8] != "k" {
 		t.Fatalf("LoadBoard = %+v, %v", d, err)
 	}
-	want := []Kid{{Name: "k", Issue: 3, Tab: "k-tab", Inbox: "k"}, {Name: "a", PR: 9, Adopted: true}}
+	want := []Kid{{Name: "k", Issue: "3", Tab: "k-tab", Inbox: "k"}, {Name: "a", PR: 9, Adopted: true}}
 	if !reflect.DeepEqual(d.Kids, want) {
 		t.Fatalf("kids = %+v, want %+v", d.Kids, want)
 	}
@@ -301,5 +304,33 @@ func TestNilssonAgentMatchesNameScript(t *testing.T) {
 		if got, want := NilssonAgent(repo), strings.TrimSpace(string(out)); got != want {
 			t.Errorf("NilssonAgent(%q) = %q, name.sh prints %q", repo, got, want)
 		}
+	}
+}
+
+func TestLoadBoardIssueIsANumberOrAKey(t *testing.T) {
+	dec := write(t, "o_r.decisions.json", `{"version":1,"plan":[{"item":"a","issue":7},{"item":"Follows #1: b (#2)"},{"item":"c (ABC-22)"},{"item":"d"}],
+"upcoming":[{"what":"u","issue":"ABC-3"}],"waiting":[{"what":"w (#4)"}],"adopted":[{"name":"x","issue":"ABC-5"}]}`)
+	d, err := LoadBoard(dec, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := []tracker.Ref{d.Plan[0].Ref(), d.Plan[1].Ref(), d.Plan[2].Ref(), d.Plan[3].Ref(), d.Upcoming[0].Ref(), d.Waiting[0].Ref(), d.Kids[0].Issue}
+	if want := []tracker.Ref{"7", "2", "ABC-22", "", "ABC-3", "4", "ABC-5"}; !slices.Equal(got, want) {
+		t.Errorf("issues = %q, want %q", got, want)
+	}
+}
+
+// One item's issue must not cost the whole board.
+func TestLoadBoardReadsAnUnreadableIssueAsNone(t *testing.T) {
+	dec := write(t, "o_r.decisions.json", `{"version":1,"plan":[{"item":"a","issue":"#42"},{"item":"b (#3)","issue":"soon"},{"item":"c","issue":{"n":1}}],
+"upcoming":[{"what":"u","issue":1.5}],"waiting":[{"what":"w","issue":true}],"adopted":[{"name":"x","issue":"nope"}]}`)
+	ses := write(t, "o_r.sessions.json", `{"version":1,"kids":[{"name":"y","issue":"#ABC-5"},{"name":"z","issue":-1}]}`)
+	d, err := LoadBoard(dec, ses)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := []tracker.Ref{d.Plan[0].Ref(), d.Plan[1].Ref(), d.Plan[2].Ref(), d.Upcoming[0].Ref(), d.Waiting[0].Ref(), d.Kids[0].Issue, d.Kids[1].Issue, d.Kids[2].Issue}
+	if want := []tracker.Ref{"42", "", "", "", "", "ABC-5", "", ""}; !slices.Equal(got, want) {
+		t.Errorf("issues = %q, want %q", got, want)
 	}
 }
