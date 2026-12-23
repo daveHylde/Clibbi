@@ -375,3 +375,15 @@ test_an_unreadable_change_stops_the_gate() {
   queued && fail "queued"
   true
 }
+
+test_a_queued_pr_leaves_a_marker_for_the_merge_train() {
+  setup_gate; view 7; runs completed/success; mode all
+  gate 7
+  [ -e "$T/state/merge-train/o_R/queued-7" ] || fail "no marker: $OUT"
+}
+
+test_a_pr_that_is_not_queued_leaves_no_marker() {
+  setup_gate; view 7; runs completed/success
+  gate 7
+  [ ! -e "$T/state/merge-train/o_R/queued-7" ] || fail "marker without a queue: $OUT"
+}

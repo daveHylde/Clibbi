@@ -327,3 +327,21 @@ test_waiting_on_an_unusable_ci_result_exits_3_and_says_why() {
   [ "$CODE" = 3 ] || fail "exit $CODE: $OUT"
   expect_contains "$OUT" "names no head"
 }
+
+# The merge train reads `owners`, so a PR stays its session's after the session is dropped.
+test_each_sessions_pr_is_recorded_in_owners_and_outlives_the_session() {
+  setup_dispatch; plan 'Do the thing (#42)'
+  echo '{"version":1,"kids":[{"name":"spec42-owner","role":"implementation","issue":42},{"name":"spec43-owner","role":"implementation","issue":43}],"owners":{"8":"herr-nilsson"}}' >"$T/board/sessions.json"
+  echo '[{"number":9,"headRefName":"spec/42-thing","state":"OPEN"},{"number":10,"headRefName":"spec/43-gone","state":"MERGED"}]' >"$T/gh-prs.json"
+  dispatch
+  expect_eq "$(jq -cS .owners "$T/board/sessions.json")" '{"10":"spec43-owner","8":"herr-nilsson","9":"spec42-owner"}'
+  jq -e '[.kids[].name] == ["spec42-owner"]' "$T/board/sessions.json" >/dev/null || fail "kids: $(cat "$T/board/sessions.json")"
+}
+
+test_an_owner_already_recorded_is_not_overwritten() {
+  setup_dispatch; plan 'Do the thing (#42)'
+  echo '{"version":1,"kids":[{"name":"spec42-owner","role":"implementation","issue":42}],"owners":{"9":"helper"}}' >"$T/board/sessions.json"
+  echo '[{"number":9,"headRefName":"spec/42-thing","state":"OPEN"}]' >"$T/gh-prs.json"
+  dispatch
+  expect_eq "$(jq -r '.owners["9"]' "$T/board/sessions.json")" helper
+}

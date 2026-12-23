@@ -13,10 +13,12 @@
 #   - stays BLOCKED with no check failing or running for 3 rounds (review or threads open);
 #   - is labelled needs-human: a human verifies it in a verify wizard first, then the label comes off.
 # Reports (pulled #N, merged #N) go to the PR's owner, read from the board files in
-# ~/.claude/herr-nilsson/<owner_repo>.{sessions,decisions}.json: the sessions file's kid with that pr, then its
-# owners, then the decisions file's adopted session with that pr (its inbox when it has claimed one, else its agent
-# name); else to the target enqueue recorded for the PR, else to the train's --notify, else to
-# herr-nilsson-<repo>. They are sent through ../herr-nilsson/mail.sh: into the receiver's inbox when it has claimed
+# ~/.claude/herr-nilsson/<owner_repo>.{sessions,decisions}.json: the sessions file's owners entry (one naming
+# herr-nilsson only after the sessions below), then its kid with that pr, then the decisions file's adopted session
+# with that pr (a kid's or adopted session's inbox when it has claimed one, else its agent name); else to the target
+# enqueue recorded for the PR, else to a spec/<n>-â€¦ branch's spec<n>-owner when it has claimed its inbox, else to the
+# train's --notify, else to herr-nilsson-<repo>. Each merge is reported once; one the ready gate queued is reported
+# even when it merged before the first poll (the gate's queued-<pr> marker, removed here). They are sent through ../herr-nilsson/mail.sh: into the receiver's inbox when it has claimed
 # one, else through `herdr agent prompt`; one that fails (agent busy with its user) is retried next round.
 # The train writes its state to status.json in the state dir at start, after each round and on exit
 # (schema in SKILL.md); the tingfinn board (tingfinn) reads it.
@@ -103,25 +105,34 @@ write_status true
 nilsson=$("$(dirname "$mail")/name.sh" "$repo")
 board="$HOME/.claude/herr-nilsson/${repo//\//_}"
 mailroot="${XDG_STATE_HOME:-$HOME/.local/state}/herr-nilsson/mail"
-owner() { # owner N: the session that owns PR N on the board, else its enqueue target, else --notify, else herr-nilsson
-  local who name box
+owner() { # owner N [BRANCH]: the session that owns PR N (head BRANCH) on the board, else its enqueue target,
+  # else the spec branch's session, else --notify, else herr-nilsson
+  local who name box spec
+  # An owners entry naming a session wins, with that kid's inbox; one naming herr-nilsson yields to a session holding the PR.
   who=$(jq -rn --argjson pr "$1" --slurpfile s <(cat "$board.sessions.json" 2>/dev/null) \
     --slurpfile d <(cat "$board.decisions.json" 2>/dev/null) '
     def box: "\(.name // "")\n\(.inbox // "")";
-    first(($s[0].kids[]? | select(.pr == $pr) | box), ($s[0].owners[($pr | tostring)]? // empty),
-      ($d[0].adopted[]? | select(.pr == $pr) | box)) // ""' 2>/dev/null)
+    ($s[0].owners[($pr | tostring)]? // "") as $o
+    | first((select($o != "" and $o != "herr-nilsson") | first(($s[0].kids[]? | select(.name == $o) | box), $o)),
+      ($s[0].kids[]? | select(.pr == $pr) | box), ($d[0].adopted[]? | select(.pr == $pr) | box),
+      ($o | select(. != ""))) // ""' 2>/dev/null)
   { read -r name; read -r box; } <<<"$who"
   # Its inbox when it has claimed one, else its agent name (mail.sh then prompts the agent), as tingfinn's tellerAt.
   [ -n "${box:-}" ] && [ -f "$mailroot/$box/pane" ] && name=$box
   [ "${name:-}" = herr-nilsson ] && name=$nilsson
   [ -n "${name:-}" ] || name=$(awk -v n="$1" '$1 == n {print $2}' "$state/targets" | tail -1)
+  # On no record: a spec branch's implementation session, when it claimed its inbox (else nobody would read it).
+  if [ -z "$name" ] && [[ ${2:-} =~ ^spec/([0-9]+)- ]]; then
+    spec=spec${BASH_REMATCH[1]}-owner
+    [ -f "$mailroot/$spec/pane" ] && name=$spec
+  fi
   echo "${name:-${notify:-$nilsson}}"
 }
 
-report() { # report N MESSAGE: log it and queue it for PR N's owner
+report() { # report N MESSAGE [BRANCH]: log it and queue it for PR N's owner
   local to
   log "$2"
-  to=$(owner "$1")
+  to=$(owner "$1" "${3:-}")
   printf '%s\t%s\n' "$to" "from merge-train ($repo): $2" >>"$state/outbox"
 }
 
@@ -142,14 +153,23 @@ pull() { # pull N REASON [UNTIL]: UNTIL ends the report's "queue it again once â
   rm -f "$state/green-blocked-$1"
   pulled[$1]=1
   last_pulled=$(jq -nc --argjson pr "$1" --arg at "$(now)" --arg reason "$2" '{pr: $pr, at: $at, reason: $reason}')
-  report "$1" "pulled #$1 from the train: $2. Auto-merge is off; queue it again once ${3:-fixed}."
+  report "$1" "pulled #$1 from the train: $2. Auto-merge is off; queue it again once ${3:-fixed}." \
+    "$(jq -r --argjson n "$1" '.[] | select(.number == $n) | .headRefName // empty' <<<"$prs")"
 }
 
 end=$((SECONDS + hours * 3600))
-touch "$state/tracked"
+touch "$state/tracked" "$state/merged"
 while :; do
-  prs=$(gh pr list --state open --limit 100 --json number,title,autoMergeRequest,mergeStateStatus,headRefOid,labels) \
-    && shown=$prs || prs='[]'
+  # PRs the ready gate queued. Taken before the list below, which then shows each one queued unless it already merged.
+  for f in "$state"/queued-*; do
+    [ -e "$f" ] || continue
+    n=${f##*/queued-}
+    grep -qx "$n" "$state/tracked" || echo "$n" >>"$state/tracked"
+    rm -f "$f"
+  done
+  listed=1
+  prs=$(gh pr list --state open --limit 100 --json number,title,autoMergeRequest,mergeStateStatus,headRefOid,headRefName,labels) \
+    && shown=$prs || { listed=0 prs='[]'; }
   queued=$(jq -r '.[] | select(.autoMergeRequest != null) | "\(.number) \(.mergeStateStatus) \(.headRefOid)"' <<<"$prs")
   held=$(jq -r '.[] | select(.autoMergeRequest != null) | select([.labels[]?.name | ascii_downcase] | index("needs-human")) | .number' <<<"$prs")
   ci=() pulled=()
@@ -158,11 +178,18 @@ while :; do
   while read -r n; do
     [ -z "$n" ] && continue
     grep -q "^$n " <<<"$queued" && continue
-    st=$(gh pr view "$n" --json state -q .state 2>/dev/null)
+    view=$(gh pr view "$n" --json state,headRefName -q '.state, (.headRefName // "")' 2>/dev/null) || continue # ask again
+    { read -r st; read -r branch; } <<<"$view"
     if [ "$st" = MERGED ]; then
-      report "$n" "merged #$n."
+      # `merged` keeps a PR queued again after its merge from being reported twice.
+      if ! grep -qx "$n" "$state/merged"; then
+        report "$n" "merged #$n." "$branch"
+        echo "$n" >>"$state/merged"
+        last_merged=$(jq -nc --argjson pr "$n" --arg at "$(now)" '{pr: $pr, at: $at}')
+      fi
       sed -i "/^$n /d" "$state/targets"
-      last_merged=$(jq -nc --argjson pr "$n" --arg at "$(now)" '{pr: $pr, at: $at}')
+    elif [ "$listed" = 0 ]; then
+      continue # without the list, an open PR may still be queued
     fi
     sed -i "/^$n\$/d" "$state/tracked"
   done <"$state/tracked"

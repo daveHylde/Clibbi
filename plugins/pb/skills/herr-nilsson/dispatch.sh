@@ -6,7 +6,8 @@
 #
 # Run it from the repo's checkout (new tabs open there). Each round (every --interval seconds, default 60; --once runs
 # one round and exits 0, 1 when herdr, gh or a board file could not be read):
-#   - The sessions file is brought up to date: each implementation session gets its spec branch (`spec/<n>-…`) and PR.
+#   - The sessions file is brought up to date: each implementation session gets its spec branch (`spec/<n>-…`) and PR,
+#     and the PR goes into `owners` (an entry there already stays), so the merge train still tells it once it is dropped.
 #     One whose agent is gone is dropped when its PR merged or closed or, with no spec PR, its issue is off `plan`
 #     (herr-nilsson cancels a session by dropping its item from `plan`); a herdr agent `grill-<slug>` in the repo's
 #     workspace (a spec session herr-nilsson started) is listed with `role: "spec"` while it lives.
@@ -174,6 +175,9 @@ round() {
             | .closed = (if $p then $p.state != "OPEN" else (.issue | IN($plan[].issue) | not) end)
           else .gone = (.name as $n | $live | index($n) | not) | .closed = true end
         | select((.gone and .closed) | not)] as $kept
+    # Each session PR seen, for `owners`: taken before the sessions that are done are dropped.
+    | ([$old[] | select(.role == "implementation" and .issue) | .name as $n | specpr(.issue) // empty
+        | {key: (.number | tostring), value: $n}] | from_entries) as $owned
     | ($kept + [$here[] | select((.name // "") | startswith("grill-")) | .name as $n
         | select([$kept[].name] | index($n) | not)
         | {name: $n, role: "spec", title: ($n | ltrimstr("grill-")), tab: ($tab[.tab_id] // ""), state: "grilling"}
@@ -181,6 +185,7 @@ round() {
     | ([$kids[].name] + [($dec.adopted // [])[].name] + [$notify]) as $known
     | {
         kids: $kids,
+        owned: $owned,
         unknown: [$here[] | (.name // .pane_id) as $n | select($known | index($n) | not)
           | {name: $n, tab: ($tab[.tab_id] // .tab_id)}],
         restart: ([$kids[] | select(.gone and (.issue | IN($recent[]) | not))][0]
@@ -236,12 +241,14 @@ round() {
 
   # The sessions file, rewritten whole and only when it changed.
   new=$(jq -c --argjson ses "${ses:-null}" --argjson dec "$dec" --arg at "$(date -u +%FT%TZ)" '
-    ($ses // {version: 1, repo: ($dec.repo // "")}) as $s
-    | $s + {version: 1, updated_at: $at, kids: [.kids[] | del(.gone, .closed)]}' <<<"$board") || return 1
+    ($ses // {version: 1, repo: ($dec.repo // "")}) as $s | .owned as $owned
+    | $s + {version: 1, updated_at: $at, kids: [.kids[] | del(.gone, .closed)]}
+    # An owner already recorded stays.
+    | if $owned == {} then . else .owners = $owned + ($s.owners // {}) end' <<<"$board") || return 1
   if [ -z "$ses" ] && [ "$(jq -c '.kids' <<<"$new")" = "[]" ]; then
     return 0
   fi
-  if [ "$(jq -c 'del(.updated_at)' <<<"$new")" != "$(jq -c 'del(.updated_at)' <<<"${ses:-null}")" ]; then
+  if [ "$(jq -cS 'del(.updated_at)' <<<"$new")" != "$(jq -cS 'del(.updated_at)' <<<"${ses:-null}")" ]; then
     jq . <<<"$new" >"$sessions.tmp.$$" && mv "$sessions.tmp.$$" "$sessions" || { say "could not write $sessions"; return 1; }
   fi
 }

@@ -21,6 +21,10 @@
   user's approval in the merge train's state directory, so later runs need no flag. It passes `needs-human` and the
   merge mode, not a hold. A changed diff, or a wrong id, puts `needs-human` back; merging `main` alone does not.
   The verify round approves with `--approved`, no longer `--yes`.
+- The merge train always knows whom to tell: the dispatcher records each session's PR in the sessions file's
+  `owners`, which the train reads first; a PR with no recorded owner goes to a `spec/<n>-…` branch's claimed
+  `spec<n>-owner` inbox; and a PR the ready gate queued is reported once even when it merges before the train's
+  next poll.
 
 ## 0.34.1 - 2026-12-23
 

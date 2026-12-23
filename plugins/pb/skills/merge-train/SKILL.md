@@ -105,8 +105,9 @@ gone means the train died.
 
 ## 3. Act on its reports
 
-Reports arrive as `from merge-train (<repo>): …`, to the PR's owning session (the sessions file's kid or `owners`,
-then the decisions file's `adopted`), else to the PR's recorded enqueue target, else to `--notify`, else to
+Reports arrive as `from merge-train (<repo>): …`, to the PR's owning session (the sessions file's `owners`, then its
+kid, then the decisions file's `adopted`; an `owners` entry naming herr-nilsson only after those), else to the PR's
+recorded enqueue target, else to a `spec/<n>-…` branch's claimed `spec<n>-owner` inbox, else to `--notify`, else to
 `herr-nilsson-<repo>`: as mail when the receiver (a session's `inbox`, else its `name`) has claimed an inbox with
 `../herr-nilsson/mail.sh`, so nothing is typed into its input field, else as a prompt; one refused while the receiver
 waits on its user is resent next round.
