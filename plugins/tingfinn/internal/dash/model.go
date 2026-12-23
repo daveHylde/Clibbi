@@ -5,7 +5,9 @@ package dash
 import (
 	"context"
 	"fmt"
+	"os/exec"
 	"regexp"
+	"runtime"
 	"strings"
 	"time"
 
@@ -37,6 +39,7 @@ const autowrapOff = "\x1b[?7l"
 // Model is the root bubbletea model.
 type Model struct {
 	c     *gh.Client
+	src   Source // where the board's issues come from
 	repo  string
 	herdr nilsson.Herdr
 	w, h  int
@@ -44,6 +47,8 @@ type Model struct {
 	rows  []ovRow
 	cur   int // index into rows of the selected row; -1 when none is selectable
 	modal modal
+	// open shows a web page in the browser.
+	open func(url string) error
 
 	status    string
 	statusErr bool
@@ -56,17 +61,28 @@ type Model struct {
 	// CapacityScript is herr-nilsson's capacity.sh; "" = no capacity card or line.
 	CapacityScript string
 	capacity       func(ctx context.Context, script string) (string, bool, error)
-	// Remind: how often to re-ping the user about the top waiting item; 0 = never.
-	Remind time.Duration
-	rem    reminder
-	now    func() time.Time
+	now            func() time.Time
 }
 
 // New returns the dashboard for repo ("owner/name") reading herr-nilsson's
 // decisions file and the dispatcher's sessions file at those paths ("" = none).
 func New(c *gh.Client, repo, decisions, sessions string) *Model {
-	return &Model{c: c, repo: repo, herdr: nilsson.Herdr{Run: nilsson.ExecHerdr}, ov: ovState{decisions: decisions, sessions: sessions}, w: 80, h: 24, cur: -1,
-		Remind: DefaultRemind, now: time.Now, capacity: Capacity}
+	return &Model{c: c, src: c, repo: repo, herdr: nilsson.Herdr{Run: nilsson.ExecHerdr}, ov: ovState{decisions: decisions, sessions: sessions}, w: 80, h: 24, cur: -1,
+		now: time.Now, capacity: Capacity, open: openURL}
+}
+
+// openURL hands url to the desktop's browser, not waiting for it to close.
+func openURL(url string) error { // coverage-ignore: opens a real browser; tests replace Model.open
+	name := "xdg-open"
+	if runtime.GOOS == "darwin" {
+		name = "open"
+	}
+	cmd := exec.Command(name, url)
+	if err := cmd.Start(); err != nil {
+		return err
+	}
+	go func() { _ = cmd.Wait() }()
+	return nil
 }
 
 // applyMsg runs on the UI goroutine: background loads report through it.
@@ -109,7 +125,7 @@ func (m *Model) ovOnTick() tea.Cmd {
 	m.ov.ticks++
 	m.ovFiles(false)
 	m.ovRebuild() // relative times move
-	return tea.Batch(m.ovTickCmd(), m.ovLoad(m.ov.ticks%ovLocalEvery == 0, m.ov.ticks%ovSlowEvery == 0), m.remindCmd())
+	return tea.Batch(m.ovTickCmd(), m.ovLoad(m.ov.ticks%ovLocalEvery == 0, m.ov.ticks%ovSlowEvery == 0))
 }
 
 // nilssonAgent is herr-nilsson's agent name, from the JSON's repo when it names one.
@@ -356,11 +372,23 @@ func (m *Model) ovEnter() tea.Cmd {
 			}
 			return statusMsg{text: "focused " + id}
 		}
-	case r.pr != 0 || r.issue != 0:
-		c, n := m.c, r.pr
-		if n == 0 {
-			n = r.issue
+	case r.pr != 0 || r.issue != "":
+		// The row's issue, else its PR; a Track key has no number to browse, so
+		// its page is opened.
+		n, ok := r.issue.Number()
+		if !ok {
+			if r.issue != "" {
+				open, ref, url := m.open, r.issue, r.url
+				return func() tea.Msg {
+					if err := open(url); err != nil {
+						return statusMsg{err: err}
+					}
+					return statusMsg{text: fmt.Sprintf("opened %s in the browser", ref)}
+				}
+			}
+			n = r.pr
 		}
+		c := m.c
 		return func() tea.Msg {
 			cx, cancel := ctx()
 			defer cancel()

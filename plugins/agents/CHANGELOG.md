@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.3 - 2026-12-23
+
+- `researcher` points repo questions at `agents:Explore`, the name that launches it (#81).
+
 ## 0.3.2 - 2026-12-23
 
 - `Explore`'s description says when to launch it: an open question across many files, before an edit (#81).

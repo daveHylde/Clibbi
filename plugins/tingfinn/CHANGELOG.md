@@ -1,5 +1,35 @@
 # Changelog
 
+## 1.2.0 - 2026-12-23
+
+- The reminder is gone: tingfinn re-pings about nothing. pb's `attention` is the one source of pings, herr-nilsson's
+  queue included. An old `--remind` on the command line is accepted and ignored.
+
+## 1.1.0 - 2026-12-23
+
+- `tingfinn issue show|list|status|priority|label` reads and changes the repo's GitHub issues and prints JSON.
+  Status and Priority are single-select fields on a GitHub project linked to the repo (the lowest-numbered open one,
+  or `--project <n>`); without one, or without the `read:project` scope, reads warn and writes fail.
+- In a repo whose tracker doc links `https://<host>/board/<QUEUE>`, `tingfinn issue` reads and changes that Track
+  queue instead. `tingfinn token` saves the personal token it needs, read from a hidden prompt, per host with mode 600.
+  `priority <ref> none` fails there: Track has no such priority.
+- In such a repo the board is filled from the queue: your own and unassigned issues, and others' only while this repo's
+  session, PR or waiting item is on them. PRs still come from GitHub, tied by session or by a key in branch or title.
+  The board says when the token is about to expire.
+- The board shows the open issues grouped by priority and sorted by status, each with its session and PR, and counts
+  those closed in the last 30 days, and open ones with status Done or Won't do by their last update; what belongs to no issue is under Off board. The Tabs, Open PRs, Upcoming and
+  Plan ahead sections and the Work card are gone from the screen; `snapshot` keeps the upcoming items and the plan.
+- A board row shows its issue's sub-issue progress, its place on the plan and what it waits for. A sub-issue has a row
+  only while it has a session, a PR of its own or a waiting item. `issue` in the board files takes a number or a Track
+  key, on `waiting`, `upcoming` and `plan` items too, `"#42"` included; a value that is neither is no issue for that
+  item. An open sub-issue with status Done or Won't do counts as finished.
+- The board and `snapshot` take `--project <n>`, as `tingfinn issue` does.
+- `setup-project.sh` gives a repo that project: it creates and links one when there is none, adds the Status and
+  Priority fields or their missing options and puts the open issues on it, without changing a value already set.
+- `tingfinn issue queue` prints the Track queue the repo's issues are in, `""` on GitHub, for the dispatcher.
+- `tingfinn issue add-missing` puts the open issues missing from the GitHub project on it, `todo` when labelled ready
+  for an agent, else `backlog`. A write the repo has no project or token scope for exits 3.
+
 ## 1.0.2 - 2026-12-23
 
 - README: `--capacity` shows herr-nilsson's slots line, and `--dispatch` fills the machine's free spec slots.

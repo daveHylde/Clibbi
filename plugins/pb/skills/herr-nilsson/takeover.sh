@@ -10,7 +10,7 @@
 #   1. Mails lille-gubben to finish, waits until it settles (--wait seconds, default 600), and closes its pane.
 #   2. Splits the old board JSON into `<board base>.decisions.json` (merge_mode, waiting, upcoming, plan; the role-less
 #      kids as `adopted`) and `<board base>.sessions.json` (the implementation and spec kids, plus any live
-#      spec<n>-owner agent in herr-nilsson's workspace; `owners` without lille-gubben's, which fall to herr-nilsson).
+#      spec<n>-owner or spec<key>-owner agent in herr-nilsson's workspace; `owners` without lille-gubben's, which fall to herr-nilsson).
 #      A board file that already exists is kept. The old JSON moves to `<board base>.nilsson.json.pre-takeover`, a copy
 #      of the old ledger to `<board base>.pre-takeover.md`.
 #   3. Prompts each live implementation session once to report to herr-nilsson (`started by herr-nilsson-<repo>`),
@@ -87,8 +87,8 @@ else
     [(.kids // [])[] | select(.role == "implementation" or .role == "spec")
       | if .role == "implementation" then .inbox //= .name else . end] as $kids
     | {version: 1, repo: (.repo // ""), updated_at: $at,
-       kids: ($kids + [$live[] | select(test("^spec[0-9]+-owner$")) | . as $n | select([$kids[].name] | index($n) | not)
-         | {name: ., role: "implementation", issue: (ltrimstr("spec") | rtrimstr("-owner") | tonumber), inbox: ., state: "working"}]),
+       kids: ($kids + [$live[] | select(test("^spec([0-9]+|[a-z]+-[0-9]+)-owner$")) | . as $n | select([$kids[].name] | index($n) | not)
+         | {name: ., role: "implementation", issue: (ltrimstr("spec") | rtrimstr("-owner") | tonumber? // ascii_upcase), inbox: ., state: "working"}]),
        owners: ((.owners // {}) | with_entries(select(.value | test("^lille-gubben(-|$)") | not)))}' <<<"$doc" >"$sessions.tmp.$$" &&
     mv "$sessions.tmp.$$" "$sessions" || die "could not write $sessions"
   say "wrote $sessions"
@@ -105,14 +105,14 @@ impl=$(jq -r --argjson live "$live" '.kids[] | select(.role == "implementation")
 adopted=$(jq -r --argjson live "$live" '(.adopted // [])[] | .name | select(IN($live[]))' "$decisions")
 for name in $impl; do
   grep -qxF "$name" "$prompted" && continue
-  herdr agent prompt "$name" "From $me: $old is retired; from now on treat yourself as started by $me, your report target. First run $mail claim $name, your inbox: code and $me mail you there. Then read the bullets from **Started for herr-nilsson** on in $brief and follow them in place of every $old line in your kickoff: mail $me only decide:, waiting:, stuck: and done: with $mail send $me 'from $name: …', and never ask or notify the user. When your PR is green, run $gate <pr> yourself instead of reporting ready; the train mails you merged #N or pulled #N, and you own the PR through merge, worktree removal, closing your tab and done:. In a handoff brief, keep \`started by $me\` in place of \`started by $old\`. Reply nothing; carry on." >/dev/null 2>&1 ||
+  herdr agent prompt "$name" "From $me: $old is retired; from now on treat yourself as started by $me, your report target. First run $mail claim $name, your inbox: code and $me mail you there. Then read the bullets from **Started for herr-nilsson** on in $brief and follow them in place of every $old line in your kickoff: mail $me only decide:, waiting:, stuck: and done: with $mail send $me 'from $name: …', and never ask the user or send them a notification yourself. When your PR is green, run $gate <pr> yourself instead of reporting ready; the train mails you merged #N or pulled #N, and you own the PR through merge, worktree removal, closing your tab and done:. In a handoff brief, keep \`started by $me\` in place of \`started by $old\`. Reply nothing; carry on." >/dev/null 2>&1 ||
     { say "could not prompt $name; prompt it by hand"; continue; }
   echo "$name" >>"$prompted"
   say "re-pointed implementation session $name"
 done
 for name in $adopted; do
   grep -qxF "$name" "$prompted" && continue
-  herdr agent prompt "$name" "From $me: you now report to $me. First run $mail claim $name, your inbox; mail herr-nilsson only decide:, waiting:, stuck: and done: with $mail send $me 'from $name: …', and never ask or notify the user. When your PR is ready, run $gate <pr> instead of merging; the train mails you merged #N or pulled #N. Reply nothing; carry on." >/dev/null 2>&1 ||
+  herdr agent prompt "$name" "From $me: you now report to $me. First run $mail claim $name, your inbox; mail herr-nilsson only decide:, waiting:, stuck: and done: with $mail send $me 'from $name: …', and never ask the user or send them a notification yourself. When your PR is ready, run $gate <pr> instead of merging; the train mails you merged #N or pulled #N. Reply nothing; carry on." >/dev/null 2>&1 ||
     { say "could not prompt $name; prompt it by hand"; continue; }
   echo "$name" >>"$prompted"
   say "re-pointed adopted session $name"

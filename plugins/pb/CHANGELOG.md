@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.36.0 - 2026-12-23
+## 0.39.0 - 2026-12-23
 
 - A spec holds its spec slot only while its session or a subagent works, and for 2 minutes after. New hooks
   (`herr-nilsson/slot-hook.sh`) record that; a failing slot command leaves the session working.
@@ -10,6 +10,93 @@
   the limit only a spec that blocks a started one starts. When they cannot be counted (`gh`), no new spec starts.
 - Which spec a session works for is `PB_SPEC`, set by the dispatcher and `spec-owner` on their tabs, else its herdr name.
 - `slots.mts`: new `report` and `gate`, `claim spec --started`, and `status` gives the unfinished specs used.
+
+## 0.38.0 - 2026-12-23
+
+- `code-review` and `shippediduda` say that a large follow-up is reviewed again (done-gate's `rereviewLines`).
+- A plan item may have `short`, which herr-nilsson now writes: the session's tab is labelled `<ref> <short>`, else
+  the ref and the first three words of the title.
+- The dispatcher's kickoff tells the session to read the standing orders first, and again before it queues a merge.
+- A tab created without a pane is closed when the start fails.
+- `catch` launches `agents:Explore`, not the built-in `Explore` (#81).
+- CI verdict (`ci-green.sh`, the ready gate, the merge train): skipped and neutral pass, but at least one success is
+  required; a pending run is never green, and gh's usage hint shows only when the call fails.
+- `ci-watch.sh` reports for the PR's current head: it names it in `ci-<owner_repo>-<pr>.head`, starts over when the head moves,
+  is green only when every check and run has finished, and the newest watch of a PR owns the result.
+  `--wait` exits 3 with the reason when the result cannot be used.
+- The ready gate queues the merge with `--match-head-commit`: a head that moved while it judged queues nothing.
+  CI, the change id and the merge all concern that one head.
+- CI green also counts the checks that are not Actions runs (commit statuses, third-party apps) on that head.
+- A push to a queued, approved PR no longer merges on the old approval: the train recomputes the change id, and on a
+  differing or unreadable change takes the PR out (differing: `needs-human` back). Merging `main` alone does nothing.
+- A `needs-human` label you put back yourself ends the stored approval; one the gate or train put back still comes off
+  when the PR is the approved change again.
+- `ci-watch.sh` result, pid and lock files are named per repo and PR; `--wait` exits 3 at once on a result for an
+  older head when no watch is alive.
+- The push guard reads shell words, not regex: it also catches `if`/`while`/`timeout`/`env` prefixes, mutations held
+  in a variable and a second call after another `cd`, and no longer blocks on a `grep` on the next line.
+- `spec-owner` says what to do with a `held` PR.
+- Path holds: a `- hold: <path globs> <reason>` line in herr-nilsson's standing orders makes the ready gate exit 5
+  with `held #N` for a PR touching those paths (every PR without a path, or when its files cannot all be listed).
+  `--yes` lifts it.
+- Approval per change: the ready gate's `verify` line gives the PR's 12-hex change id, and `--approved <id>` keeps the
+  user's approval in the merge train's state directory, so later runs need no flag. It passes `needs-human` and the
+  merge mode, not a hold. A changed diff, or a wrong id, puts `needs-human` back; merging `main` alone does not.
+  The verify round approves with `--approved`, no longer `--yes`.
+- The merge train always knows whom to tell: the dispatcher records each session's PR in the sessions file's
+  `owners`, which the train reads first; a PR with no recorded owner goes to its spec branch's claimed owner inbox; and a PR the ready gate queued is reported once even when it merges before the train's
+  next poll.
+- `/pb:shippediduda cleanup [#PR]` removes a merged PR's worktree, branch and the dev servers the session started, and
+  keeps anything unmerged, uncommitted or not its own, with the reason. `auto` no longer removes the worktree.
+- The ship skill's failure handling moved to `FAILURES.md`, read only when a step fails.
+- A `gh api` call that replies to a review comment or resolves a review thread is blocked while its branch (that of
+  the last `cd` before it, else the working directory) was never pushed or is ahead of its push target. Push first,
+  then reply. Reading comments is not touched.
+
+## 0.37.0 - 2026-12-23
+
+- A grilling (`grill-me`, `grill-with-docs`) ends by itself: `spec-n-ticket` for a change to a repo with an issue
+  tracker, else a question card about what comes next.
+- `spec-n-ticket` shows one closing card (decisions, tickets with blockers, human verification; publish, change or
+  publish nothing) and on the go publishes without another stop. `to-spec` and `to-tickets` ask their own questions
+  only when typed on their own.
+- The model can call `spec-n-ticket`, `to-spec` and `to-tickets`, on an explicit request or at the end of a grilling.
+  `catch` runs `spec-n-ticket` per theme, and herr-nilsson's grilling kickoff no longer names it.
+- `attention` lists the Claude sessions in herdr that wait for the user, since when and for what (`--json` too), and
+  `attention declare user|other <line>` says what a session waits for until its next turn. New hooks record each
+  pane's turns, open questions and permission dialogs.
+- A herdr popup, without sound, when a session has waited a minute, and every 30 minutes until the wait ends; none
+  about the focused pane. One watcher per herdr server, started by the hooks and ending with the last Claude session,
+  sends one popup for everything due. A session without a name is called by its workspace and tab.
+- Code declares waits: a `waiting:` mail to herr-nilsson declares the user, `decide:` and `stuck:` declare
+  herr-nilsson, `merge-train.sh enqueue` and the ready gate's `queued` declare the train. `spec-owner`, `spec-branch`,
+  `merge-train` and `shippediduda` say to declare before ending a turn that waits for something else.
+- herr-nilsson's own session waits for the user only while its decisions file has an item in `waiting`.
+- One source of pings: herr-nilsson no longer pings about its queue (an `incident:` still does) and can list who waits.
+
+## 0.36.0 - 2026-12-23
+
+- herr-nilsson: the dispatcher starts, follows and restarts Track issues as it does GitHub ones. A plan item's issue is
+  its `issue` field, else its last `(#<n>)` or `(<KEY>)` of the repo's queue (before, its first `#<n>`); a Track
+  session is `spec<key>-owner` on `spec/<KEY>-…`. The kickoff names the issue's URL. An item with open blockers is
+  skipped. It reads issues through the `tingfinn` plugin (`herr-nilsson/tingfinn.sh`), so without it nothing starts.
+- herr-nilsson: `takeover.sh` adopts `spec<key>-owner` sessions, and they hold spec
+  slots as GitHub ones do.
+- herr-nilsson: the dispatcher keeps each session's issue status current, forward only: `in_progress` when it starts,
+  `review` while its PR is open and not a draft, `done` once merged, before the session is dropped. It puts open issues
+  missing from the GitHub project on it. Without a project, an option of its fields or the scope a write is skipped,
+  logged once and retried, so adding the missing option is enough. A blocked item is logged once until its blockers
+  change.
+- merge-train: the ready gate also holds a PR for `needs-human` on a Track issue, found by its `spec/<KEY>-…` branch or
+  a key of the repo's queue in its branch or title; an unreadable issue or queue queues nothing. A branch or title with
+  anything shaped like a key (`utf-8`) now needs the `tingfinn` plugin, on GitHub too.
+- merge-train: with no recorded owner or target, reports go to the claimed inbox of the branch's spec owner
+  (`spec/ABC-22-…`: `specabc-22-owner`; `spec/42-…`: `spec42-owner`).
+- herr-nilsson and the spec skills take an issue as `<ref>`, `#<n>` or a Track key: plan items are `<title> (<ref>)`,
+  the spec report is `spec <ref> ready <url>`, and labels and priority go through `tingfinn issue`. Priorities are
+  Critical, High, Medium and Low (Urgent is gone). herr-nilsson sets no status, triages from `issue list`, describes
+  the new board and says what the user runs for a token or a missing GitHub project. On Track the spec's session closes
+  the tickets after the merge. `setup-matt-pocock-skills` has a Track tracker doc.
 
 ## 0.35.0 - 2026-12-23
 

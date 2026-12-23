@@ -111,6 +111,18 @@ test_a_claim_with_no_free_slot_exits_3_and_says_why() {
   claim abc-22; expect_eq "$CODE $(records)" "0 [{\"repo\":\"o/r\",\"spec\":\"ABC-22\",\"at\":${NOW}000}]"
 }
 
+test_a_track_spec_is_written_by_its_key_and_holds_one_slot_with_its_session() {
+  fake_slots; machine_file '{"spec":1,"agent":1,"heavy":1,"unfinishedSpecs":1}'
+  claim abc-22
+  export HERDR_PANE_ID=p1; herdr_names p1 specabc-22-owner
+  as ''; hook UserPromptSubmit
+  expect_eq "$(used)" 1
+  claim abc-23; expect_eq "$CODE" 3
+  expect_contains "$ERR" "o/r ABC-23 waits"
+  expect_contains "$ERR" "held by o/r ABC-22"
+  claim 7; expect_contains "$ERR" "o/r#7 waits"
+}
+
 test_the_record_format_is_pibbis() {
   fake_slots; machine_file '{"spec":2,"agent":1,"heavy":1,"unfinishedSpecs":9}'
   mkdir -p "$T/state/slots"
@@ -235,7 +247,7 @@ test_a_wait_longer_than_the_hooks_time_limit_never_lets_a_spec_past_the_number()
   hook SubagentStart '{"agent_id":"a1"}'
   expect_eq "$(used)" 1
   # The hook gives its answer before Claude Code cuts it off, which would let the call through.
-  local limit; limit=$(jq '.hooks.PreToolUse[0].hooks[0].timeout' "$REPO/plugins/pb/hooks/hooks.json")
+  local limit; limit=$(jq '[.hooks.PreToolUse[].hooks[] | select(.args) | .timeout] | min' "$REPO/plugins/pb/hooks/hooks.json")
   local wait; wait=$(grep -o 'SLOTS_WAIT_S:-[0-9]*' "$REPO/plugins/pb/skills/herr-nilsson/slot-hook.sh" | grep -o '[0-9]*$')
   [ "$((wait + 15))" -lt "$limit" ] || fail "waits $wait s of $limit"
 }

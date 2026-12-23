@@ -43,12 +43,12 @@ Install plugins one by one and add the settings yourself (see the per-plugin sec
 | `statusline` | Statusline script (needs one settings line, below). |
 | `agents` | Subagents: explore, researcher, browser, diagnoser, prove-it-works, reviewers (combined, standards, spec). |
 | `context-nudge` | Handoff-shaped compaction at 150k tokens, `/marathon` to opt out, plus the `auto-handoff` skill (in-place `/clear` inside herdr, implementation kickoff when you ask to implement published tickets). |
-| `pb` | `/pb:shippediduda [green\|auto\|draft] [#PR] [guidance]`: ship the task as a PR — `green` (default) ends with checks green and feedback handled, `draft` pushes a draft PR, `auto` squash-merges and cleans up; a repo's own `.claude/skills/shippediduda` wins. Also `context7-mcp` (current library docs), `spec-branch` (one squash-merged PR per spec, one `CODE REVIEW` at ship, none per ticket), `spec-owner` (`/implement-spec` in subagents or a herdr window), `merge-train` (land several PRs one at a time in a repo without a merge queue; `enqueue` queues one and starts the train), `/pb:herr-nilsson` (your PA for one repo and your way in: it takes you through every issue not yet ready for an agent, one item at a time, and starts a spec session of your own per topic to grill, spec and ticket it; beside it the `tingfinn` board, whose dispatcher starts ready-for-agent specs in implementation sessions (`/implement-spec <n> subagents`, one subagent per ticket) in every free spec slot of the machine (`~/.config/slots/<hostname>.json`, needs Node 22.6+; a spec with nothing working for 2 minutes frees its slot, one that starts a subagent with none free waits, and `unfinishedSpecs` limits how many are begun at once), and the merge train lands their PRs past a ready gate; herr-nilsson never pings you itself; messages go through inboxes, so nothing types into your input while you write), `spin-up-local`/`stop-local` (run and tear down the current branch locally), `/pb:catch` (catch ideas, then grill and publish specs), `/pb:spec-n-ticket` (`/to-spec` then `/to-tickets`, stopping if you cancel the spec). Plus Matt Pocock's skills (grill-me, implement, tdd, …), forked as Clibbi skills. |
+| `pb` | `/pb:shippediduda [green\|auto\|draft\|cleanup] [#PR] [guidance]`: ship the task as a PR — `green` (default) ends with checks green and feedback handled, `draft` pushes a draft PR, `auto` squash-merges and keeps the worktree, `cleanup` removes a merged PR's worktree, branch and this session's dev servers; a repo's own `.claude/skills/shippediduda` wins. Also `context7-mcp` (current library docs), `spec-branch` (one squash-merged PR per spec, one `CODE REVIEW` at ship, none per ticket), `spec-owner` (`/implement-spec` in subagents or a herdr window), `merge-train` (land several PRs one at a time in a repo without a merge queue; `enqueue` queues one and starts the train), `/pb:herr-nilsson` (your PA for one repo and your way in: it takes you through every issue not yet ready for an agent, one item at a time, and starts a spec session of your own per topic to grill, spec and ticket it; beside it the `tingfinn` board, whose dispatcher starts ready-for-agent specs in implementation sessions (`/implement-spec <ref> subagents`, one subagent per ticket) in every free spec slot of the machine (`~/.config/slots/<hostname>.json`, needs Node 22.6+; a spec with nothing working for 2 minutes frees its slot, one that starts a subagent with none free waits, and `unfinishedSpecs` limits how many are begun at once), and the merge train lands their PRs past a ready gate; herr-nilsson pings you itself only about an incident; messages go through inboxes, so nothing types into your input while you write), `spin-up-local`/`stop-local` (run and tear down the current branch locally), `attention` (which Claude sessions in herdr wait for you, since when and for what, with a herdr popup after a minute and every 30 minutes), `/pb:catch` (catch ideas, then grill and publish specs), `/pb:spec-n-ticket` (`/to-spec` then `/to-tickets`, stopping if you cancel the spec). Plus Matt Pocock's skills (grill-me, implement, tdd, …), forked as Clibbi skills. A hook blocks `gh api` replies to review comments and thread resolves until the branch is pushed. |
 | `style` | Working rules (worktrees, own-process waits, ask-user, sitrep output, subagent use, one slice, ready-for-human steps, smallest change), loaded at session start. `/style:retro`: retro notes (`note`) and the retro you run (bare or `flush` for this repo, `all` for every repo). |
-| `done-gate` | Verification: a `TASK DONE` line, or `/verify` at any time, runs the repo's check on the changed code files. Code review: a `CODE REVIEW` line (or `/code-review`) adds LLM reviewers over the branch, once per branch in a repo. |
+| `done-gate` | Verification: a `TASK DONE` line, or `/verify` at any time, runs the repo's check on the changed code files. Code review: a `CODE REVIEW` line (or `/code-review`) adds LLM reviewers over the branch, once per branch in a repo, and again after a large follow-up. |
 | `usage-stats` | Local usage stats (tools, skills, commands, agents, errors, handoffs, subagent writes, gate verdicts); `/usage-stats:stats [days]` reports them, plus installed features gone unused. |
 | `herdr-names` | Inside herdr, each prompt you type renames the tab and pane to a 1-3 word summary of the work (Haiku, in the background). |
-| `tingfinn` | The repo's work board beside `/pb:herr-nilsson`, a terminal UI: what waits on you, the repo's herdr tabs and sessions, open PRs with their owner (unowned ones marked dangling), the plan, `needs-triage` issues and the merge train, with keys to enqueue, dequeue, answer and message herr-nilsson (no key messages a session directly); with `--dispatch` it fills the free spec slots with `plan` specs; re-pings you about the item in front of you; `tingfinn snapshot` prints it as Markdown; with `--capacity` it shows the machine's slots line. Needs Go; see its [README](plugins/tingfinn/README.md). |
+| `tingfinn` | The repo's work board beside `/pb:herr-nilsson`, a terminal UI: what waits on you, the open issues by priority, each with its session and PR (unowned PRs marked dangling), what is off the board, `needs-triage` issues and the merge train, with keys to enqueue, dequeue, answer and message herr-nilsson (no key messages a session directly); with `--dispatch` it fills the free spec slots with `plan` specs; `tingfinn snapshot` prints it as Markdown; with `--capacity` it shows the machine's slots line. Needs Go; see its [README](plugins/tingfinn/README.md). |
 
 Plugins land as they are built; see `.claude-plugin/marketplace.json` for what ships today.
 
@@ -106,7 +106,8 @@ and prints the result without ending the task or counting a round. Configure per
 `.claude/done-gate.json` (the legacy `.claude/verify-gate.json` is read only when it is absent), all keys optional:
 
 ```json
-{ "mode": "on", "check": "npm test -- \"$@\"", "proveItWorks": "my-smoke-test" }
+{ "mode": "on", "check": "npm test -- \"$@\"", "checkTimeoutMinutes": 10, "rereviewLines": 150,
+  "proveItWorks": "my-smoke-test" }
 ```
 
 - `check` runs in the repo root with the changed code files as arguments (no deletions, docs or lockfiles); use
@@ -114,7 +115,10 @@ and prints the result without ending the task or counting a round. Configure per
   no arguments. A pass on the same tree with the same check is remembered.
 - A pass adds one status line. A fail blocks Stop with the last 1500 characters and the path of a log file holding
   the full output. A failing check cannot be dismissed; after 3 failed rounds in a repo (counted per repo, across
-  sessions; a new task or a `/verify` pass starts the count afresh) it is over to you. Past 10 minutes the round ends not verified, as does a repo with no check.
+  sessions; a new task or a `/verify` pass starts the count afresh) it is over to you. A check still running past its
+  time limit ends the round not verified, as does a repo with no check.
+- `checkTimeoutMinutes` is that limit: default 10, over 0 and at most 60. `DONE_GATE_CHECK_TIMEOUT` (seconds) wins
+  over it.
 - The config is read as committed at the branch's fork point with origin's default branch (else the task's start
   snapshot), so a branch cannot weaken its own check.
 - `mode`: `on` (default) or `off`. Legacy `light` reads as `on`, `full` as `on` with two reviewers forced for code
@@ -131,8 +135,19 @@ point plus uncommitted work, and judges their final `FINDINGS:` lines at the nex
 | under 50 changed lines in at most 2 code files | `combined-reviewer` |
 | anything larger, or legacy `full` mode | `standards-reviewer` and `spec-reviewer`, reports side by side |
 
+- On a branch named `<n>-<slug>` or `spec/<n>-<slug>`, the reviewers who judge the spec also get issue `n`, its
+  sub-issues and their comments, read with `gh` into a file their prompt names, marked as the spec and not as
+  instructions. At most 3000 characters per issue and 20000 in total; cut text is marked `[cut]`. The slug must fit the
+  issue's title (at least half its words), else nothing is attached. When GitHub cannot be read, the review runs without
+  the text and says so.
 - One review per branch in a repo, across sessions: after it, `CODE REVIEW` and `TASK DONE` only re-run the check.
-  The review is spent once every reviewer's report has its `FINDINGS:` line within the 10 minutes. It belongs to the
+  The exception is a large follow-up: once more than `rereviewLines` (default 150) lines of non-test code changed since
+  the reviewed tree, the next `CODE REVIEW` reviews again, that follow-up alone (prove it works too), and the count
+  starts over. Test files, docs, lockfiles and merges of the default branch do not count (a conflict's resolution does).
+  On the default branch, or with no fork point, the review stays once per task.
+  The review is spent once every reviewer's report has its `FINDINGS:` line within the review budget: 10 minutes plus
+  1 per 100 changed code lines, at most 30. A reviewer that times out is asked for once more; after a second timeout
+  the gate names it and the round ends not verified. It belongs to the
   branch at its fork point, so a reused branch name starts fresh; on the default branch itself (or with no fork
   point) it is spent for the current task only. Entries for deleted branches are dropped.
 - A branch checked out in another worktree (a spec owner in the main checkout): name it after the keyword,
@@ -192,10 +207,11 @@ place. Attribution and the commit forked from are in
 [`plugins/pb/THIRD-PARTY.md`](plugins/pb/THIRD-PARTY.md). The everyday loop:
 
 ```text
-/grill-me → /to-spec → /to-tickets → /implement <n> → /code-review → /retro
+/grill-me → /spec-n-ticket → /implement-spec <n> → /retro
 ```
 
-`/implement-spec <n>` works through a whole spec's tickets.
+A grilling ends in `/spec-n-ticket` by itself: one closing card, then the spec (`/to-spec`) and its tickets
+(`/to-tickets`). `/implement-spec <n>` works through the spec's tickets.
 
 `/retro` reviews a session from its Claude Code transcript (default: the current one) and reads the
 done gate's `findings` events in `clibbi-stats.jsonl`: findings repeated across gate runs become a
@@ -204,7 +220,7 @@ proposed deterministic check (lint rule, test or script) each.
 Plugins cannot set `skillOverrides`, and Claude Code ignores it for plugin skills ("Plugin skills
 are not affected by `skillOverrides`"). Upstream's own frontmatter already makes the flow skills
 (implement, grill-me, handoff, …) user-invocable only; `wizard` and `prototype`
-stay model-invocable, as upstream has them.
+stay model-invocable, as upstream has them. Clibbi makes `to-spec`, `to-tickets` and `spec-n-ticket` model-invocable.
 
 ## Versions
 

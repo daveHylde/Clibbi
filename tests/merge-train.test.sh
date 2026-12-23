@@ -13,7 +13,7 @@ setup_train() {
 echo "$*" >>"$T/gh.log"
 q=. f=""
 args=("$@")
-for i in "${!args[@]}"; do [ "${args[$i]}" = -q ] && q=${args[$((i + 1))]}; done
+for i in "${!args[@]}"; do [[ ${args[$i]} == @(-q|--jq) ]] && q=${args[$((i + 1))]}; done
 [ "$1 $2" = "pr list" ] && [ -f "$T/gh/fail-list" ] && exit 1
 case "$1 $2" in
   "repo view") f=repo.json ;;
@@ -21,6 +21,8 @@ case "$1 $2" in
   "pr checks") f="checks-$3.json" ;;
   "pr view") f="view-$3.json" ;;
   "run list") f=runs.json ;;
+  "api --paginate") [[ $3 == */pulls/*/files* ]] || exit 0; n=${3#*/pulls/}; f="files-${n%%/*}.json"; [ -f "$T/gh/$f" ] || exit 1 ;;
+  "api graphql") echo 0; exit 0 ;;
   *) exit 0 ;;
 esac
 [ -f "$T/gh/$f" ] && jq -r "$q" "$T/gh/$f"
@@ -312,4 +314,189 @@ test_a_saved_dotted_outbox_line_reaches_the_dashed_name_and_other_receivers_stay
   run_owned
   grep -q '^agent prompt herr-nilsson-itf-tollservice old news' "$T/herdr.log" || fail "saved line not delivered: $OUT $(cat "$T/herdr.log" 2>/dev/null)"
   grep -q '^agent prompt Kid.9 other news' "$T/herdr.log" || fail "other receiver changed: $(cat "$T/herdr.log")"
+}
+
+test_checks_without_a_success_are_not_passing() {
+  setup_train
+  echo "[$(pr 9 BLOCKED), $(pr 11 BLOCKED)]" >"$T/gh/prs.json"
+  checks 9 skipping skipping; checks 11 pass skipping
+  run_train
+  local st=$T/state/merge-train/o_r/status.json
+  expect_eq "$(jq -r '[.queue[] | "\(.pr)=\(.ci)"] | join(" ")' "$st")" "9= 11=passing"
+}
+
+branch_pr() { pr "$1" "$2" | jq -c --arg b "$3" '.headRefName = $b'; }
+claim() { XDG_STATE_HOME="$T/state" HERDR_PANE_ID=w1:p3 "$REPO/plugins/pb/skills/herr-nilsson/mail.sh" claim "$1"; }
+taken() { XDG_STATE_HOME="$T/state" "$REPO/plugins/pb/skills/herr-nilsson/mail.sh" take "$1"; }
+
+test_a_recorded_owner_is_told_before_a_kid_listing_the_pr() {
+  setup_train
+  echo '{"kids":[{"name":"other","pr":9},{"name":"spec4-owner","inbox":"box4"}],"owners":{"9":"spec4-owner"}}' >"$(board_dir).sessions.json"
+  claim box4
+  echo "[$(pr 9 DIRTY)]" >"$T/gh/prs.json"
+  run_owned --notify overseer
+  expect_contains "$(taken box4)" "pulled #9"
+}
+
+test_a_kid_holding_the_pr_is_told_before_an_owner_of_herr_nilsson() {
+  setup_train
+  echo '{"kids":[{"name":"t12-agent","pr":9}],"owners":{"9":"herr-nilsson"}}' >"$(board_dir).sessions.json"
+  echo "[$(pr 9 DIRTY)]" >"$T/gh/prs.json"
+  run_owned --notify overseer
+  grep -q '^agent prompt t12-agent .*pulled #9' "$T/herdr.log" || fail "not sent to the kid: $(cat "$T/herdr.log")"
+}
+
+test_a_pr_with_no_owner_goes_to_its_spec_branchs_claimed_inbox() {
+  setup_train
+  claim spec7-owner
+  echo "[$(branch_pr 9 DIRTY spec/7-thing), $(branch_pr 11 CLEAN spec/7-other)]" >"$T/gh/prs.json"
+  checks 11 pass
+  run_owned --notify overseer
+  expect_contains "$(taken spec7-owner)" "pulled #9"
+  # A merge is looked up by the PR's own view.
+  echo '[]' >"$T/gh/prs.json"
+  echo '{"state":"MERGED","headRefName":"spec/7-other"}' >"$T/gh/view-11.json"
+  run_owned --notify overseer
+  expect_contains "$(taken spec7-owner)" "merged #11"
+}
+
+test_a_spec_branch_without_a_claimed_inbox_goes_to_notify() {
+  setup_train
+  echo "[$(branch_pr 9 DIRTY spec/7-thing)]" >"$T/gh/prs.json"
+  run_owned --notify overseer
+  grep -q '^agent prompt overseer .*pulled #9' "$T/herdr.log" || fail "not sent to --notify: $(cat "$T/herdr.log")"
+}
+
+test_a_pr_merged_before_the_first_poll_is_reported_once_and_its_marker_removed() {
+  setup_train
+  mkdir -p "$T/state/merge-train/o_r"
+  : >"$T/state/merge-train/o_r/queued-9"
+  echo '[]' >"$T/gh/prs.json"
+  echo '{"state":"MERGED","headRefName":"x"}' >"$T/gh/view-9.json"
+  run_train
+  expect_eq "$(grep -c 'merged #9' "$T/herdr.log")" 1
+  [ ! -e "$T/state/merge-train/o_r/queued-9" ] || fail "marker left behind"
+  : >"$T/state/merge-train/o_r/queued-9" # the gate run again on the merged PR
+  run_train
+  expect_eq "$(grep -c 'merged #9' "$T/herdr.log")" 1
+}
+
+test_a_marked_pr_is_kept_while_github_cannot_be_read() {
+  setup_train
+  mkdir -p "$T/state/merge-train/o_r"
+  : >"$T/state/merge-train/o_r/queued-9"
+  touch "$T/gh/fail-list" # and no view-9.json: the view fails too
+  run_train
+  rm "$T/gh/fail-list"
+  echo '[]' >"$T/gh/prs.json"
+  echo '{"state":"MERGED"}' >"$T/gh/view-9.json"
+  run_train
+  grep -q 'merged #9' "$T/herdr.log" || fail "merge lost: $OUT"
+}
+
+test_enqueue_declares_that_its_session_waits_for_the_train() {
+  setup_train
+  hold_train_lock
+  HERDR_PANE_ID=w1:p2 CLAUDE_CODE_SESSION_ID=s1 run_enqueue 9
+  kill "$HOLDER"
+  expect_eq "$(XDG_STATE_HOME="$T/state" declared w1:p2 s1)" "other: the merge train lands #9"
+}
+
+test_enqueue_is_the_same_outside_herdr_and_when_declaring_fails() {
+  setup_train
+  hold_train_lock
+  run_enqueue 9
+  expect_eq "$?" 0
+  local plain=$OUT
+  printf '#!/bin/bash\nexit 1\n' >"$T/bin/herdr"
+  HERDR_PANE_ID=w1:p2 run_enqueue 9
+  expect_eq "$?" 0
+  expect_eq "$OUT" "$plain"
+  kill "$HOLDER"
+}
+
+test_a_report_for_a_key_branch_goes_into_the_spec_owners_inbox() {
+  setup_train; claim specabc-22-owner
+  echo "[$(branch_pr 9 DIRTY spec/ABC-22-thing)]" >"$T/gh/prs.json"
+  run_owned --notify overseer
+  OUT=$(taken specabc-22-owner)
+  expect_contains "$OUT" "pulled #9"
+}
+
+test_a_merged_number_branch_is_reported_into_its_spec_owners_inbox() {
+  setup_train; claim spec42-owner
+  mkdir -p "$T/state/merge-train/o_r"; echo 9 >"$T/state/merge-train/o_r/tracked"
+  echo '[]' >"$T/gh/prs.json"; echo '{"state":"MERGED","headRefName":"spec/42-thing"}' >"$T/gh/view-9.json"
+  run_owned --notify overseer
+  OUT=$(taken spec42-owner)
+  expect_contains "$OUT" "merged #9"
+}
+
+test_a_recorded_owner_beats_the_branch_and_an_unclaimed_branch_inbox_is_skipped() {
+  setup_train; claim specabc-22-owner
+  echo '{"owners":{"9":"spec4-owner"}}' >"$(board_dir).sessions.json"
+  echo "[$(branch_pr 9 DIRTY spec/ABC-22-thing), $(branch_pr 12 DIRTY spec/ABC-23-thing)]" >"$T/gh/prs.json"
+  run_owned --notify overseer
+  grep -q '^agent prompt spec4-owner .*pulled #9' "$T/herdr.log" || fail "not sent to owners[9]: $(cat "$T/herdr.log")"
+  grep -q '^agent prompt overseer .*pulled #12' "$T/herdr.log" || fail "not sent to --notify: $(cat "$T/herdr.log")"
+}
+
+# change N LINE: PR N's diff; approve N: the user approved it as it is now
+change() { jq -n --arg p "$2" '[{filename: "a", status: "modified", sha: "blob", patch: $p}]' >"$T/gh/files-$1.json"; }
+approve() {
+  mkdir -p "$T/state/merge-train/o_r"
+  T="$T" PATH="$T/bin:$PATH" bash "$REPO/plugins/pb/skills/merge-train/change-id.sh" o/r "$1" "sha$1" >"$T/state/merge-train/o_r/approved-$1"
+}
+at_head() { echo "[$(pr 9 "$1" | jq -c --arg s "$2" '.headRefOid = $s')]" >"$T/gh/prs.json"; }
+approved_and_queued() { setup_train; change 9 '+new'; approve 9; checks 9 pass; at_head CLEAN sha9; run_train; }
+pulled9() { grep -qx 'pr merge 9 --disable-auto' "$T/gh.log"; }
+
+test_a_push_that_changes_an_approved_queued_pr_pulls_it_and_labels_it() {
+  for mss in CLEAN BLOCKED BEHIND; do
+    approved_and_queued
+    pulled9 && fail "pulled the approved change: $OUT"
+    change 9 '+unseen'; at_head "$mss" sha-new
+    run_train
+    pulled9 || fail "$mss: an unseen change stayed queued: $OUT"
+    grep -qx 'pr edit 9 --add-label needs-human' "$T/gh.log" || fail "no label: $(cat "$T/gh.log")"
+    [ -e "$T/state/merge-train/o_r/relabelled-9" ] || fail "the label looks like the user's"
+    grep -q 'pulled #9 .*not the change the user approved' "$T/herdr.log" || fail "not told: $(cat "$T/herdr.log")"
+    grep -q 'update-branch 9' "$T/gh.log" && fail "levelled it"
+    rm -rf "$T/state" "$T/gh.log" "$T/herdr.log"
+  done
+}
+
+test_merging_main_into_an_approved_pr_triggers_nothing() {
+  approved_and_queued
+  change 9 '+new'; at_head CLEAN sha-levelled
+  run_train
+  pulled9 && fail "pulled a levelled PR: $OUT"
+  grep -q 'pr edit' "$T/gh.log" && fail "labelled it"
+  : >"$T/gh.log"
+  run_train
+  grep -q '/files' "$T/gh.log" && fail "read the change again on a head already checked"
+  true
+}
+
+test_an_approved_pr_whose_change_cannot_be_read_is_pulled() {
+  approved_and_queued
+  rm "$T/gh/files-9.json"; at_head CLEAN sha-new
+  run_train
+  pulled9 || fail "left it queued: $OUT"
+  grep -q 'pulled #9 .*change cannot be read' "$T/herdr.log" || fail "not told: $(cat "$T/herdr.log")"
+}
+
+# The real gate queues a PR that merges at once; the train still reports it (#174).
+test_a_pr_the_gate_queued_that_merged_at_once_is_reported() {
+  setup_train; checks 9 pass
+  echo '{"title":"t","url":"u","headRefName":"x","headRefOid":"sha9","labels":[],"closingIssuesReferences":[]}' >"$T/gh/view-9.json"
+  echo '[{"databaseId":1,"workflowName":"ci","status":"completed","conclusion":"success","createdAt":"2026-01-01"}]' >"$T/gh/runs.json"
+  mkdir -p "$T/.claude/herr-nilsson"
+  echo '{"merge_mode":{"mode":"all"}}' >"$T/.claude/herr-nilsson/o_r.decisions.json"
+  OUT=$(T="$T" HOME="$T" PATH="$T/bin:$PATH" XDG_STATE_HOME="$T/state" bash "$REPO/plugins/pb/skills/merge-train/ready-gate.sh" 9 2>&1) ||
+    fail "gate: $OUT"
+  echo '[]' >"$T/gh/prs.json"
+  echo '{"state":"MERGED","headRefName":"x"}' >"$T/gh/view-9.json"
+  run_train
+  expect_eq "$(grep -c 'merged #9' "$T/herdr.log")" 1
 }

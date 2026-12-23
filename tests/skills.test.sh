@@ -10,9 +10,55 @@ test_ships_its_skills_with_matching_names() {
 }
 
 test_user_only_skills_stay_out_of_model_invocation() {
-  for s in shippediduda catch spec-n-ticket retro herr-nilsson; do
+  for s in shippediduda catch retro herr-nilsson grill-me grill-with-docs; do
     grep -qx 'disable-model-invocation: true' "$SKILLS/$s/SKILL.md" || fail "$s is model-invocable"
   done
+}
+
+# A skill's text on one line, so a wrapped sentence still matches.
+flat_skill() { tr '\n' ' ' <"$SKILLS/$1/SKILL.md" | tr -s ' '; }
+
+test_the_model_can_run_the_spec_skills_only_on_request_or_after_a_grilling() {
+  local s d
+  for s in spec-n-ticket to-spec to-tickets; do
+    grep -q '^disable-model-invocation' "$SKILLS/$s/SKILL.md" && fail "$s is not model-invocable"
+    d=$(sed -n 's/^description: //p' "$SKILLS/$s/SKILL.md")
+    expect_contains "$d" 'explicitly asks'
+    expect_contains "$d" 'grilling'
+    expect_contains "$d" 'never on your own'
+  done
+  expect_empty "$(grep -rnE 'user to type `/(to-spec|to-tickets|spec-n-ticket)|It is user-only' "$SKILLS" || true)"
+}
+
+test_spec_n_ticket_publishes_behind_one_closing_card() {
+  local flat; flat=$(flat_skill spec-n-ticket)
+  expect_contains "$flat" 'Draft the ticket breakdown'
+  expect_contains "$flat" 'one `AskUserQuestion` call'
+  expect_contains "$flat" 'the user may see only the dialog'
+  for s in 'the decisions' 'blockers' '**Publish**' '**Change something**' '**Publish nothing**' \
+    'a human must verify' 'corrected card' 'no spec and no tickets' '`needs-human`'; do
+    expect_contains "$flat" "$s"
+  done
+}
+
+test_to_spec_and_to_tickets_ask_only_when_typed_on_their_own() {
+  local spec tickets; spec=$(flat_skill to-spec); tickets=$(flat_skill to-tickets)
+  expect_contains "$spec" 'Check with the user that these seams match their expectations.'
+  expect_contains "$spec" 'Run from `spec-n-ticket`: skip this check'
+  expect_contains "$tickets" 'Iterate until the user approves the breakdown.'
+  expect_contains "$tickets" 'Run from `spec-n-ticket`: skip this quiz'
+}
+
+test_grill_skills_end_in_the_spec_or_a_question_card() {
+  local s flat
+  for s in grill-me grill-with-docs; do
+    flat=$(flat_skill "$s")
+    expect_contains "$flat" 'run `spec-n-ticket` with the `Skill` tool'
+    expect_contains "$flat" 'do not ask for that confirmation separately'
+    expect_contains "$flat" 'what comes next'
+  done
+  expect_empty "$(grep -l 'spec-n-ticket' "$SKILLS"/{grilling,triage,wayfinder}/SKILL.md || true)"
+  expect_empty "$(grep -nE '"grill-(me|with-docs)"' "$SKILLS"/{triage,wayfinder}/SKILL.md || true)"
 }
 
 test_autoship_and_ship_fix_are_named_only_in_history() {
@@ -28,8 +74,35 @@ test_shippediduda_hands_review_to_the_done_gate_and_bounds_its_loop() {
   grep -q 'sixth round overall' "$f" || fail "shippediduda lacks the overall bound"
   grep -q '.claude/skills/shippediduda/SKILL.md' "$f" || fail "shippediduda lacks the local-wins override"
   grep -q -- '--match-head-commit' "$f" || fail "shippediduda does not merge on one head SHA"
-  grep -q 'wt remove' "$f" || fail "shippediduda does not remove the worktree with wt"
   if grep -qiE 'pibbi|verify_gate' "$f"; then fail "shippediduda refers back to Pibbi"; fi
+}
+
+test_shippediduda_cleanup_mode_alone_removes_a_merged_pr_worktree() {
+  local f="$SKILLS/shippediduda/SKILL.md" c="$SKILLS/shippediduda/CLEANUP.md" flat
+  grep -qF '[green|auto|draft|cleanup] [#PR]' "$f" || fail "shippediduda does not take cleanup [#PR]"
+  grep -qF '](CLEANUP.md)' "$f" || fail "shippediduda does not link CLEANUP.md"
+  if grep -qF 'wt remove' "$f"; then fail "shippediduda removes the worktree outside cleanup"; fi
+  flat=$(tr '\n' ' ' <"$c" | tr -s ' ')
+  grep -qF "current branch's PR" <<<"$flat" || fail "cleanup does not default to the current branch's PR"
+  grep -qF 'wt remove' <<<"$flat" || fail "cleanup does not remove the worktree with wt"
+  grep -qF 'only the dev servers and watchers this session started' <<<"$flat" || fail "cleanup stops others' processes"
+  grep -qF 'remove nothing and give the reason' <<<"$flat" || fail "cleanup does not stop with a reason"
+  for s in 'not `MERGED`' 'Uncommitted' 'Unmerged' 'Not its own'; do
+    grep -qF "$s" <<<"$flat" || fail "cleanup does not keep on: $s"
+  done
+}
+
+test_shippediduda_failures_are_linked_from_where_they_occur() {
+  local f="$SKILLS/shippediduda/SKILL.md" d="$SKILLS/shippediduda/FAILURES.md" a flat
+  for a in checks conflicts ci merge-gate merge; do
+    grep -qF "](FAILURES.md#$a)" "$f" || fail "shippediduda does not link FAILURES.md#$a"
+    sed -n 's/^## //p' "$d" | tr 'A-Z ' 'a-z-' | grep -qx "$a" || fail "FAILURES.md has no $a section"
+  done
+  flat=$(tr '\n' ' ' <"$d" | tr -s ' ')
+  for a in 'never skip, disable or loosen' 'ask before widening the PR' 'rather than aborting' '--log-failed' \
+    '`BEHIND` or `DIRTY`' 'base branch policy prohibits' 'squash not allowed' 'match-head-commit'; do
+    grep -qF -- "$a" <<<"$flat" || fail "FAILURES.md lost: $a"
+  done
 }
 
 test_spec_n_ticket_stops_on_cancel_at_the_spec_step() {
@@ -151,7 +224,7 @@ test_herr_nilsson_is_the_users_pa_and_does_no_work() {
   grep -qF 'through one read-only background subagent of your own' <<<"$flat" || fail "herr-nilsson's subagent use is unbounded"
   grep -qF 'makes only **executive decisions**' <<<"$flat" || fail "herr-nilsson hands the user calls it can make"
   grep -qF 'The only message paths: user ↔ you ↔ sessions' <<<"$flat" || fail "no org chart"
-  grep -qF '**Only you notify the user.**' <<<"$flat" || fail "others may notify the user"
+  grep -qF '**Sessions never ask the user or send them a notification themselves**' <<<"$flat" || fail "sessions may notify the user"
   grep -qF 'herdr agent rename "$HERDR_PANE_ID" herr-nilsson-<repo>' "$f" || fail "herr-nilsson does not rename itself"
   grep -qF 'in a pane other than yours' "$f" || fail "herr-nilsson does not refuse a second herr-nilsson"
   for s in 'Merge train' 'Cleanup' 'Drive' 'Ticket tabs' 'Capacity'; do
@@ -169,8 +242,11 @@ test_herr_nilsson_takes_the_user_through_one_item_at_a_time() {
   grep -qF '**Nothing waits** (the queue is empty) → offer the user triage in one `AskUserQuestion` call' <<<"$flat" || fail "idle does not offer triage"
   grep -qF 'stale ready-for-agent ones' <<<"$flat" || fail "idle triage skips stale ready-for-agent issues"
   grep -qF '**You tell the user only what has CEO value**' <<<"$flat" || fail "herr-nilsson passes routine on to the user"
-  grep -qF 'from empty to non-empty' <<<"$flat" || fail "herr-nilsson pings per item"
-  grep -qF '⚑ <n> waiting on you, now:' "$f" || fail "no waiting line"
+  grep -qF 'you send none for the queue' <<<"$flat" || fail "herr-nilsson pings about its queue"
+  grep -qF '<skill dir>/../../bin/attention' "$f" || fail "herr-nilsson cannot tell who waits"
+  expect_eq "$(grep -c 'herdr notification show' "$f")" 1
+  grep -F 'herdr notification show' "$f" | grep -qF '**`incident:`**' || fail "the one ping is not the incident's"
+  grep -qF '⚑ <count> waiting on you, now:' "$f" || fail "no waiting line"
 }
 
 test_code_runs_operations_and_sessions_report_to_herr_nilsson() {
@@ -217,7 +293,8 @@ test_herr_nilsson_starts_one_spec_session_per_topic() {
   grep -qF -- '--label "grill <slug>"' "$f" || fail "spec session has no tab of its own"
   grep -qF 'herdr agent start grill-<slug> --kind claude --pane "$pane" -- "/pb:grill-with-docs <the user'"'"'s topic, verbatim>' "$f" || fail "spec session not started on grill-with-docs with the topic verbatim"
   grep -qF 'herdr agent rename "$pane" grill-<slug>' "$f" || fail "spec session not renamed after start"
-  grep -qF "spec #<n> ready <url>" "$f" || fail "spec session does not report the ready spec"
+  grep -qF "spec <ref> ready <url>" "$f" || fail "spec session does not report the ready spec"
+  grep -qE 'once grilled|/pb:spec-n-ticket' "$f" && fail "the kickoff still tells the grilling how to end"
   grep -qF 'Ask the user directly: this is their session' "$f" || fail "spec session is not the user's"
   grep -qF 'never reuse one for a second grilling' <<<"$flat" || fail "spec sessions get reused"
   grep -qF 'close grill <slug>?' "$f" || fail "spec session tabs are not closed"
@@ -255,7 +332,6 @@ test_tingfinn_keys_send_the_user_to_herr_nilsson_and_enqueue_through_the_gate() 
   grep -qF '| `M` | Message herr-nilsson about the selected row' "$readme" || fail "M does not go to herr-nilsson"
   grep -qF '| `N` |' "$readme" && fail "tingfinn README still lists N"
   grep -qF 'ready-gate.sh --yes <N>' "$readme" || fail "e does not run the ready gate"
-  grep -qF -- '--remind <duration>' "$readme" || fail "README lacks --remind"
   grep -qF 'tingfinn snapshot' "$readme" || fail "README lacks snapshot"
   grep -qF 'user about <what> (<row>)' "$f" || fail "herr-nilsson does not handle M"
   grep -qF 'user answers ▶ <tab>: <what>' "$f" || fail "herr-nilsson does not handle a"
@@ -270,7 +346,7 @@ test_issues_split_by_readiness_and_specs_start_only_on_the_users_yes() {
   grep -qF 'everything the user wants done becomes ready for an agent' <<<"$ff" || fail "herr-nilsson has no readiness goal"
   grep -qF '**No spec starts unasked.**' <<<"$ff" || fail "specs may start unasked"
   grep -qF 'A **standalone ticket** (ready-for-agent, no parent spec) needs no permission' <<<"$ff" || fail "standalone tickets need a yes"
-  grep -qF '`start spec #<n>? <title>, Priority <level or unset>`' <<<"$ff" || fail "herr-nilsson does not put start-spec to the user"
+  grep -qF '`start spec <ref>? <title>, Priority <level or unset>`' <<<"$ff" || fail "herr-nilsson does not put start-spec to the user"
 }
 
 test_slots_replace_the_session_ceiling_and_one_ticket_at_a_time() {
@@ -304,18 +380,18 @@ test_spec_prs_wait_for_the_users_verification_when_needs_human() {
   local o="$SKILLS/spec-owner/SKILL.md" f="$SKILLS/herr-nilsson/SKILL.md" m="$SKILLS/merge-train/SKILL.md"
   local of; of=$(tr '\n' ' ' <"$o" | tr -s ' ')
   grep -qF '**Verify wizard.**' <<<"$of" || fail "implementation sessions write no verify wizard"
-  grep -qF '~/.claude/herr-nilsson/<owner_repo>.wizards/verify-<n>.sh' "$o" || fail "verify wizard path wrong"
+  grep -qF '~/.claude/herr-nilsson/<owner_repo>.wizards/verify-<id>.sh' "$o" || fail "verify wizard path wrong"
   grep -qF 'records `VERDICT=approve|reject`' <<<"$of" || fail "the wizard records no verdict"
   grep -qF 'visual checks first' <<<"$of" || fail "visual checks are not first"
   grep -qF '**Verify round.**' <<<"$of" || fail "no verify round"
   grep -qF "the repo's \`spin-up-local\` skill" <<<"$of" || fail "no local env for verification"
-  grep -qF 'from wizard verify-<n>: exit' "$o" || fail "the verify wizard does not report its exit"
-  grep -qF -- '--remove-label needs-human' <<<"$of" || fail "approval does not remove needs-human"
+  grep -qF 'from wizard verify-<id>: exit' "$o" || fail "the verify wizard does not report its exit"
+  grep -qF -- 'issue label <id> --remove needs-human' <<<"$of" || fail "approval does not remove needs-human"
   grep -qF "the repo's \`stop-local\` skill" <<<"$of" || fail "the local env is not stopped"
   grep -qF '**reject** → the label stays; `REASON` is fix work' <<<"$of" || fail "rejects do not come back as fix work"
   grep -qF 'is ready to verify in tab <tab>' "$f" || fail "herr-nilsson does not queue verification"
   grep -qF 'verify' "$m" || fail "the ready gate has no verify outcome"
-  grep -qF -- '--add-label needs-human' "$SKILLS/spec-n-ticket/SKILL.md" || fail "spec sessions never apply needs-human"
+  grep -qF -- 'issue label <id> --add needs-human' "$SKILLS/spec-n-ticket/SKILL.md" || fail "spec sessions never apply needs-human"
   grep -qF '| `needs-human` |' "$SKILLS/setup-matt-pocock-skills/triage-labels.md" || fail "needs-human missing from the label mapping"
 }
 
@@ -325,4 +401,45 @@ test_spin_up_local_offers_a_herdr_tunnel_over_ssh() {
   grep -qF 'ExitOnForwardFailure=yes' "$up" || fail "spin-up-local's tunnel hides a failed forward"
   grep -qF '$state/tunnel' "$up" || fail "spin-up-local does not record the tunnel"
   grep -qF 'tab close' "$down" || fail "stop-local leaves the tunnel open"
+}
+
+test_a_verify_round_approves_the_id_the_user_approved() {
+  local of; of=$(tr '\n' ' ' <"$SKILLS/spec-owner/SKILL.md" | tr -s ' ')
+  grep -qF '`<gate> --approved <CHANGE> <pr>` with the id the user approved' <<<"$of" || fail "the verify round approves no change id"
+  grep -qF 'VERIFY_CHANGE=<change>' <<<"$of" || fail "the wizard is not given the change id"
+  grep -qF 'with the id the user approved' <<<"$(tr '\n' ' ' <"$SKILLS/merge-train/SKILL.md")" || fail "merge-train does not say which id"
+}
+
+test_skills_say_to_declare_before_ending_a_turn_that_waits() {
+  local s
+  for s in spec-owner spec-branch merge-train shippediduda; do
+    grep -qF 'attention declare other' "$SKILLS/$s/SKILL.md" || fail "$s never declares a wait"
+    tr '\n' ' ' <"$SKILLS/$s/SKILL.md" | grep -qE 'after (a|any) wake|[Ww]oken and still waiting' || fail "$s does not declare again after a wake"
+  done
+}
+
+test_spec_skills_word_the_kickoff_report_and_branch_for_a_track_key() {
+  local herr="$SKILLS/herr-nilsson/SKILL.md" owner="$SKILLS/spec-owner/SKILL.md" branch="$SKILLS/spec-branch/SKILL.md"
+  local session
+  # The session name as the dispatcher builds it.
+  eval "$(grep -E '^owner\(\)' "$SKILLS/herr-nilsson/dispatch.sh")"
+  session=$(owner ABC-22)
+  grep -qF "$session" "$herr" || fail "herr-nilsson does not name the key's session $session"
+  grep -qF "$session" "$owner" || fail "spec-owner does not name the key's session $session"
+  grep -qF '/implement-spec ABC-22' "$owner" || fail "spec-owner does not show the kickoff for a key"
+  grep -qF 'spec <ref> ready <url> [source <ref>]' "$herr" || fail "herr-nilsson does not accept the report for both forms"
+  grep -qF 'spec ABC-22 ready' "$herr" || fail "herr-nilsson does not show the report for a key"
+  grep -qF 'spec <ref> ready <url>' "$SKILLS/spec-n-ticket/SKILL.md" || fail "spec-n-ticket reports a number only"
+  grep -qF 'spec/ABC-22-' "$branch" || fail "spec-branch does not show the branch of a key"
+}
+
+test_spec_skills_take_any_issue_reference() {
+  local s
+  for s in herr-nilsson spec-n-ticket spec-branch spec-owner merge-train to-spec to-tickets implement-spec implement; do
+    expect_empty "$(grep -nE '#<[nti]>|<n>|spec<n>|gh issue edit|Urgent|issue number \(' "$SKILLS/$s/SKILL.md" | sed "s/^/$s:/")"
+  done
+}
+
+test_spec_owner_knows_what_to_do_with_a_held_pr() {
+  grep -q '`held` (exit 5).*`stuck: …`' "$SKILLS/spec-owner/SKILL.md" || fail "spec-owner does not handle held"
 }

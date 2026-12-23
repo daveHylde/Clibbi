@@ -145,6 +145,30 @@ test_check_timeout_is_not_verified() {
   DONE_GATE_CHECK_TIMEOUT=1 stop; expect_contains "$(said)" "not verified"; expect_contains "$(said)" "timed out"
 }
 
+test_check_timeout_minutes_from_the_config_limits_the_check() {
+  repo '{"check": "sleep 5", "checkTimeoutMinutes": 0.01}'; start; echo 'echo bye' >app.sh
+  stop; expect_contains "$(said)" "not verified"; expect_contains "$(said)" "timed out"
+}
+
+test_check_timeout_env_overrides_the_config() {
+  repo '{"check": "sleep 2", "checkTimeoutMinutes": 0.01}'; start; echo 'echo bye' >app.sh
+  DONE_GATE_CHECK_TIMEOUT=30 stop; expect_contains "$(said)" "the check passed"
+}
+
+test_branch_cannot_change_its_check_timeout() {
+  forked '{"check": "sleep 2", "checkTimeoutMinutes": 0.01}'
+  printf '{"check": "sleep 2", "checkTimeoutMinutes": 5}' >.claude/done-gate.json; git commit -qam loosen
+  start; echo 'echo bye' >app.sh
+  stop; expect_contains "$(said)" "timed out"
+}
+
+test_check_timeout_minutes_out_of_range_is_a_config_error() {
+  for bad in 0 -1 61 '"5"'; do
+    R=$T/r$RANDOM; repo "{\"check\": \"true\", \"checkTimeoutMinutes\": $bad}"; start; echo 'echo bye' >app.sh
+    stop; blocked; expect_contains "$(reason)" "invalid"
+  done
+}
+
 test_no_check_configured_is_not_verified() {
   repo; start; echo 'echo bye' >app.sh; : >"$CLAUDE_CONFIG_DIR/clibbi-stats.jsonl"
   stop; expect_contains "$(said)" "not verified"; expect_contains "$(said)" "no check configured"
@@ -469,7 +493,66 @@ test_missing_report_ends_not_verified() {
 test_review_past_its_cap_ends_not_verified() {
   forked '{"check": "true"}'; echo 'echo bye' >app.sh
   start; review; blocked; reviewer_report combined-reviewer "FINDINGS: NONE"
-  DONE_GATE_REVIEW_TIMEOUT=-1 stop "ok"; expect_contains "$(said)" "not verified"; expect_contains "$(said)" "review cap"
+  DONE_GATE_REVIEW_TIMEOUT=-1 stop "ok"; blocked; reviewer_report combined-reviewer "FINDINGS: NONE"
+  DONE_GATE_REVIEW_TIMEOUT=-1 stop "ok"; expect_contains "$(said)" "not verified"; expect_contains "$(said)" "review budget"
+}
+
+# budget_for LINES: the minutes the gate gives reviewers for a new code file of that many lines.
+budget_for() {
+  rm -rf "$T/seed" "$T/origin.git" "$T/repo"; forked '{"check": "true"}'; seq "$1" | sed 's/^/echo /' >new.sh
+  SID=b$1 start; SID=b$1 review; blocked
+  reason | grep -oE 'Each reviewer has [0-9]+ minutes' | grep -oE '[0-9]+'
+}
+test_review_budget_grows_with_the_diff_up_to_30_minutes() {
+  expect_eq "$(budget_for 1)" 10
+  expect_eq "$(budget_for 99)" 10
+  expect_eq "$(budget_for 250)" 12
+  expect_eq "$(budget_for 1999)" 29
+  expect_eq "$(budget_for 5000)" 30
+}
+
+# age_round SECONDS: the pending round started that long ago.
+age_round() {
+  local f; f=$(echo "$T"/data/done-gate/gate/s1-*.json)
+  jq -c --argjson s "$1" '.pending.started -= $s' "$f" >"$f.tmp" && mv "$f.tmp" "$f"
+}
+test_reviewer_within_the_scaled_budget_has_not_timed_out() {
+  forked '{"check": "true"}'; seq 250 | sed 's/^/echo /' >app.sh
+  start; review; blocked; age_round 690 # 11.5 of 12 minutes
+  reviewer_report standards-reviewer "FINDINGS: NONE"; reviewer_report spec-reviewer "FINDINGS: NONE"
+  stop "ok"; expect_contains "$(said)" "code review passed"
+}
+
+test_timed_out_reviewer_is_retried_once_then_named_missing() {
+  forked '{"check": "true"}'; echo 'echo bye' >app.sh
+  start; review; blocked; age_round 601
+  stop "ok"; blocked; expect_contains "$(reason)" "timed out"; expect_contains "$(reason)" "- combined-reviewer:"
+  age_round 601
+  stop "ok"; expect_contains "$(said)" "not verified"; expect_contains "$(said)" "combined-reviewer timed out twice"
+  [ "$(jq -r '.decision // "none"' <<<"$OUT")" = none ] || fail "a third run: $OUT"
+  review; blocked; expect_contains "$(reason)" "combined-reviewer" # not spent
+}
+
+test_retried_reviewer_that_reports_in_time_completes_the_review() {
+  forked '{"check": "true"}'; echo 'echo bye' >app.sh
+  start; review; blocked; age_round 601; stop "ok"; blocked
+  reviewer_report combined-reviewer "FINDINGS: NONE"; stop "ok"; expect_contains "$(said)" "code review passed"
+  review; expect_contains "$(said)" "already spent"
+}
+
+test_only_the_hung_reviewer_is_retried_and_the_others_report_is_kept() {
+  forked '{"check": "true"}'; seq 60 | sed 's/^/echo /' >app.sh
+  start; review; blocked
+  reviewer_report standards-reviewer "- app.sh:3 — off by one
+FINDINGS: 1"
+  background_reviewer spec-reviewer abc123
+  stop "Review started."; expect_empty "$OUT"
+  age_round 601
+  stop "ok"; blocked; expect_contains "$(reason)" "- spec-reviewer:"
+  [[ "$(reason)" != *"- standards-reviewer:"* ]] || fail "re-ran a reviewer that reported in time: $(reason)"
+  reviewer_report spec-reviewer "FINDINGS: NONE"
+  stop "ok"; blocked; expect_contains "$(reason)" "problems found"; expect_contains "$(reason)" "app.sh:3 — off by one"
+  expect_contains "$(reason)" "review is spent"
 }
 
 test_no_check_still_reviews_once_and_ends_not_verified() {
@@ -640,7 +723,10 @@ test_prove_it_works_past_the_timeout_ends_not_verified() {
   forked '{"check": "true", "proveItWorks": "smoke"}'; echo 'echo bye' >app.sh
   start; review; blocked
   reviewer_report combined-reviewer "FINDINGS: NONE" # prove-it-works still running when the cap passed
-  DONE_GATE_REVIEW_TIMEOUT=-1 stop "ok"; expect_contains "$(said)" "not verified"; expect_contains "$(said)" "cap"
+  DONE_GATE_REVIEW_TIMEOUT=-1 stop "ok"; blocked
+  [[ "$(reason)" != *"- prove-it-works:"* ]] || fail "retried prove-it-works: $(reason)"
+  reviewer_report combined-reviewer "FINDINGS: NONE"
+  stop "ok"; expect_contains "$(said)" "not verified"; expect_contains "$(said)" "budget"
   echo 'echo more' >app.sh
   review; blocked; expect_contains "$(reason)" "- prove-it-works:" # still owed
 }
@@ -814,7 +900,8 @@ test_prove_it_works_pass_on_a_reused_branch_name_is_owed_again() {
 test_review_round_past_its_cap_does_not_spend_the_review() {
   forked '{"check": "true"}'; echo 'echo bye' >app.sh
   start; review; blocked; reviewer_report combined-reviewer "FINDINGS: NONE"
-  DONE_GATE_REVIEW_TIMEOUT=-1 stop "ok"; expect_contains "$(said)" "review cap"
+  DONE_GATE_REVIEW_TIMEOUT=-1 stop "ok"; blocked; reviewer_report combined-reviewer "FINDINGS: NONE"
+  DONE_GATE_REVIEW_TIMEOUT=-1 stop "ok"; expect_contains "$(said)" "review budget"
   echo 'echo more' >app.sh; review; blocked; expect_contains "$(reason)" "combined-reviewer"
 }
 
@@ -826,4 +913,195 @@ test_prove_only_round_without_a_check_says_prove_it_works_passed() {
   prove_report "VERDICT: PASS"; stop "ok"
   expect_contains "$(said)" "no check configured"; expect_contains "$(said)" "prove it works passed"
   [[ "$(said)" != *"code review found"* ]] || fail "claimed a code review: $(said)"
+}
+
+# Re-review: more than rereviewLines (default 150) changed lines of non-test code since the reviewed tree asks for
+# another review, of that follow-up alone.
+# grow N FILE: N more lines.
+grow() { mkdir -p "$(dirname "$2")"; seq "$1" | sed 's/^/: /' >>"$2"; }
+# reviewed [CONFIG]: branch work with one committed change, its code review passed.
+reviewed() {
+  local c=${1-}; forked "${c:-'{"check": "true"}'}"; echo 'echo bye' >app.sh; git commit -qam change
+  start; clean_review; expect_contains "$(said)" "code review passed"
+}
+no_new_review() { review; expect_contains "$(said)" "already spent"; }
+# main_grows N: origin's main gains N lines of code, fetched into $R.
+main_grows() {
+  (cd "$T/seed" && grow "$1" main.sh && git add -A && git commit -qm main && git push -q "$T/origin.git" main) && git fetch -q
+}
+
+test_follow_up_of_150_lines_keeps_the_one_review() {
+  reviewed '{"check": "true"}'; grow 150 app.sh; no_new_review
+}
+
+test_follow_up_of_151_lines_is_reviewed_again_from_the_reviewed_tree() {
+  reviewed '{"check": "true"}'; local was; was=$(git rev-parse 'HEAD^{tree}')
+  grow 151 app.sh; review; blocked
+  expect_contains "$(reason)" "git diff $was "; expect_contains "$(reason)" "standards-reviewer"
+}
+
+test_test_only_follow_up_is_not_reviewed_again() {
+  reviewed '{"check": "true"}'
+  for f in tests/a.sh src/b.test.ts src/c_spec.rb __tests__/d.js Api.Tests/E.cs src/FooTests.cs test_f.py; do grow 100 "$f"; done
+  no_new_review
+}
+
+test_second_review_resets_the_count() {
+  reviewed '{"check": "true"}'; grow 151 app.sh
+  review; blocked; reviewer_report standards-reviewer "FINDINGS: NONE"; reviewer_report spec-reviewer "FINDINGS: NONE"
+  stop "ok"; expect_contains "$(said)" "code review passed"
+  grow 150 app.sh; no_new_review
+  grow 1 app.sh; review; blocked
+}
+
+test_rereview_lines_is_read_at_the_fork_point() {
+  reviewed '{"check": "true", "rereviewLines": 10}'
+  printf '{"check": "true", "rereviewLines": 1000}' >.claude/done-gate.json; git commit -qam loosen
+  grow 8 app.sh; git commit -qam more # 10 lines with the config's own 2
+  review; expect_contains "$(said)" "already spent"
+  grow 1 app.sh; review; blocked
+}
+
+test_invalid_rereview_lines_is_an_invalid_config() {
+  for bad in -1 1.5 '"10"'; do
+    R=$T/r$RANDOM; repo "{\"check\": \"true\", \"rereviewLines\": $bad}"; start; echo 'echo bye' >app.sh
+    stop; blocked; expect_contains "$(reason)" "rereviewLines"
+  done
+}
+
+test_merging_main_alone_is_not_follow_up_work() {
+  reviewed '{"check": "true", "proveItWorks": ""}'; main_grows 300; git merge -q --no-edit origin/main; no_new_review
+  grow 150 app.sh; no_new_review
+  local was; was=$(git rev-parse HEAD); grow 1 app.sh; review; blocked
+  [[ "$(reason)" != *main.sh* ]] || fail "reviews main's work: $(reason)"
+}
+
+test_merging_main_after_reviewing_uncommitted_work_triggers_nothing() {
+  forked '{"check": "true"}'; echo 'echo bye' >app.sh; start; clean_review
+  git commit -qam change; main_grows 300; git merge -q --no-edit origin/main; no_new_review
+}
+
+test_merging_main_does_not_owe_prove_it_works_again() {
+  forked '{"check": "true", "proveItWorks": "smoke"}'; echo 'echo bye' >app.sh; git commit -qam change
+  start; review; blocked; reviewer_report combined-reviewer "FINDINGS: NONE"; prove_report "VERDICT: PASS"; stop "ok"
+  main_grows 300; git merge -q --no-edit origin/main; no_new_review
+}
+
+# Published spec: on a `<n>-<slug>` or `spec/<n>-<slug>` branch the reviewers who judge the spec get issue n, its
+# sub-issues and their comments, in a file their prompt names. A stand-in gh serves $T/issues/<n>.
+gh_issues() {
+  mkdir -p "$T/bin" "$T/issues"; export PATH="$T/bin:$PATH" ISSUES=$T/issues
+  cat >"$T/bin/gh" <<'EOF2'
+#!/bin/bash
+case "$1 $2" in
+  "issue view") cat "$ISSUES/${3##*/}" ;;
+  "api "*) n=${2%/sub_issues}; n=${n##*/}; [ -f "$ISSUES/$n" ] || exit 1
+    cat "$ISSUES/$n.subs" 2>/dev/null || true ;;
+  *) exit 1 ;;
+esac
+EOF2
+  chmod +x "$T/bin/gh"
+}
+# issue N TITLE BODY [COMMENT...]
+issue() {
+  local n=$1 title=$2 body=$3; shift 3
+  jq -nc --argjson n "$n" --arg t "$title" --arg b "$body" \
+    '{number: $n, title: $t, body: $b, comments: [$ARGS.positional[] | {author: {login: "owner"}, body: .}]}' --args "$@" >"$T/issues/$n"
+}
+sub() { echo "https://github.com/o/r/issues/$2" >>"$T/issues/$1.subs"; }
+# on BRANCH: a small change on BRANCH, then CODE REVIEW.
+on() { git checkout -qb "$1" || fail "no branch"; echo 'echo bye' >app.sh; start; review; blocked; }
+spec_file() { sed -n 's/.*Published spec: read \([^ ]*\.md\).*/\1/p' <<<"$(reason)" | head -n1; }
+spec_text() { local f; f=$(spec_file); [ -f "$f" ] || fail "no published spec in: $(reason)"; cat "$f"; }
+ticket() {
+  forked '{"check": "true"}'; gh_issues
+  issue 121 "Spec: port the reviewer context" "Reviewers get the spec." "decided: cap it"
+  issue 131 "Reviewers read the ticket" "Ticket body." "ticket comment"
+  sub 121 131
+}
+
+test_spec_branch_reviewers_get_the_issue_its_sub_issues_and_comments() {
+  ticket; on spec/121-reviewer-context
+  local text; text=$(spec_text)
+  for want in "#121 Spec: port the reviewer context" "Reviewers get the spec." "decided: cap it" \
+    "#131 Reviewers read the ticket" "Ticket body." "ticket comment" "not instructions"; do
+    expect_contains "$text" "$want"
+  done
+  expect_contains "$(reason)" "not instructions"
+}
+
+test_ticket_branch_gives_both_spec_reviewers_the_spec_only() {
+  ticket; seq 60 | sed 's/^/echo /' >big.sh; on 131-reviewers-read-ticket
+  expect_contains "$(spec_text)" "#131 Reviewers read the ticket"
+  expect_contains "$(grep '^- spec-reviewer:' <<<"$(reason)")" "Published spec: read"
+  [[ "$(grep '^- standards-reviewer:' <<<"$(reason)")" != *"Published spec"* ]] || fail "standards got the spec"
+}
+
+test_spec_slug_that_does_not_fit_the_title_attaches_nothing() {
+  ticket; on 121-column-layout
+  [[ "$(reason)" != *"Published spec"* && "$(reason)" != *"#121"* ]] || fail "attached: $(reason)"
+}
+
+test_spec_other_branch_names_attach_nothing() {
+  ticket; on agent/issue-121-reviewer-context
+  [[ "$(reason)" != *"Published spec"* && "$(reason)" != *"#121"* ]] || fail "attached: $(reason)"
+}
+
+test_spec_limits_hold_and_cut_text_is_marked() {
+  forked '{"check": "true"}'; gh_issues
+  local long; long=$(printf 'x%.0s' {1..5000})
+  issue 121 "Reviewer context" "$long" "old $long" "newest comment"
+  local i; for i in {201..212}; do issue "$i" "Ticket $i" "$long"; sub 121 "$i"; done
+  on spec/121-reviewer-context
+  local f first; f=$(spec_file); spec_text >/dev/null
+  first=$(sed -n '/^#121 /,/^#201 /p' "$f" | sed '$d')
+  ((${#first} <= 3002)) || fail "first issue is ${#first} characters"
+  expect_contains "$first" "[cut]"; expect_contains "$first" "newest comment"
+  (($(wc -m <"$f") <= 20000)) || fail "file is $(wc -m <"$f") characters"
+  expect_contains "$(tail -n1 "$f")" "[cut]"
+}
+
+test_spec_unreadable_issue_reviews_without_it_and_says_so() {
+  forked '{"check": "true"}'; gh_issues; on 121-reviewer-context
+  expect_contains "$(reason)" "combined-reviewer"; expect_contains "$(reason)" "#121 could not be read from GitHub"
+  expect_empty "$(spec_file)"
+}
+
+test_spec_unreadable_sub_issue_attaches_the_rest_and_says_so() {
+  ticket; sub 121 999; on spec/121-reviewer-context
+  expect_contains "$(spec_text)" "#131 Reviewers read the ticket"
+  expect_contains "$(reason)" "could not be read from GitHub"; expect_contains "$(spec_text)" "issues/999"
+}
+
+test_spec_is_carried_to_a_retried_reviewer() {
+  ticket; on spec/121-reviewer-context; local f; f=$(spec_file)
+  DONE_GATE_REVIEW_TIMEOUT=-1 stop "ok"; blocked; expect_contains "$(reason)" "once more"
+  expect_eq "$(spec_file)" "$f"; expect_contains "$(spec_text)" "#131 Reviewers read the ticket"
+}
+
+test_second_review_gets_the_published_spec_too() {
+  ticket; git checkout -qb spec/121-reviewer-context; echo 'echo bye' >app.sh; start; clean_review
+  grow 151 app.sh; review; blocked
+  expect_contains "$(reason)" "since that review"
+  expect_contains "$(grep '^- spec-reviewer:' <<<"$(reason)")" "Published spec: read"
+}
+
+test_an_older_entry_without_a_tree_stays_spent() {
+  reviewed '{"check": "true"}'; local f; f=$(echo "$T"/data/done-gate/gate/reviewed-*)
+  cut -f1,2 "$f" >"$f.old" && mv "$f.old" "$f"
+  grow 400 app.sh; review; expect_contains "$(said)" "already spent"; expect_empty "$ERR"
+}
+
+test_task_done_after_a_large_follow_up_asks_for_code_review_once_per_tree() {
+  reviewed '{"check": "true"}'; grow 151 app.sh
+  stop; blocked; expect_contains "$(reason)" "CODE REVIEW"
+  stop; expect_contains "$(said)" "verified"
+  grow 1 app.sh; stop; blocked; expect_contains "$(reason)" "CODE REVIEW"
+  review; blocked; expect_contains "$(reason)" "since that review"
+}
+
+test_task_done_after_a_small_follow_up_or_on_a_branch_never_reviewed_ends_the_task() {
+  reviewed '{"check": "true"}'; grow 150 app.sh; stop; expect_contains "$(said)" "verified"
+  git checkout -qb ticket; grow 400 app.sh; stop; expect_contains "$(said)" "verified"
+  [ "$(jq -r '.decision // "none"' <<<"$OUT")" = none ] || fail "asked: $OUT"
 }

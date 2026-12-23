@@ -6,13 +6,15 @@ fake_machine() { # fake_machine SPECS
   mkdir -p "$T/bin" "$T/config/slots" "$T/heavy" "$T/home/.claude/herr-nilsson" "$T/r"
   export HOME="$T/home" XDG_CONFIG_HOME="$T/config" XDG_STATE_HOME="$T/state" SLOTS_HEAVY_DIR="$T/heavy" PATH="$T/bin:$PATH" T
   printf '{"spec":%s,"agent":12,"heavy":2,"unfinishedSpecs":10}' "$1" >"$T/config/slots/$(uname -n).json"
-  printf '#!/bin/bash\ncat "$T/agents.json"\n' >"$T/bin/herdr"
-  chmod +x "$T/bin/herdr"
-  echo '{"result":{"agents":[]}}' >"$T/agents.json"
+  printf '#!/bin/bash\necho %s\n' "'"'{"data":{"repository":{"refs":{"pageInfo":{"hasNextPage":false},"nodes":[]}}}}'"'" >"$T/bin/gh"
+  chmod +x "$T/bin/gh"
   git init -q "$T/r" && git -C "$T/r" remote add origin https://github.com/o/r.git
   cd "$T/r" || exit 1
 }
-working() { jq -n --arg c "$T/r" '{result: {agents: [{name: "spec1-owner", agent_status: "working", cwd: $c}]}}' >"$T/agents.json"; }
+working() { # spec 1 holds a spec slot, claimed just now
+  mkdir -p "$T/state/slots"
+  jq -n --argjson at "$(date +%s%3N)" '[{repo: "o/r", spec: 1, at: $at}]' >"$T/state/slots/specs.json"
+}
 
 test_capacity_prints_the_slots_in_use_and_says_go() {
   fake_machine 2; working
@@ -42,7 +44,7 @@ test_capacity_holds_on_a_pause_in_the_standing_orders() {
 }
 
 test_capacity_says_when_the_slots_cannot_be_read() {
-  fake_machine 2; echo nope >"$T/agents.json"
+  fake_machine 2; mkdir -p "$T/state/slots"; echo nope >"$T/state/slots/specs.json"
   OUT=$("$CAP" 2>/dev/null); CODE=$?
   expect_eq "$CODE $OUT" "2 slots cannot be read"
 }

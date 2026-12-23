@@ -21,7 +21,7 @@
 // A spec holds a spec slot while its session or one of its subagents works, and for 2 minutes after the last of them
 // stopped or after the claim. That is worked out whenever the records are read: no daemon. Work never takes a slot back
 // by itself once it is free; a claim or the gate does. A session is a spec's by PB_SPEC, which the dispatcher and
-// `spec-owner` set on its tab, else by its herdr name, spec<n>-owner or spec<n>-t<ticket>.
+// `spec-owner` set on its tab, else by its herdr name, spec<n|key>-owner or spec<n|key>-t<ticket>.
 // The numbers come from ${XDG_CONFIG_HOME:-~/.config}/slots/<hostname>.json, read at every use. The records are in
 // ${XDG_STATE_HOME:-~/.local/state}/slots, shared with Pibbi on the same machine and changed under one flock, so their
 // formats cannot change alone (times in epoch ms, `start` the process's start time):
@@ -66,6 +66,8 @@ const specOf = (text: string): Spec => (/^\d+$/.test(text) ? Number(text) : text
 const keyOf = (repo: string, spec: Spec) => `${repo}#${spec}`.toLowerCase();
 /** The key of the spec an agent works for, if any. */
 const specKey = (who: Who) => (who && who !== "own" && who.repo && who.spec !== undefined ? keyOf(who.repo, who.spec) : undefined);
+/** A spec key as it is read: `o/r#42`, `o/r ABC-22`. */
+const named = (key: string) => key.replace(/#([a-z].*)$/, (_, track: string) => ` ${track.toUpperCase()}`);
 
 function machine(): typeof DEFAULTS {
 	const file = join(env.XDG_CONFIG_HOME || join(homedir(), ".config"), "slots", `${hostname()}.json`);
@@ -168,7 +170,7 @@ function wanting(line: Waiter[], held: Map<string, Held>): string[] {
 	return [...since].sort((a, b) => a[1] - b[1]).map(([key]) => key);
 }
 
-const heldBy = (held: Map<string, Held>, total: number) => `${held.size}/${total} held${held.size ? ` by ${[...held.keys()].join(", ")}` : ""}`;
+const heldBy = (held: Map<string, Held>, total: number) => `${held.size}/${total} held${held.size ? ` by ${[...held.keys()].map(named).join(", ")}` : ""}`;
 
 /** What `gh api graphql` answers; throws when it cannot tell. */
 function github(query: string, variables: Record<string, string | number>): any {
@@ -276,7 +278,7 @@ function claim(repo: string, spec: Spec, started: boolean): Refusal | undefined 
 		if (!held.has(key)) {
 			const first = wanting(list<Waiter>("line.json"), held).filter((other) => other !== key);
 			if (total - held.size <= first.length)
-				return { code: 3, why: `no free spec slot: ${first.length && held.size < total ? `${first.join(", ")} goes first` : heldBy(held, total)}` };
+				return { code: 3, why: `no free spec slot: ${first.length && held.size < total ? `${first.map(named).join(", ")} goes first` : heldBy(held, total)}` };
 			if (!started) {
 				if (!known) return { code: 5, why: "unfinished specs cannot be counted" };
 				const all = new Set([...known, ...held.keys()]);
@@ -394,7 +396,7 @@ function gate(pid: number, input: HookInput): string | undefined {
 			const first = wanting(line, held);
 			const place = first.indexOf(key);
 			if (place >= total - held.size) {
-				why = `${key} waits for a spec slot: ${heldBy(held, total)}${place ? `, ${place} waiting ahead` : ""}`;
+				why = `${named(key)} waits for a spec slot: ${heldBy(held, total)}${place ? `, ${place} waiting ahead` : ""}`;
 			} else line.pop();
 		}
 		if (why === undefined) held.set(key, { repo: who.repo!, spec: who.spec!, at: now });
@@ -486,11 +488,11 @@ function main([command, ...args]: string[]): number {
 	while (args.length) flags.set(args.shift()!, args.shift() ?? "");
 	const known = command === "pause" ? ["--repo"] : ["--repo", "--spec"];
 	if ([...flags.keys()].some((flag) => !known.includes(flag))) return usage();
-	const named = flags.get("--repo");
-	if (named !== undefined && !/^[\w.-]+\/[\w.-]+$/.test(named)) return usage();
+	const given = flags.get("--repo");
+	if (given !== undefined && !/^[\w.-]+\/[\w.-]+$/.test(given)) return usage();
 	const spec = SPEC.exec(flags.get("--spec") ?? "")?.[1];
 	if (command !== "pause" && !spec) return usage();
-	const repo = named ?? originRepo();
+	const repo = given ?? originRepo();
 	if (command === "pause") {
 		const why = repo === undefined ? undefined : pause(repo);
 		if (why !== undefined) console.log(`paused: ${why}`);
@@ -502,7 +504,7 @@ function main([command, ...args]: string[]): number {
 		return 0;
 	}
 	const refused = claim(repo, specOf(spec!), started);
-	if (refused) console.error(`slots: ${repo}#${specOf(spec!)} waits: ${refused.why}`);
+	if (refused) console.error(`slots: ${named(keyOf(repo, specOf(spec!)))} waits: ${refused.why}`);
 	return refused?.code ?? 0;
 }
 
