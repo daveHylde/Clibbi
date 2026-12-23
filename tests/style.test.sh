@@ -54,6 +54,12 @@ test_includes_the_pre_edit_orientation_rule() {
   [[ $bare != *Explore* ]] || fail "an Explore mention lacks the agents: prefix"
 }
 
+test_wizard_runs_are_on_sonnet() {
+  rules
+  expect_contains "$CTX" 'standard `model: sonnet` for tickets and wizard runs'
+  expect_contains "$CTX" '`agents:Explore` lookups), standard'
+}
+
 # Finished work leaves nothing behind (#109): once, inside the worktree rule.
 test_includes_the_cleanup_rule_once() {
   rules

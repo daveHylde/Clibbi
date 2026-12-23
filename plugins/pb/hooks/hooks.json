@@ -7,10 +7,12 @@
     "PreToolUse": [
       {"matcher": "Bash", "hooks": [{"type": "command", "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/review-push-guard.sh\"", "timeout": 10}]},
       {"matcher": "AskUserQuestion", "hooks": [{"type": "command", "command": "bash \"${CLAUDE_PLUGIN_ROOT}/bin/attention\" hook", "timeout": 5}]},
+      {"matcher": "AskUserQuestion", "hooks": [{"type": "command", "command": "bash \"${CLAUDE_PLUGIN_ROOT}/skills/wizard/hook.sh\"", "timeout": 10}]},
       {"matcher": "*", "hooks": [{"type": "command", "command": "bash", "args": ["${CLAUDE_PLUGIN_ROOT}/skills/herr-nilsson/slot-hook.sh"], "timeout": 600, "statusMessage": "Waiting for a slot, if none is free"}]}
     ],
     "PostToolUse": [
-      {"matcher": "AskUserQuestion", "hooks": [{"type": "command", "command": "bash \"${CLAUDE_PLUGIN_ROOT}/bin/attention\" hook", "timeout": 5}]}
+      {"matcher": "AskUserQuestion", "hooks": [{"type": "command", "command": "bash \"${CLAUDE_PLUGIN_ROOT}/bin/attention\" hook", "timeout": 5}]},
+      {"matcher": "AskUserQuestion", "hooks": [{"type": "command", "command": "bash \"${CLAUDE_PLUGIN_ROOT}/skills/wizard/hook.sh\"", "timeout": 10}]}
     ],
     "PostToolUseFailure": [
       {"matcher": "Agent|Task|Workflow", "hooks": [{"type": "command", "command": "bash", "args": ["${CLAUDE_PLUGIN_ROOT}/skills/herr-nilsson/slot-hook.sh"], "timeout": 10}]},

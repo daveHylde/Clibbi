@@ -4,7 +4,7 @@
 
 - A slots card replaces the capacity card and the snapshot's capacity line: used and total for specs, agents and heavy
   jobs, the unfinished specs against their limit, and why new work is paused.
-- `--capacity` is now `--slots <path>/slots.mts`. Needs pb 0.40.0.
+- `--capacity` is now `--slots <path>/slots.mts`. Needs pb 0.42.0.
 
 ## 1.3.0 - 2026-12-23
 

@@ -156,8 +156,45 @@ test_forked_matt_pocock_skills_ship_flat_in_the_skills_plugin() {
     expect_eq "$(sed -n 's/^name: //p' "$SKILLS/$s/SKILL.md" | head -1)" "$s"
   done
   expect_eq "$n" 40
-  [ -f "$SKILLS/wizard/template.sh" ] || fail "wizard lost its template"
   expect_empty "$(find "$SKILLS" -name openai.yaml -o -name README.md)"
+}
+
+test_nothing_refers_to_the_wizard_template_script() {
+  [ ! -e "$SKILLS/wizard/template.sh" ] || fail "the template script is still there"
+  # hitl-loop.template.sh is diagnosing-bugs' own.
+  expect_empty "$(git -C "$REPO" grep -nE '(^|[^.[:alnum:]_-])template\.sh|wizard/template' -- . ':!tests/skills.test.sh')"
+}
+
+test_the_wizard_skill_starts_resumes_and_lists_and_covers_no_herdr() {
+  local f="$SKILLS/wizard/SKILL.md" ff cmd
+  ff=$(tr '\n' ' ' <"$f" | tr -s ' ')
+  for cmd in 'wizard.sh start <brief.md> <plan.json> <inbox>' 'wizard.sh resume <slug>' 'wizard.sh list'; do
+    grep -qF "$cmd" "$f" || fail "no '$cmd'"
+  done
+  grep -qF 'One action per numbered line' <<<"$ff" || fail "no one-action rule"
+  grep -qF 'Preflight first' <<<"$ff" || fail "no preflight rule"
+  grep -qF 'Each YubiKey touch is its own step' <<<"$ff" || fail "no YubiKey rule"
+  grep -qF '**Outside herdr** (`HERDR_ENV` is not `1`) start nothing' <<<"$ff" || fail "no case for no herdr"
+  grep -qF 'the wizard needs herdr' <<<"$ff" || fail "the user is not told that the wizard needs herdr"
+  grep -qF 'numbered list, one action each' <<<"$ff" || fail "no numbered list"
+}
+
+test_user_steps_are_a_wizard_the_owner_writes_itself() {
+  local o="$SKILLS/spec-owner/SKILL.md" f="$SKILLS/herr-nilsson/SKILL.md" of
+  of=$(tr '\n' ' ' <"$o" | tr -s ' ')
+  grep -qF '**User steps.**' <<<"$of" || fail "no user steps"
+  grep -qF 'waiting: <k> steps in tab wizard:<slug>' "$o" || fail "herr-nilsson is not told the wizard's tab"
+  grep -qE 'model: haiku|from wizard|ENV_FILE' "$o" && fail "spec-owner still runs wizard scripts"
+  grep -qF 'steps in a wizard tab' "$f" || fail "herr-nilsson still expects wizard panes"
+  grep -qF '`done:`, `aborted:` or `stopped:`' "$f" || fail "herr-nilsson does not know the wizard's mails"
+  grep -qE "wizard pane|A wizard's exit" "$f" && fail "herr-nilsson keeps the old wizard wording"
+  true
+}
+
+# A wizard session is its starter's: told to report to herr-nilsson, it would claim its inbox and lose the mail hold.
+test_the_roll_call_leaves_a_wizard_session_alone() {
+  local l; l=$(grep -F '→ nothing to do' "$SKILLS/herr-nilsson/SKILL.md")
+  grep -qF '`wizard-<slug>`' <<<"$l" || fail "the roll call prompts a wizard session: $l"
 }
 
 test_forked_skills_ship_upstream_license_and_attribution() {
@@ -380,15 +417,16 @@ test_spec_prs_wait_for_the_users_verification_when_needs_human() {
   local o="$SKILLS/spec-owner/SKILL.md" f="$SKILLS/herr-nilsson/SKILL.md" m="$SKILLS/merge-train/SKILL.md"
   local of; of=$(tr '\n' ' ' <"$o" | tr -s ' ')
   grep -qF '**Verify wizard.**' <<<"$of" || fail "implementation sessions write no verify wizard"
-  grep -qF '~/.claude/herr-nilsson/<owner_repo>.wizards/verify-<id>.sh' "$o" || fail "verify wizard path wrong"
-  grep -qF 'records `VERDICT=approve|reject`' <<<"$of" || fail "the wizard records no verdict"
+  grep -qF '~/.claude/herr-nilsson/<owner_repo>.wizards/verify-<id>' "$o" || fail "verify wizard path wrong"
   grep -qF 'visual checks first' <<<"$of" || fail "visual checks are not first"
   grep -qF '**Verify round.**' <<<"$of" || fail "no verify round"
   grep -qF "the repo's \`spin-up-local\` skill" <<<"$of" || fail "no local env for verification"
-  grep -qF 'from wizard verify-<id>: exit' "$o" || fail "the verify wizard does not report its exit"
+  grep -qF '`verdict: approve` → remove `needs-human`' <<<"$of" || fail "no approve outcome"
+  grep -qF '`verdict: reject: <notes>` → the label stays; the notes are fix work' <<<"$of" || fail "rejects do not come back as fix work"
+  grep -qF '**`stopped:`** → no verdict: `wizard.sh resume <slug>`' <<<"$of" || fail "a stopped wizard is not resumed"
+  grep -qF '**`aborted:`** → no verdict' <<<"$of" || fail "an abort is not handled"
   grep -qF -- 'issue label <id> --remove needs-human' <<<"$of" || fail "approval does not remove needs-human"
   grep -qF "the repo's \`stop-local\` skill" <<<"$of" || fail "the local env is not stopped"
-  grep -qF '**reject** → the label stays; `REASON` is fix work' <<<"$of" || fail "rejects do not come back as fix work"
   grep -qF 'is ready to verify in tab <tab>' "$f" || fail "herr-nilsson does not queue verification"
   grep -qF 'verify' "$m" || fail "the ready gate has no verify outcome"
   grep -qF -- 'issue label <id> --add needs-human' "$SKILLS/spec-n-ticket/SKILL.md" || fail "spec sessions never apply needs-human"
@@ -405,8 +443,8 @@ test_spin_up_local_offers_a_herdr_tunnel_over_ssh() {
 
 test_a_verify_round_approves_the_id_the_user_approved() {
   local of; of=$(tr '\n' ' ' <"$SKILLS/spec-owner/SKILL.md" | tr -s ' ')
-  grep -qF '`<gate> --approved <CHANGE> <pr>` with the id the user approved' <<<"$of" || fail "the verify round approves no change id"
-  grep -qF 'VERIFY_CHANGE=<change>' <<<"$of" || fail "the wizard is not given the change id"
+  grep -qF "\`<gate> --approved <change> <pr>\` with the id in this wizard's \`<slug>.change\`, never one from a later gate run" <<<"$of" || fail "the verify round approves no change id"
+  grep -qF "Write the change id of the gate's \`verify\` line to" <<<"$of" || fail "the change id is not kept with the wizard"
   grep -qF 'with the id the user approved' <<<"$(tr '\n' ' ' <"$SKILLS/merge-train/SKILL.md")" || fail "merge-train does not say which id"
 }
 

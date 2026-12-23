@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.40.0 - 2026-12-23
+## 0.42.0 - 2026-12-23
 
 - A spec holds its spec slot only while its session or a subagent works, and for 2 minutes after. New hooks
   (`herr-nilsson/slot-hook.sh`) record that; a failing slot command leaves the session working.
@@ -24,6 +24,21 @@
   (for instance in `env` in Claude Code's `settings.json`) turns agent slots off.
 - `status` gives the agent slots used.
 - In herdr a waiting agent's pane says what it waits for and how many are ahead.
+
+## 0.40.0 - 2026-12-23
+
+- wizard: `wizard/wizard.sh` opens a wizard in its own herdr tab (a Sonnet session, the plan view and a shell) from a
+  brief and a plan. Its hook records the user's approval of the plan in the question dialog, tied to the plan's exact
+  content, and the script refuses every step without it.
+- wizard: command steps run in the shell pane, one at a time in the plan's order, while the session waits in the
+  background. A step is ticked only when its command and its verify pass; a failure stops the run.
+- wizard: the session that asks for a wizard names its mail inbox, and hears once how it ended (`wizard.sh finish
+  <outcome>`, or abort) or that its tab closed; mail to the wizard is held while a step runs (`mail.sh claim <name>
+  <hold file>`).
+- wizard: `wizard.sh list` shows each wizard's progress and state, `resume <slug>` opens a stopped one again and first
+  re-runs the last done step's verify, and `wait <step id>` waits again for a step whose wait was lost.
+- wizard: every skill uses this wizard and the template script is gone: the `wizard` skill (numbered steps outside
+  herdr), `spec-owner`'s verify wizard (`verdict: approve` or `verdict: reject: <notes>`) and user steps, `herr-nilsson`.
 
 ## 0.39.0 - 2026-12-23
 

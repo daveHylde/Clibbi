@@ -28,7 +28,7 @@ The only message paths: user ↔ you ↔ sessions; plus user ↔ spec sessions, 
 
 **Your mail**, each a queued message in your inbox:
 
-- From sessions, only `decide:` (a question with options and a recommendation), `waiting:` (something for the user: steps in a wizard pane, a verify round), `stuck:` (blocked on something it cannot settle) and `done:` (`done: spec <ref>: …` once its PR merged and its tab closed, `done: wizard <slug>: …` once the user's steps are through: one summary each).
+- From sessions, only `decide:` (a question with options and a recommendation), `waiting:` (something for the user: steps in a wizard tab, a verify round), `stuck:` (blocked on something it cannot settle) and `done:` (`done: spec <ref>: …` once its PR merged and its tab closed, `done: wizard <slug>: …` once the user's steps are through: one summary each).
 - From spec sessions, `spec <ref> ready <url> [source <ref>]` (Spec sessions); from a research session, `research <slug> done <path>`.
 - From the dispatcher, `new agent <name> in <tab>` (Roll call) and a failed start or restart (`could not start …`).
 - From the ready gate, `decide: merge #N?` (a PR the merge mode does not queue unasked).
@@ -108,7 +108,7 @@ Send no mail for an acknowledgement or a status. A session whose last run failed
 
 ## Roll call
 
-The dispatcher mails `new agent <name> in <tab>` once for an agent in the repo's workspace on neither board file. A `grill-<slug>` or `research-<slug>` you started → nothing to do. Any other agent → prompt it once (it has no inbox yet), the only `herdr agent prompt` you send a running session:
+The dispatcher mails `new agent <name> in <tab>` once for an agent in the repo's workspace on neither board file. A `grill-<slug>` or `research-<slug>` you started, or a `wizard-<slug>` → nothing to do. Any other agent → prompt it once (it has no inbox yet), the only `herdr agent prompt` you send a running session:
 
 ```bash
 herdr agent prompt <name> "From herr-nilsson-<repo>: you now report to herr-nilsson-<repo>. First run <mail> claim <name>, your inbox, and keep one <mail> wait <name> running in the background; mail herr-nilsson only decide:, waiting:, stuck: and done: with <mail> send herr-nilsson-<repo> 'from <name>: …', and never ask the user or send them a notification yourself. When your PR is ready, run <merge-train skill dir>/ready-gate.sh <pr> instead of merging; the train mails you merged #N or pulled #N. Reply nothing; carry on."
@@ -127,13 +127,13 @@ To freeze paths, write `- hold: <path globs> <reason>`, e.g. `- hold: infra/** k
 The user's queue is the board's **Waiting on you**, the decisions file's `waiting`, in the order you keep, top first.
 
 - **Check the tab first**: before presenting an item that names a tab, `herdr tab list` (on its machine) must show it; a tab that is gone → do not relay a path or command, mail the session that raised it (`decided: tab <tab> is gone; reopen it`), and present the next item meanwhile.
-- **Present only the top item**: what it is, why it matters, your recommendation, and the one action needed: a decision (`AskUserQuestion`, one card), or "go to tab X and do Y" (a spec session, a wizard pane, a session's dialog). A `waiting: verify spec <ref> in tab <tab>, <k> checks` item reads: "spec <ref> is ready to verify in tab <tab>, ~<k> checks": the local env runs and the wizard takes them through it; approve or reject there, nothing to relay.
+- **Present only the top item**: what it is, why it matters, your recommendation, and the one action needed: a decision (`AskUserQuestion`, one card), or "go to tab X and do Y" (a spec session, a wizard tab, a session's dialog). A `waiting: verify spec <ref> in tab <tab>, <k> checks` item reads: "spec <ref> is ready to verify in tab <tab>, ~<k> checks": the local env runs and the wizard takes them through it; approve or reject there, nothing to relay.
 - **Next item** only after that one is resolved or the user says skip or later (skipped items go to the end of the queue).
 - **Nothing waits** (the queue is empty) → offer the user triage in one `AskUserQuestion` call, once each time the queue empties: one card per item, your recommendation first, plus its Priority card where Issues asks one; past four cards, continue in the next call. The items: needs-triage and ready-for-human issues, and stale ready-for-agent ones (open, held by no session on the board, and on neither `plan` nor the queue). None → say so in one line.
 - While items wait, end every reply with one line: `⚑ <count> waiting on you, now: <what>`.
 - **Who waits**: `<skill dir>/../../bin/attention` lists every Claude session waiting for the user, since when and for what (`--json` for the fields); answer that question from it. It also sends the pings, yours included while `waiting` has an item: you send none for the queue.
 
-An answer goes back to the session that raised the item (`decided: …`), and the item leaves `waiting` in the same turn. A wizard's exit reaches the session whose tab it runs in, and its `done: wizard <slug>` reaches you: tell the user unasked that those steps are done, then present the next top item.
+An answer goes back to the session that raised the item (`decided: …`), and the item leaves `waiting` in the same turn. A wizard mails the session that started it (`done:`, `aborted:` or `stopped:`), and that session's `done: wizard <slug>` reaches you: tell the user unasked that those steps are done, then present the next top item.
 
 ## Start
 
@@ -169,7 +169,7 @@ In the repo's workspace `<ws>`, your pane sits in the **first tab**, labelled `h
 
    A pane labelled `dashboard` or `lille-gubben`, one running `nilsson-dash` (the old layout), or a tingfinn without `--dispatch` or `--attention` → quit it first (`herdr pane send-keys <pane> ctrl+c`, which quits without asking while PRs are queued; the train stops with it and restarts with the new tingfinn, and queued PRs stay queued), close the pane (`herdr pane close <pane>`), then run the block above.
 
-**The work tab.** Every other tab is one working session's: a spec session, an implementation session, an adopted session. Its helpers (a wizard, a verify wizard, a local env) run as panes split off that tab, never in tabs of their own, and the session closes its tab when its work is done. A pane in a tab of its own that belongs to a session's work stays where it is; only your own tab is kept to two panes.
+**The work tab.** Every other tab is one working session's: a spec session, an implementation session, an adopted session. Its local env runs as panes split off that tab. Its wizard (a verify wizard too) runs in a tab of its own, `wizard:<slug>`, which is that session's: never adopt it. The session closes its tabs when its work is done. A pane in a tab of its own that belongs to a session's work stays where it is; only your own tab is kept to two panes.
 
 ## Files
 

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.14.1 - 2026-12-23
+
+- `subagent-dispatch`: wizard runs go on sonnet, not haiku.
+
 ## 0.14.0 - 2026-12-23
 
 - `main-thread-writes`: a known target or a handful of filtered reads stays inline (Bash included); an open question
