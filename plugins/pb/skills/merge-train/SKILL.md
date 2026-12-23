@@ -43,7 +43,7 @@ first word is the outcome, and exits with that outcome's code:
 | 4 | `verify #N: …` | `needs-human` on the PR or on one of its issues (below), whatever the mode, `--yes` included | run your verify round; nothing is queued |
 | 2 | (stderr) | bad arguments, or `gh` (in `ci-green.sh` too), `tingfinn`, the queue or the mail failed | |
 
-The PR's issues are those it closes, that of its branch `spec/<n>-…` and, in a repo on Track, each key of the repo's
+The PR's issues are those it closes, that of its branch `spec/<number>-…` and, in a repo on Track, each key of the repo's
 queue (`ABC-22`, any case) in its branch name or title; another queue's key is ignored. Numbers are read with `gh`,
 keys with `tingfinn issue show`, so those need the `tingfinn` plugin and a valid token. `tingfinn issue queue` is
 asked whenever the branch or title has something shaped like a key (`utf-8` too), on either tracker. An issue or queue

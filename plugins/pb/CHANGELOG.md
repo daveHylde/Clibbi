@@ -15,6 +15,11 @@
   anything shaped like a key (`utf-8`) now needs the `tingfinn` plugin, on GitHub too.
 - merge-train: with no recorded owner or target, reports go to the claimed inbox of the branch's spec owner
   (`spec/ABC-22-…`: `specabc-22-owner`; `spec/42-…`: `spec42-owner`).
+- herr-nilsson and the spec skills take an issue as `<ref>`, `#<n>` or a Track key: plan items are `<title> (<ref>)`,
+  the spec report is `spec <ref> ready <url>`, and labels and priority go through `tingfinn issue`. Priorities are
+  Critical, High, Medium and Low (Urgent is gone). herr-nilsson sets no status, triages from `issue list`, describes
+  the new board and says what the user runs for a token or a missing GitHub project. On Track the spec's session closes
+  the tickets after the merge. `setup-matt-pocock-skills` has a Track tracker doc.
 
 ## 0.34.1 - 2026-12-23
 

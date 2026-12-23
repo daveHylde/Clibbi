@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.7.2 - 2026-12-23
+
+- Auto-handoff: the `/implement-spec` kickoff takes the spec's issue number or Track key.
+
 ## 0.7.1 - 2026-12-21
 
 - Handoff compaction and auto-handoff keep a `started by [the dispatcher for] herr-nilsson-<repo>` kickoff line verbatim.

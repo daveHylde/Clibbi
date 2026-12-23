@@ -21,7 +21,7 @@ Handing off is only for the move from planning to implementation, and only when 
 
 ## Speccing → implementation
 
-When the user asks to implement published tickets, implementation starts in a clean session. The kickoff is `/implement-spec <n>` with the spec's issue number when it has several tickets, else `/implement <n>` with the ticket's.
+When the user asks to implement published tickets, implementation starts in a clean session. The kickoff is `/implement-spec <n>` with the spec's issue number (or Track key) when it has several tickets, else `/implement <n>` with the ticket's.
 
 1. **Ask** with one `AskUserQuestion` card. Outside herdr (`HERDR_PANE_ID` unset) skip the card and use **This session** (**Subagents** for `/implement-spec`).
    - `/implement-spec` kickoff, two options: **Subagents** (Recommended: hand off here; this session owns the spec and runs each ticket in a subagent) and **New window** (a new herdr workspace holds a spec-owner agent and one tab per ticket).

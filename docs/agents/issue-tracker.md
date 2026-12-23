@@ -18,6 +18,14 @@ Infer the repo from `git remote -v`; `gh` does this automatically when run insid
 
 File issues only into the user's own repo. Never file into `mattpocock/skills` (the repo these skills come from) unless the user owns it. In a fork, `gh` can default to the upstream parent, so before the first `gh issue create` of a session, check the target with `gh repo view --json nameWithOwner` and confirm it with the user if it is not their repo.
 
+## Priority and Status
+
+The repo's GitHub project has two single-select fields, **Priority** (Critical, High, Medium, Low) and **Status** (the dispatcher's to set). `<tingfinn>` is the pb plugin's `herr-nilsson/tingfinn.sh`, run from the checkout.
+
+- **Read**: `<tingfinn> issue show <number>` (`priority`, `status`).
+- **Set Priority**: `<tingfinn> issue priority <number> critical|high|medium|low`, only to what the user picked.
+- **Missing project or scope**: the user runs `gh auth refresh -s project`, then the tingfinn plugin's `setup-project.sh`.
+
 ## Pull requests as a triage surface
 
 **PRs as a request surface: no.** _(Set to `yes` if this repo treats external PRs as feature requests; `/triage` reads this flag.)_

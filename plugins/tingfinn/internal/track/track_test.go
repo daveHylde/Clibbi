@@ -228,6 +228,18 @@ func TestFind(t *testing.T) {
 	}
 }
 
+// The setup skill's Track tracker doc is one Find reads.
+func TestFindReadsTheSeedTrackerDoc(t *testing.T) {
+	seed, err := os.ReadFile("../../../pb/skills/setup-matt-pocock-skills/issue-tracker-track.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, onTrack, err := Find(repo(t, map[string]string{trackerDoc: string(seed)}))
+	if want := (Board{Host: "track.example.com", Queue: "ABC"}); err != nil || !onTrack || b != want {
+		t.Errorf("got %v %v %v", b, onTrack, err)
+	}
+}
+
 func TestOpenTakesOnlyItsHostsToken(t *testing.T) {
 	store := Store{Dir: t.TempDir()}
 	if err := store.Save("one.example.test", Token{Value: secret}); err != nil {
