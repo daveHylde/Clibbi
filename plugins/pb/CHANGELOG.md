@@ -10,7 +10,9 @@
   slots as GitHub ones do.
 - herr-nilsson: the dispatcher keeps each session's issue status current, forward only: `in_progress` when it starts,
   `review` while its PR is open and not a draft, `done` once merged, before the session is dropped. It puts open issues
-  missing from the GitHub project on it. Without a project or the scope this is skipped and logged once.
+  missing from the GitHub project on it. Without a project, an option of its fields or the scope a write is skipped,
+  logged once and retried, so adding the missing option is enough. A blocked item is logged once until its blockers
+  change.
 - merge-train: the ready gate also holds a PR for `needs-human` on a Track issue, found by its `spec/<KEY>-…` branch or
   a key of the repo's queue in its branch or title; an unreadable issue or queue queues nothing. A branch or title with
   anything shaped like a key (`utf-8`) now needs the `tingfinn` plugin, on GitHub too.

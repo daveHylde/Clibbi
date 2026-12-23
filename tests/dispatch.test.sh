@@ -353,6 +353,25 @@ test_statuses_are_written_again_once_the_repo_gets_its_project() {
   expect_eq "$(statuses)" "42 in_progress;42 in_progress;"
 }
 
+# The project is there but lacks an option: add-missing works, a status write exits 3.
+test_a_skipped_status_is_retried_at_the_retry_pace_and_each_outage_logged_once() {
+  setup_status 42; echo 3 >"$T/fail-status"
+  dispatch
+  expect_eq "$(grep -c 'statuses are not written' <<<"$OUT")" 1
+  dispatch
+  expect_eq "$(statuses)" "42 in_progress;" # not asked again inside the retry window
+  DISPATCH_RETRY_S=0 dispatch
+  [[ $OUT != *"not written"* ]] || fail "logged again: $OUT"
+  rm "$T/fail-status"
+  DISPATCH_RETRY_S=0 dispatch
+  expect_eq "$(statuses)" "42 in_progress;42 in_progress;42 in_progress;"
+  DISPATCH_RETRY_S=0 dispatch
+  expect_eq "$(statuses)" "42 in_progress;42 in_progress;42 in_progress;" # written: nothing more to do
+  echo 3 >"$T/fail-status"; pr 42 OPEN
+  dispatch
+  expect_eq "$(grep -c 'statuses are not written' <<<"$OUT")" 1
+}
+
 test_missing_issues_are_asked_for_in_full_once_then_only_the_changed_ones() {
   setup_dispatch; echo '{"version":1,"plan":[]}' >"$T/board/decisions.json"
   echo '{"added":["7"]}' >"$T/added"
@@ -492,6 +511,29 @@ test_a_blocked_item_claims_no_slot_and_the_items_below_it_fill_the_free_ones() {
   expect_eq "$(started)" "specabc-2-owner specabc-3-owner"
   expect_eq "$(specs_recorded)" '["ABC-2","ABC-3"]'
   expect_eq "$(kids | jq -c '[.[][1]]')" '["ABC-2","ABC-3"]'
+}
+
+test_a_blocked_item_is_logged_once_until_its_blockers_change() {
+  setup_dispatch; plan 'Do the thing (#42)'; mkdir -p "$T/issues"
+  echo '{"url":"u","blockers":["7"]}' >"$T/issues/42"
+  dispatch
+  expect_contains "$OUT" "#42 waits: blocked by #7"
+  dispatch
+  [[ $OUT != *"waits"* ]] || fail "logged again: $OUT"
+  echo '{"url":"u","blockers":["7","8"]}' >"$T/issues/42"
+  dispatch
+  expect_contains "$OUT" "#42 waits: blocked by #7, #8"
+  echo '{"url":"u","blockers":[]}' >"$T/issues/42"; touch "$T/herdr/rename-fails"
+  dispatch
+  echo '{"url":"u","blockers":["7","8"]}' >"$T/issues/42"
+  DISPATCH_RETRY_S=0 dispatch
+  expect_contains "$OUT" "#42 waits: blocked by #7, #8"
+}
+
+test_a_first_round_says_nothing_of_its_missing_state_files() {
+  setup_dispatch; plan 'Do the thing (#42)'
+  dispatch
+  [[ $OUT != *"No such file"* ]] || fail "$OUT"
 }
 
 ciwatch() { OUT=$(env -u HERDR_PANE_ID T="$T" PATH="$T/bin:$PATH" CI_WATCH_DIR="$T" XDG_STATE_HOME="$T/state" bash "$CIWATCH" "$@" 2>&1); CODE=$?; }

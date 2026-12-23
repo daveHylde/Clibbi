@@ -34,7 +34,8 @@
 #   - Each session with an issue (the sessions file's and the adopted ones) has its status written, forward only
 #     (`issue status --forward`), when it changes: done once its PR merged, review while its PR is open and no draft,
 #     else in_progress. Its session is dropped only once done is written. A write that fails is logged once and tried
-#     next round; without a GitHub project or the token's scope (exit 3) writes are skipped, logged once.
+#     next round. Without a GitHub project, an option of its fields or the token's scope (exit 3) a write is skipped,
+#     which holds no session, and retried after DISPATCH_RETRY_S; logged once per outage.
 # It is the only writer of the sessions file (schema: tingfinn/README.md, The board files), rewritten whole (a temp
 # file, then mv) only when it changed, after each start and at the end of the round. It never writes the decisions file.
 #
@@ -84,9 +85,10 @@ flock -n 9 || { echo "dispatch: another dispatcher runs for $notify" >&2; exit 3
 reported=$state/$notify.reported # agents mailed as new, one per line
 failed=$state/$notify.failed     # "<ref> <epoch>" per failed start
 errors=$state/$notify.error      # the last tingfinn call's stderr
-written=$state/$notify.status    # "<ref> <status> <ok|failed>": what the last round wrote for each session's issue
+written=$state/$notify.status    # "<ref> <status> <ok|failed|skip> <epoch>": the last write for each session's issue
 added=$state/$notify.added       # "<ok|skip> <epoch>": the last add-missing that worked, or found no board
-noboard=$state/$notify.noboard   # there while it is logged that no status can be written
+noboard=$state/$notify.noboard   # what could not be written since that was logged: "board" or a status, a line each
+waits=$state/$notify.waits       # "<ref> <blockers>": each blocked plan item's wait, as last logged
 addfail=$state/$notify.addfailed # there while add-missing keeps failing
 checkout=$PWD
 
@@ -130,6 +132,14 @@ start() { # start ISSUE WS URL: tab, agent and kickoff for its session in worksp
   say "started $name for $shown"
 }
 
+log_wait() { # log_wait ISSUE BLOCKERS: logs a wait once until its blockers change; "" forgets it
+  local had
+  had=$(awk -v n="$1" '$1 == n {sub(/^[^ ]+ /, ""); print}' "$waits" 2>/dev/null)
+  [ "$had" != "$2" ] || return 0
+  { awk -v n="$1" '$1 != n' "$waits" 2>/dev/null; [ -z "$2" ] || echo "$1 $2"; } >"$waits.tmp" && mv "$waits.tmp" "$waits"
+  [ -z "$2" ] || say "$(ref "$1") waits: blocked by $2" >&2
+}
+
 unblocked() { # unblocked ISSUE: its URL, when no open issue blocks it; else logs why it waits, and 1
   local n=$1 out open
   # A GitHub blocker is a number; another repository's (owner/repo#n) and a key are written as they are.
@@ -138,10 +148,9 @@ unblocked() { # unblocked ISSUE: its URL, when no open issue blocks it; else log
     <<<"$out" 2>/dev/null); then
     say "could not read the blockers of $(ref "$n"): ${out:-$(cat "$errors")}" >&2
     return 1
-  elif [ -n "$open" ]; then
-    say "$(ref "$n") waits: blocked by $open" >&2
-    return 1
   fi
+  log_wait "$n" "$open"
+  [ -z "$open" ] || return 1
   jq -r '.url // empty' <<<"$out"
 }
 
@@ -156,14 +165,20 @@ defs='
         else select(test("^[A-Z]+-[0-9]+$") and ($queue == null or startswith("\($queue)-"))) end
     end;'
 
-no_board() { # no_board: logs once that the repo has nowhere to write a status
-  [ -e "$noboard" ] || say "statuses are not written: $(cat "$errors")" >&2
-  : >"$noboard"
+no_board() { # no_board WHAT: logs once an outage that the repo has nowhere to write it
+  [ -s "$noboard" ] || say "statuses are not written: $(cat "$errors")" >&2
+  grep -qx "$1" "$noboard" 2>/dev/null || echo "$1" >>"$noboard"
+}
+
+board_back() { # board_back WHAT: the outage ends once nothing skipped is still unwritten
+  [ -e "$noboard" ] || return 0
+  sed -i "/^$1\$/d" "$noboard"
+  [ -s "$noboard" ] || rm -f "$noboard"
 }
 
 add_missing() { # add_missing NOW: puts open issues missing from the project on it; a repo without one is asked rarely
   local now=$1 was='' at=0 since=() out rc n
-  read -r was at <"$added" 2>/dev/null
+  read -r was at 2>/dev/null <"$added"
   [ "$was" != skip ] || [ $((now - at)) -ge "$retry" ] || return 0
   # Five minutes of overlap: the clocks differ, and GitHub's filter lags.
   [ "$was" != ok ] || since=(--since "$(date -u -d "@$((at - 300))" +%FT%TZ)")
@@ -177,7 +192,7 @@ add_missing() { # add_missing NOW: puts open issues missing from the project on 
       echo "ok $now" >"$added"
       for n in $(jq -r '.added[]?' <<<"$out" 2>/dev/null); do say "added $(ref "$n") to the project"; done
       ;;
-    3) no_board && echo "skip $now" >"$added" ;;
+    3) no_board board && echo "skip $now" >"$added" ;;
     *)
       [ -e "$addfail" ] || say "could not add issues to the project: $(cat "$errors")" >&2
       : >"$addfail"
@@ -186,7 +201,7 @@ add_missing() { # add_missing NOW: puts open issues missing from the project on 
 }
 
 write_statuses() { # write_statuses BOARD DECISIONS PRS: writes each session's status where it changed
-  local list n want had was next=''
+  local list n want had was at next=''
   list=$(jq -r --argjson dec "$2" --argjson prs "$3" --argjson queue null "$defs"'
     ["in_progress", "review", "done"] as $order
     | [(.kids[], ($dec.adopted // [])[]) | .pr as $pr | [.issue | issue][0] as $n | select($n != null)
@@ -195,19 +210,20 @@ write_statuses() { # write_statuses BOARD DECISIONS PRS: writes each session's s
     | group_by(.n)[] | max_by(.rank) | "\(.n) \($order[.rank])"' <<<"$1") || return 1
   while read -r -u 3 n want; do
     [ -n "$n" ] || continue
-    read -r had was <<<"$(awk -v n="$n" '$1 == n {print $2, $3}' "$written" 2>/dev/null)"
-    if [ "$had $was" != "$want ok" ]; then
+    read -r had was at <<<"$(awk -v n="$n" '$1 == n {print $2, $3, $4}' "$written" 2>/dev/null)"
+    if [ "$had $was" != "$want ok" ] && { [ "$had $was" != "$want skip" ] || [ $((now - at)) -ge "$retry" ]; }; then
+      at=$now
       issues status "$n" "$want" --forward >/dev/null
       case $? in
-        0) was=ok ;;
-        3) no_board && was=ok ;;
+        0) was=ok && board_back "$want" ;;
+        3) no_board "$want" && was=skip ;;
         *)
           [ "$was" = failed ] || say "could not set $(ref "$n") to $want: $(cat "$errors")" >&2
           was=failed
           ;;
       esac
     fi
-    next+="$n $want $was"$'\n'
+    next+="$n $want $was $at"$'\n'
   done 3<<<"$list"
   printf '%s' "$next" >"$written.tmp" && mv "$written.tmp" "$written"
 }

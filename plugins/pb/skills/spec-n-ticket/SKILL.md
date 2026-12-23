@@ -26,7 +26,7 @@ to type `/to-tickets` and follow it.
 Ask the user once (`AskUserQuestion`) whether the spec needs human verification before it merges: recommend yes for
 any UI or visual change and any user-facing behaviour. On yes, label the spec issue `needs-human` (the flag's label in
 `docs/agents/triage-labels.md`, else `needs-human`; create it when missing, as `setup-matt-pocock-skills`'
-`triage-labels.md` shows): `<tingfinn> issue label <id> --add needs-human`, `<tingfinn> being
+`triage-labels.md` shows): `<tingfinn> issue label <id> --add needs-human`, `<tingfinn>` being
 `<skill dir>/../herr-nilsson/tingfinn.sh` (`<skill dir>` is this file's folder) and `<id>` the spec's number without
 `#`, or its Track key; without the `tingfinn` plugin (exit 127), add it as the tracker doc says. Its PR then waits for the user's approval in
 a verification wizard, whatever the merge mode.
