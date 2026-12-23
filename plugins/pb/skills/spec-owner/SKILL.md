@@ -59,8 +59,8 @@ this skill where they differ:
   derived from the spec, the tickets and the diff, nothing invented: a short summary of what the spec changed; its
   first stage shows the local env's URLs from `$VERIFY_URLS`; then one stage per acceptance criterion, visual checks
   first: where to look (URL or route, screen, command, file), what to do, what the user should see; its last stage
-  asks approve or reject with notes and records `VERDICT=approve|reject` and `REASON=…` with `write_env`. `bash -n`
-  it. A gate that says `verify` with no wizard written yet → write it now.
+  asks approve or reject with notes and records `VERDICT=approve|reject`, `REASON=…` and `CHANGE=$VERIFY_CHANGE` with
+  `write_env`. `bash -n` it. A gate that says `verify` with no wizard written yet → write it now.
 - **Verify round.** When the gate says `verify`, the user checks the PR before it merges, in panes split off your own
   tab, never in tabs of their own:
   1. **Local env**, while `capacity.sh --ticket` says go (a local env counts as heavy load, not as a session) and the
@@ -69,20 +69,23 @@ this skill where they differ:
      there, anything it keeps running in a pane split off your tab
      (`herdr pane split "$HERDR_PANE_ID" --direction right --cwd <verify worktree> --no-focus`). Note the URLs it serves.
   2. **Wizard pane.** Split it off your tab, run the wizard there, mail herr-nilsson, then end your turn (`<w>` is
-     `~/.claude/herr-nilsson/<owner_repo>.wizards`, written out):
+     `~/.claude/herr-nilsson/<owner_repo>.wizards`, written out; `<id>` is the change id in the gate's `verify` line):
 
      ```bash
      pane=$(herdr pane split "$HERDR_PANE_ID" --direction down --cwd <verify worktree> --no-focus | jq -r .result.pane.pane_id)
-     herdr pane run "$pane" "VERIFY_URLS='<urls>' ENV_FILE=<w>/verify-<n>.result bash -c 'r() { <mail> send <your name> \"from wizard verify-<n>: exit \$1\" >/dev/null 2>&1; exit \$1; }; trap \"r 129\" HUP; trap : INT; bash <w>/verify-<n>.sh; r \$?'"
+     herdr pane run "$pane" "VERIFY_URLS='<urls>' VERIFY_CHANGE=<id> ENV_FILE=<w>/verify-<n>.result bash -c 'r() { <mail> send <your name> \"from wizard verify-<n>: exit \$1\" >/dev/null 2>&1; exit \$1; }; trap \"r 129\" HUP; trap : INT; bash <w>/verify-<n>.sh; r \$?'"
      <mail> send herr-nilsson-<repo> 'from <your name>: waiting: verify spec #<n> in tab <your tab>, <k> checks'
      ```
 
   3. **`from wizard verify-<n>: exit …`** in your inbox, a closed pane included (`exit 129`): close the pane if it is
-     still open (`herdr pane close <pane>`), then read `VERDICT` and `REASON` from `<w>/verify-<n>.result`.
+     still open (`herdr pane close <pane>`), then read `VERDICT`, `REASON` and `CHANGE` from `<w>/verify-<n>.result`.
      - **approve** → remove `needs-human` from the spec issue and the PR (`gh issue edit <n> --remove-label
-       needs-human`, `gh pr edit <pr> --remove-label needs-human`), run `<gate> --yes <pr>` (the approval is the
-       merge-mode yes), stop the env with the repo's `stop-local` skill and close its pane, `wt remove -D verify-<n>`,
-       delete the wizard and its result file, and mail herr-nilsson `done: verify spec #<n>: approved`.
+       needs-human`, `gh pr edit <pr> --remove-label needs-human`), run `<gate> --approved <CHANGE> <pr>` with
+       the id the user approved, never one from a later gate run (the gate keeps it, so a rerun needs no second round;
+       it is the merge-mode yes, not a yes past a hold), stop the env with the repo's `stop-local` skill and close its
+       pane, `wt remove -D verify-<n>`, delete the wizard and its result file, and mail herr-nilsson
+       `done: verify spec #<n>: approved`. The gate says `verify` instead → the PR is not what they checked: run a fresh
+       round from the new head.
      - **No verdict** (stopped part-way: a closed pane, Ctrl-C) → the Wizard pane again, a fresh one, the env still up.
      - **reject** → the label stays; `REASON` is fix work: mail herr-nilsson `done: verify spec #<n>: rejected,
        fixing: <REASON>`, fix, update the wizard, and run the gate again: its `verify` starts a fresh round, the env

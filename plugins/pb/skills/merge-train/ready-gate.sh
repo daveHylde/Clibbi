@@ -1,13 +1,16 @@
 #!/usr/bin/env bash
 # Ready gate: decides what happens to a PR its author reports ready, without a model.
-#   ready-gate.sh [--yes] <pr>
+#   ready-gate.sh [--yes] [--approved <id>] <pr>
 # Run from the repo's checkout. --yes is the user's override of the merge mode and of a hold (tingfinn's `e`); it never
-# passes needs-human or a PR that is not ready. One stdout line, its first word the outcome, and an exit code:
+# passes needs-human or a PR that is not ready. --approved is the user's approval in a verify round, <id> the 12-hex
+# change id that round's `verify` line gave: it passes needs-human and the merge mode, never a hold, and is kept in the
+# merge train's state dir, so later runs need no flag. Once the PR is another change, needs-human is back. One stdout
+# line, its first word the outcome, and an exit code:
 #   0 queued #N      CI green, no unresolved thread, the mode allows it: `gh pr merge <N> --squash --auto` ran
 #   1 not-ready #N   lists the failing, pending or missing CI runs (ci-green.sh) and the unresolved thread count
 #   3 decide #N      mailed herr-nilsson-<repo> `decide: merge #N? …`: mode none, or safe-only and a risky path
-#   4 verify #N      the PR, its spec issue (branch spec/<n>-…) or an issue it closes has needs-human:
-#                    run the verify round; nothing is queued, whatever the mode
+#   4 verify #N      the PR, its spec issue (branch spec/<n>-…) or an issue it closes has needs-human, or the PR is
+#                    not the approved change: run the verify round; nothing is queued, whatever the mode
 #   5 held #N        a `- hold: <path globs> <reason>` line in herr-nilsson's standing orders covers a file the PR
 #                    touches, or the files cannot all be listed; nothing is queued, whatever the mode
 #   2                bad arguments, or gh, the queue or the mail failed, or the standing orders cannot be read
@@ -20,11 +23,12 @@ set -uo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 mail="$here/../herr-nilsson/mail.sh"
 
-usage() { echo "usage: ready-gate.sh [--yes] <pr>" >&2; exit 2; }
-yes=0 pr=""
+usage() { echo "usage: ready-gate.sh [--yes] [--approved <id>] <pr>" >&2; exit 2; }
+yes=0 approved="" pr=""
 while [ $# -gt 0 ]; do
   case $1 in
     --yes) yes=1 ;;
+    --approved) [[ ${2:-} =~ ^[0-9a-f]{12}$ ]] || usage; approved=$2; shift ;;
     [0-9]*) [ -z "$pr" ] || usage; pr=$1 ;;
     *) usage ;;
   esac
@@ -66,12 +70,45 @@ covers() {
   return 1
 }
 
+# change_of: the PR's change id, a hash of its diff without the hunk headers: merging the base branch leaves it alone
+# unless that touched the lines around the PR's own. GitHub sends no patch for a binary or very large file, whose blob
+# counts instead. A list cut at GitHub's 3000 files cannot vouch for the rest, so the head commit counts too.
+change_of() {
+  local list
+  list=$(gh api --paginate "repos/$repo/pulls/$pr/files?per_page=100" --jq '.[] | [.filename, .previous_filename, .status,
+    (if .patch then [.patch | split("\n")[] | select(startswith("@@") | not)] else .sha end)] | tojson') || return 1
+  [ "$(grep -c . <<<"$list")" -lt 3000 ] || list+=$(jq -r .headRefOid <<<"$view")
+  sha256sum <<<"$list" | cut -c1-12
+}
+
 repo=$(gh repo view --json nameWithOwner -q .nameWithOwner) && [ -n "$repo" ] || { echo "not a GitHub repo checkout" >&2; exit 2; }
 # gh writes a usage hint on stderr when an agent calls `gh pr view`: shown only when the call fails.
 errors=$(mktemp) || exit 2
 trap 'rm -f "$errors"' EXIT
-view=$(gh pr view "$pr" --json title,url,headRefName,labels,closingIssuesReferences 2>"$errors") ||
+view=$(gh pr view "$pr" --json title,url,headRefName,headRefOid,labels,closingIssuesReferences 2>"$errors") ||
   { cat "$errors" >&2; echo "cannot read #$pr" >&2; exit 2; }
+
+labelled=$(jq -r 'if any(.labels[]; .name == "needs-human") then 1 else empty end' <<<"$view")
+board="$HOME/.claude/herr-nilsson/${repo//\//_}"
+decisions=$board.decisions.json
+
+# An approval outlives this run, a hold, a red check and a pull from the train. The train pulls a labelled PR, so the
+# label follows the approval: off while the PR is the approved change, back on once it is not.
+state="${XDG_STATE_HOME:-$HOME/.local/state}/merge-train/${repo//\//_}"
+approval=$state/approved-$pr
+change="" altered=""
+if [ -n "$approved" ] || [ -e "$approval" ]; then
+  change=$(change_of) || { echo "cannot read #$pr's change" >&2; exit 2; }
+  [ -n "$approved" ] || approved=$(cat "$approval") || { echo "cannot read #$pr's approval" >&2; exit 2; }
+  if [ "$change" = "$approved" ]; then
+    { mkdir -p "$state" && echo "$change" >"$approval"; } || { echo "cannot record #$pr's approval" >&2; exit 2; }
+    [ -z "$labelled" ] || gh pr edit "$pr" --remove-label needs-human >/dev/null ||
+      { echo "cannot take needs-human off #$pr" >&2; exit 2; }
+  else
+    approved="" altered=1
+    gh pr edit "$pr" --add-label needs-human >/dev/null || { echo "cannot label #$pr needs-human" >&2; exit 2; }
+  fi
+fi
 
 # Ready: CI green (ci-green.sh's rule) and no unresolved review thread.
 missing=()
@@ -93,19 +130,24 @@ if [ ${#missing[@]} -gt 0 ]; then
 fi
 
 # needs-human on the PR, its spec issue or an issue it closes: the user verifies it first, whatever the mode.
-issues=$(jq -r '(.headRefName | capture("^spec/(?<n>[0-9]+)-").n // empty), .closingIssuesReferences[].number' <<<"$view" | sort -u)
-flagged=$(jq -r 'if any(.labels[]; .name == "needs-human") then "the PR" else empty end' <<<"$view")
-for n in $issues; do
-  labels=$(gh issue view "$n" --json labels -q '.labels[].name') || { echo "cannot read issue #$n" >&2; exit 2; }
-  grep -qx needs-human <<<"$labels" && flagged="${flagged:+$flagged, }issue #$n"
-done
+flagged=""
+if [ -n "$altered" ]; then
+  flagged="needs-human on the PR (it is not the change the user approved)"
+elif [ -z "$approved" ]; then
+  issues=$(jq -r '(.headRefName | capture("^spec/(?<n>[0-9]+)-").n // empty), .closingIssuesReferences[].number' <<<"$view" | sort -u)
+  [ -z "$labelled" ] || flagged="the PR"
+  for n in $issues; do
+    labels=$(gh issue view "$n" --json labels -q '.labels[].name') || { echo "cannot read issue #$n" >&2; exit 2; }
+    grep -qx needs-human <<<"$labels" && flagged="${flagged:+$flagged, }issue #$n"
+  done
+  [ -z "$flagged" ] || flagged="needs-human on $flagged"
+fi
 if [ -n "$flagged" ]; then
-  echo "verify #$pr: needs-human on $flagged; run your verify round, nothing was queued"
+  [ -n "$change" ] || change=$(change_of) || { echo "cannot read #$pr's change" >&2; exit 2; }
+  echo "verify #$pr: $flagged; run your verify round on change $change, nothing was queued"
   exit 4
 fi
 
-board="$HOME/.claude/herr-nilsson/${repo//\//_}"
-decisions=$board.decisions.json
 # Holds: the user's standing orders, which only --yes lifts.
 if [ $yes = 0 ] && [ -e "$board.orders.md" ]; then
   holds=$(sed -nE 's/^[[:space:]]*[-*] *hold:/hold:/p' "$board.orders.md") || { echo "cannot read the standing orders" >&2; exit 2; }
@@ -121,7 +163,7 @@ if [ $yes = 0 ] && [ -e "$board.orders.md" ]; then
     files=$(tr '\t' '\n' <<<"$list")
     while IFS= read -r hold; do
       if [ -n "$unlisted" ] || covers "${hold#hold:}" "$files"; then
-        echo "held #$pr: $hold${unlisted:+ ($unlisted)}; nothing was queued"
+        echo "held #$pr: $hold${unlisted:+ ($unlisted)}; ${approved:+its approval is kept, }nothing was queued"
         exit 5
       fi
     done <<<"$holds"
@@ -129,7 +171,7 @@ if [ $yes = 0 ] && [ -e "$board.orders.md" ]; then
 fi
 mode=$(jq -r '.merge_mode.mode // "none"' "$decisions" 2>/dev/null) || mode=none
 ask=""
-if [ $yes = 0 ]; then
+if [ $yes = 0 ] && [ -z "$approved" ]; then
   case $mode in
     all) ;;
     safe-only)

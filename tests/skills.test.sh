@@ -325,3 +325,10 @@ test_spin_up_local_offers_a_herdr_tunnel_over_ssh() {
   grep -qF '$state/tunnel' "$up" || fail "spin-up-local does not record the tunnel"
   grep -qF 'tab close' "$down" || fail "stop-local leaves the tunnel open"
 }
+
+test_a_verify_round_approves_the_id_the_user_approved() {
+  local of; of=$(tr '\n' ' ' <"$SKILLS/spec-owner/SKILL.md" | tr -s ' ')
+  grep -qF '`<gate> --approved <CHANGE> <pr>` with the id the user approved' <<<"$of" || fail "the verify round approves no change id"
+  grep -qF 'VERIFY_CHANGE=<id>' <<<"$of" || fail "the wizard is not given the change id"
+  grep -qF 'with the id the user approved' <<<"$(tr '\n' ' ' <"$SKILLS/merge-train/SKILL.md")" || fail "merge-train does not say which id"
+}

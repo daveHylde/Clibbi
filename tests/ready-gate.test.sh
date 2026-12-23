@@ -90,7 +90,7 @@ test_safe_only_asks_about_a_risky_path_and_yes_overrides_it() {
 }
 
 test_needs_human_on_the_spec_issue_means_verify_even_with_yes() {
-  setup_gate; view 7 spec/42-thing; runs completed/success; mode all
+  setup_gate; view 7 spec/42-thing; runs completed/success; mode all; touches src/a.ts
   echo '{"labels":[{"name":"needs-human"}]}' >"$T/gh/issue-42.json"
   gate --yes 7
   [ "$CODE" = 4 ] || fail "exit $CODE: $OUT"
@@ -279,4 +279,99 @@ test_a_failing_gh_call_prints_its_error() {
   expect_contains "$OUT" "HTTP 502"
   OUT=$(T="$T" GH_STDERR='HTTP 502' PATH="$T/bin:$PATH" bash "$GREEN" 7 2>&1)
   expect_contains "$OUT" "HTTP 502"
+}
+
+# patch LINE...: the diff of PR 7's one file, as the REST file list gives it
+patch() {
+  printf '%s\n' "$@" | jq -Rs '[{filename: "src/a.ts", status: "modified", sha: "blob", patch: .}]' >"$T/gh/files-7.json"
+}
+# flagged PR: ready, labelled needs-human on PR 7; its change id in $ID, as the verify line gives it
+flagged() {
+  ready; patch '@@ -1,2 +1,2 @@' ' same' '-old' '+new'
+  view 7 feat needs-human
+  gate 7
+  [ "$CODE" = 4 ] && [[ $OUT =~ on\ change\ ([0-9a-f]{12}), ]] || fail "no change id ($CODE): $OUT"
+  ID=${BASH_REMATCH[1]}
+}
+relabelled() { grep -qx 'pr edit 7 --add-label needs-human' "$T/gh.log"; }
+stored() { cat "$T/state/merge-train/o_R/approved-7" 2>/dev/null; }
+
+test_an_approval_is_remembered_and_passes_needs_human() {
+  flagged
+  gate --approved "$ID" 7
+  [ "$CODE" = 0 ] || fail "exit $CODE: $OUT"
+  grep -qx 'pr edit 7 --remove-label needs-human' "$T/gh.log" || fail "left the label for the train to pull"
+  mode none
+  view 7
+  gate 7
+  [ "$CODE" = 0 ] || fail "the rerun asked again ($CODE): $OUT"
+}
+
+test_a_changed_diff_asks_again_and_levelling_does_not() {
+  flagged
+  view 7
+  gate --approved "$ID" 7
+  patch '@@ -9,2 +9,2 @@ moved by main' ' same' '-old' '+new'
+  : >"$T/gh.log"
+  gate 7
+  [ "$CODE" = 0 ] || fail "levelling lost the approval ($CODE): $OUT"
+  patch '@@ -1,2 +1,2 @@' ' same' '-old' '+newer'
+  for by in "" --yes; do
+    : >"$T/gh.log"
+    gate $by 7
+    [ "$CODE" = 4 ] && relabelled || fail "an old approval passed a new change $by ($CODE): $OUT"
+    [[ $OUT != *"$ID"* ]] || fail "printed the old id: $OUT"
+    queued && fail "queued unseen work $by"
+  done
+  true
+}
+
+test_a_wrong_change_id_is_refused_and_stores_nothing() {
+  flagged
+  view 7 # the session removed the label before it ran the gate
+  gate --approved 000000000000 7
+  [ "$CODE" = 4 ] && relabelled || fail "exit $CODE: $OUT"
+  expect_contains "$OUT" "$ID"
+  [ -z "$(stored)" ] || fail "stored $(stored)"
+  queued && fail "queued"
+  for id in "" 7 xyz; do
+    gate --approved $id 7
+    [ "$CODE" = 2 ] || fail "took '$id' for a change id ($CODE): $OUT"
+  done
+}
+
+test_an_approved_pr_under_a_hold_is_still_held() {
+  flagged
+  orders '- hold: src/ frozen'
+  gate --approved "$ID" 7
+  [ "$CODE" = 5 ] || fail "an approval passed a hold ($CODE): $OUT"
+  gate 7
+  [ "$CODE" = 5 ] || fail "a kept approval passed a hold ($CODE): $OUT"
+  queued && fail "queued a held PR"
+  orders
+  view 7
+  gate 7
+  [ "$CODE" = 0 ] || fail "the approval was not kept ($CODE): $OUT"
+}
+
+test_a_replaced_binary_file_asks_again() {
+  ready; view 7 feat needs-human
+  echo '[{"filename":"a.png","sha":"b1"}]' >"$T/gh/files-7.json"
+  gate 7; [[ $OUT =~ on\ change\ ([0-9a-f]{12}), ]] || fail "$OUT"
+  gate --approved "${BASH_REMATCH[1]}" 7
+  [ "$CODE" = 0 ] || fail "exit $CODE: $OUT"
+  view 7
+  echo '[{"filename":"a.png","sha":"b2"}]' >"$T/gh/files-7.json"
+  gate 7
+  [ "$CODE" = 4 ] || fail "a new binary kept the approval ($CODE): $OUT"
+}
+
+test_an_unreadable_change_stops_the_gate() {
+  flagged
+  gate --approved "$ID" 7
+  rm "$T/gh/files-7.json" "$T/gh.log"
+  gate 7
+  [ "$CODE" = 2 ] || fail "exit $CODE: $OUT"
+  queued && fail "queued"
+  true
 }

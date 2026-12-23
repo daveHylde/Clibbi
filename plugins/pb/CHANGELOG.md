@@ -17,6 +17,10 @@
 - Path holds: a `- hold: <path globs> <reason>` line in herr-nilsson's standing orders makes the ready gate exit 5
   with `held #N` for a PR touching those paths (every PR without a path, or when its files cannot all be listed).
   `--yes` lifts it.
+- Approval per change: the ready gate's `verify` line gives the PR's 12-hex change id, and `--approved <id>` keeps the
+  user's approval in the merge train's state directory, so later runs need no flag. It passes `needs-human` and the
+  merge mode, not a hold. A changed diff, or a wrong id, puts `needs-human` back; merging `main` alone does not.
+  The verify round approves with `--approved`, no longer `--yes`.
 
 ## 0.34.1 - 2026-12-23
 
