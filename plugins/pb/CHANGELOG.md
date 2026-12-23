@@ -16,6 +16,14 @@
 - `status --json`: a count that cannot be read is `null`, and `paused` gives why new work is paused.
 - At the unfinished limit a Track spec that blocks a started one now starts.
 - `capacity.sh` is removed: tingfinn (1.3.0) shows the slots, with `--slots`.
+- Agent slots: every working session and subagent takes one of the machine file's `agent` slots, counted with Pi's
+  agents, and waits in line when none is free. A turn you typed and a herr-nilsson's main session never wait. A session
+  waiting for its subagents lends its slot to the first of them. A prompt is never refused: one still waiting at the
+  time limit goes on and waits at its next tool call. New hooks on `PostToolBatch`, `TeammateIdle`,
+  `PostToolUseFailure` and `PermissionDenied`; `slot-hook.sh` now runs before every tool call. `PB_AGENT_SLOTS=off`
+  (for instance in `env` in Claude Code's `settings.json`) turns agent slots off.
+- `status` gives the agent slots used.
+- In herdr a waiting agent's pane says what it waits for and how many are ahead.
 
 ## 0.38.0 - 2026-12-23
 

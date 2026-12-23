@@ -10,10 +10,11 @@
 //                                                              why: 3 no free spec slot, 4 limit on unfinished specs,
 //                                                              5 unfinished specs cannot be counted
 //   slots.mts release spec --spec <n|KEY> [--repo <owner/name>]
-//   slots.mts report --pid <n>                                 a Claude Code hook's input on stdin: who started or stopped
-//                                                              working in the session of process <n> (slot-hook.sh)
-//   slots.mts gate --pid <n>                                   the same, before a call that starts a subagent: passes, or
-//                                                              exit 3 while the spec waits for a spec slot
+//   slots.mts report --pid <n>                                 a Claude Code hook's input on stdin: who stopped working in
+//                                                              the session of process <n> (slot-hook.sh)
+//   slots.mts gate --pid <n>                                   the same, for a hook an agent can be held at: passes, or
+//                                                              exit 3 while it waits for an agent slot, or its spec for
+//                                                              a spec slot, saying which
 //   slots.mts pause [--repo <owner/name>]                      "paused: <why>" from the repo's standing orders, else nothing
 //   slots.mts line turn heavy --pid <n> --id <s> --held <n> [--slots <n>] [--waited <seconds>]
 //                                                              `heavy` asks who is next: "next <slots>" or
@@ -35,7 +36,11 @@
 //   slots.json  [{"kind": "agent", "pid", "id", "start", "who", "subagent"}]   the working agents
 //   line.json   [{"kind", "pid", "id", "start", "since", "seen", "who", "subagent", "slots", "running"}]  who waits
 //
-// The line's order for heavy jobs: one that has waited 10 minutes, the longest first; the user's own sessions and
+// An agent slot is a record of kind "agent": a main session's id is "main", a subagent's its agent id, and "pending:<id>"
+// one not started yet. A record of another kind works without a slot: a herr-nilsson's main session, which has a reserved
+// slot outside the number, and every agent while PB_AGENT_SLOTS=off. turns.json is this command's own.
+//
+// The line's order, for agents and for heavy jobs: one that has waited 10 minutes, the longest first; the user's own sessions and
 // herr-nilsson's; specs by their place in their repo's plan; the other specs; else by age. When whom a job works for or a
 // plan cannot be read, the whole line is first come, first served.
 // `who` is {"repo", "spec"} for a spec's agent, else "own". unfinished.json is this command's own: each repo's
@@ -54,6 +59,8 @@ type Who = "own" | { repo: string | null; spec?: Spec; ticket?: number } | null 
 type Holder = { pid: number; start: string };
 type Agent = Holder & { kind: string; id: string; who?: Who; subagent?: boolean };
 type Waiter = Holder & { kind: string; id: string; since: number; seen: number; who?: Who; subagent?: boolean; running?: boolean; slots?: number };
+/** What is kept about a session between its hooks. */
+type Turn = Holder & { typed: boolean; schedules: string[] };
 type Unfinished = Record<string, { repo: string; seen: number; at: number; specs: Spec[] }>;
 
 const DEFAULTS = { spec: 5, agent: 12, heavy: 2, unfinishedSpecs: 10 };
@@ -66,6 +73,24 @@ const COUNT_MS = 300_000;
 const SESSION = /^spec([1-9]\d*|[a-z][a-z0-9]*-[1-9]\d*)-(?:owner|t[\w-]+)$/;
 const SPEC = /^#?([1-9]\d*|[A-Za-z][A-Za-z0-9]*-[1-9]\d*)$/;
 const SPEC_BRANCH = /^([1-9]\d*|[a-z][a-z0-9]*-[1-9]\d*)-/i;
+/** The tools whose call starts a subagent, which takes over the caller's slot. */
+const LENDS = new Set(["Agent", "Task", "Workflow"]);
+/** A herr-nilsson's herdr name: its main session has a reserved slot, outside the machine's number. */
+const RESERVED = /^herr-nilsson(-[\w.-]+)?$/;
+/** How the prompts begin that no user typed: Claude Code's own, and those this repo's code types into a pane. */
+const AUTOMATIC = [
+	// A background task or subagent reporting back, and messages from other sessions.
+	/^(Another Claude session sent a message:\s*)?<(task-notification|cross-session-message|teammate-message|agent-message)\b/,
+	/^Another Claude session sent a message:/,
+	// mail.sh and takeover.sh: `from <name>: `, `From <name>: `, `from merge-train (<repo>): `.
+	/^from [\w.-]+( \([^)\n]*\))?: /i,
+	// What the user does on tingfinn's board, told to the session.
+	/^user( answers ▶|:| about) /,
+	// ci-watch.sh.
+	/^ci #\d+: /,
+	// dispatch.sh's kickoff.
+	/^\/implement-spec \S+.* — started by /,
+];
 const USAGE =
 	"usage: slots.mts status [--json] | claim|release spec --spec <n|KEY> [--repo <owner/name>] [--started] | report|gate --pid <n> | pause [--repo <owner/name>] | line turn heavy --pid <n> --id <s> --held <n> [--slots <n>] [--waited <seconds>] | line leave heavy --pid <n> --id <s>";
 
@@ -176,7 +201,7 @@ function change<T>(edit: (held: Map<string, Held>, agents: Agent[]) => T): T {
 	return locked("lock", () => {
 		const agents = list<Agent>("slots.json");
 		const heavy = list<Waiter>("line.json").filter((waiter) => waiter.kind === "heavy" && alive(waiter));
-		const busy = new Set([...agents.filter((agent) => agent.kind === "agent"), ...heavy].map((one) => specKey(one.who)));
+		const busy = new Set([...agents, ...heavy].map((one) => specKey(one.who)));
 		const held = new Map<string, Held>();
 		for (const record of storedSpecs()) {
 			const key = keyOf(record.repo, record.spec);
@@ -355,10 +380,10 @@ function herdrName(): string | undefined {
 }
 
 /** Whom the session in `cwd` works for; null when that cannot be told. */
-function whoFor(cwd: string | undefined): Who {
+function whoFor(cwd: string | undefined, name?: string): Who {
 	let found = SPEC.exec(env.PB_SPEC ?? "")?.[1];
 	if (!found) {
-		const name = herdrName();
+		name ??= herdrName();
 		if (name === undefined) return null;
 		found = SESSION.exec(name)?.[1];
 	}
@@ -373,86 +398,206 @@ type HookInput = {
 	session_id?: string;
 	cwd?: string;
 	agent_id?: string;
+	prompt?: string;
 	background_tasks?: Task[];
+	session_crons?: { prompt?: string }[];
 	tool_name?: string;
-	tool_input?: { to?: string };
+	tool_use_id?: string;
+	tool_input?: { to?: string; task_id?: string; block?: boolean };
 };
 
 const MAIN = "main";
+/** The slot taken for a subagent that has not started yet. */
+const PENDING = "pending:";
+/** The waiter for the subagent `caller` is about to start: a refused call made again keeps its place. */
+const childOf = (caller: string) => `child:${caller}`;
 
-/** Records who started or stopped working in the session of process `pid`, from a hook's input. */
+/** Whether nobody typed the prompt. A scheduled prompt is told apart by the schedules the last Stop listed. */
+function automatic(prompt: string, schedules: string[]): boolean {
+	const scheduled = (schedule: string) => {
+		const cut = schedule.indexOf("… [+");
+		return cut < 0 ? prompt === schedule : prompt.startsWith(schedule.slice(0, cut));
+	};
+	return AUTOMATIC.some((opening) => opening.test(prompt)) || schedules.some(scheduled);
+}
+
+/** Changes what is kept about the session of process `pid`: whether the user typed its turn, and its schedules. */
+function editTurn<T>(pid: number, start: string, edit: (turn: Turn) => T): T {
+	const turns = list<Turn>("turns.json");
+	const at = turns.findIndex((turn) => turn.pid === pid);
+	const turn: Turn = at < 0 ? { pid, start, typed: false, schedules: [] } : turns.splice(at, 1)[0];
+	const result = edit(turn);
+	write("turns.json", [...turns, turn]);
+	return result;
+}
+
+/** Records who stopped working in the session of process `pid`, from a hook's input. */
 function report(pid: number, input: HookInput): void {
 	const start = startTime(pid);
 	if (!start) throw new Error(`no running process ${pid}`);
 	const event = input.hook_event_name;
 	const stops = event === "Stop" || event === "SubagentStop";
-	const starts = event === "UserPromptSubmit" || event === "SubagentStart";
 	// The tasks still in flight correct a missed start or stop.
 	const tasks = stops && Array.isArray(input.background_tasks) ? input.background_tasks : undefined;
 	const running = tasks?.filter((task) => task.type === "subagent" && task.id !== input.agent_id).map((task) => task.id) ?? [];
 	// Asked outside the lock: it runs herdr and git.
-	const who = starts || running.length ? whoFor(input.cwd) : undefined;
-	const total = event === "SubagentStart" ? machine().spec : 0;
+	const who = running.length ? whoFor(input.cwd) : undefined;
+	const agent = input.agent_id;
 
-	change((held, agents) => {
-		const mine = (id: string) => agents.findIndex((agent) => agent.kind === "agent" && agent.pid === pid && agent.id === id);
-		const add = (id: string, subagent: boolean) => {
-			if (mine(id) < 0) agents.push({ kind: "agent", pid, id, start, who, subagent });
-		};
-		const drop = (gone: (agent: Agent) => boolean) => {
-			for (let i = agents.length - 1; i >= 0; i--) if (agents[i].pid === pid && gone(agents[i])) agents.splice(i, 1);
-		};
-		/** Only the listed subagents still work. Teammates and workflows are not listed by agent, so theirs stay. */
-		const correct = () => {
-			if (!tasks) return;
-			if (!tasks.some((task) => task.type === "teammate" || task.type === "workflow"))
-				drop((agent) => agent.id !== MAIN && !running.includes(agent.id));
-			for (const id of running) add(id, true);
-		};
+	change((_, agents) =>
+		editLine((line) => {
+			const mine = (id: string) => agents.findIndex((one) => one.pid === pid && one.id === id);
+			const drop = (gone: (one: Agent) => boolean) => {
+				for (let i = agents.length - 1; i >= 0; i--) if (agents[i].pid === pid && gone(agents[i])) agents.splice(i, 1);
+			};
+			const unqueue = (...ids: (string | undefined)[]) => {
+				for (let i = line.length - 1; i >= 0; i--)
+					if (line[i].kind === "agent" && line[i].pid === pid && (!ids.length || ids.includes(line[i].id))) line.splice(i, 1);
+			};
+			/** Only the listed subagents still work. Teammates and workflows are not listed by agent, so theirs stay. */
+			const correct = () => {
+				if (!tasks) return;
+				if (!tasks.some((task) => task.type === "teammate" || task.type === "workflow"))
+					drop((one) => one.id !== MAIN && !running.includes(one.id));
+				// One that waits in line is listed as running too.
+				for (const id of running)
+					if (mine(id) < 0 && !line.some((waiter) => waiter.pid === pid && waiter.id === id))
+						agents.push({ kind: env.PB_AGENT_SLOTS === "off" ? "free" : "agent", pid, id, start, who, subagent: true });
+			};
 
-		if (event === "UserPromptSubmit") add(MAIN, false);
-		else if (event === "Stop") {
-			drop((agent) => agent.id === MAIN);
-			correct();
-		} else if (event === "StopFailure" || event === "Interrupt") drop((agent) => agent.id === MAIN);
-		else if (event === "SubagentStart" && input.agent_id) {
-			add(input.agent_id, true);
-			// The gate took the slot; a slow permission prompt may have let it go since.
-			const key = specKey(who);
-			if (key && who && who !== "own" && !held.has(key) && held.size < total) held.set(key, { repo: who.repo!, spec: who.spec!, at: now });
-		} else if (event === "SubagentStop") {
-			drop((agent) => agent.id === input.agent_id);
-			// While the main session works, a subagent it waits for is not listed.
-			if (mine(MAIN) < 0) correct();
-		} else if (event === "SessionEnd") drop(() => true);
-	});
+			if (event === "Stop") {
+				drop((one) => one.id === MAIN);
+				unqueue(MAIN, childOf(MAIN));
+				correct();
+				editTurn(pid, start, (turn) => (turn.schedules = (input.session_crons ?? []).flatMap((cron) => cron.prompt ?? [])));
+			} else if (event === "StopFailure" || event === "Interrupt") {
+				drop((one) => one.id === MAIN || one.id.startsWith(PENDING));
+				unqueue();
+			} else if (event === "SubagentStop" && agent) {
+				drop((one) => one.id === agent);
+				unqueue(agent, childOf(agent));
+				// While the main session works, a subagent it waits for is not listed.
+				if (mine(MAIN) < 0) correct();
+			} else if (event === "TeammateIdle" && agent) drop((one) => one.id === agent);
+			else if (event === "PostToolUseFailure" || event === "PermissionDenied") {
+				drop((one) => one.id === PENDING + input.tool_use_id);
+				unqueue(childOf(agent ?? MAIN));
+			} else if (event === "GaveUp") {
+				// The hook that waited was stopped, as by Esc: no place in line stays behind.
+				unqueue(agent ?? MAIN, childOf(agent ?? MAIN));
+			} else if (event === "SessionEnd") {
+				drop(() => true);
+				unqueue();
+			}
+		}),
+	);
 }
 
-/** Lets the spec of this session start a subagent, taking a spec slot, or says why it waits in line. */
+/**
+ * Lets an agent of the session of process `pid` go on, with its agent slot and, for a subagent of a spec, its spec's spec
+ * slot; or says what it waits for, and keeps its place in line. Whoever waits holds no agent slot.
+ */
 function gate(pid: number, input: HookInput): string | undefined {
-	// A message to the main session wakes no subagent; any other may resume one.
-	if (input.tool_name === "SendMessage" && input.tool_input?.to === MAIN) return undefined;
-	const who = whoFor(input.cwd);
-	const key = specKey(who);
-	if (!key || !who || who === "own") return undefined;
 	const start = startTime(pid);
 	if (!start) throw new Error(`no running process ${pid}`);
-	const total = machine().spec;
-	return change((held) =>
+	const event = input.hook_event_name;
+	const tool = event === "PreToolUse" ? (input.tool_name ?? "") : "";
+	const caller = input.agent_id ?? MAIN;
+	const off = env.PB_AGENT_SLOTS === "off";
+	// Asked outside the lock: it runs herdr and git.
+	const name = herdrName();
+	const who = whoFor(input.cwd, name);
+	const key = specKey(who);
+	const reserved = caller === MAIN && RESERVED.test(name ?? "");
+	const { agent: total, spec: specs } = machine();
+
+	return change((held, agents) =>
 		editLine((line) => {
-			const id = `spec:${input.session_id}`;
-			const at = line.findIndex((waiter) => waiter.pid === pid && waiter.id === id);
-			const since = at < 0 ? now : line.splice(at, 1)[0].since;
-			let why: string | undefined;
-			if (!held.has(key)) {
-				line.push({ kind: "agent", pid, id, start, since, seen: now, who, subagent: true });
+			const turn = editTurn(pid, start, (turn) => {
+				if (event === "UserPromptSubmit") {
+					// A message into a running turn never makes it automatic.
+					const running = agents.some((one) => one.pid === pid && one.id === MAIN);
+					turn.typed = (running && turn.typed) || !automatic(input.prompt ?? "", turn.schedules);
+				}
+				return { ...turn };
+			});
+			const typed = caller === MAIN && turn.typed;
+			const mine = (id: string) => agents.findIndex((one) => one.pid === pid && one.id === id);
+			const takeSpec = () => {
+				if (key && who && who !== "own") held.set(key, { repo: who.repo!, spec: who.spec!, at: now });
+			};
+
+			/**
+			 * One try for a slot for `id`, waiting as `waiter`. A subagent may take over `lender`'s slot. `over` takes one
+			 * when none is free.
+			 */
+			const take = (id: string, waiter: string, { subagent = false, over = false, lender = "" } = {}): string | undefined => {
+				if (mine(id) >= 0) return undefined;
+				const free = off || (reserved && !subagent);
+				const at = line.findIndex((one) => one.kind === "agent" && one.pid === pid && one.id === waiter);
+				const since = at < 0 ? now : line.splice(at, 1)[0].since;
+				const me: Waiter = { kind: "agent", pid, id: waiter, start, since, seen: now, who, subagent };
+				line.push(me);
 				const first = wanting(line, held);
-				const place = first.indexOf(key);
-				if (place >= total - held.size) {
-					why = `${named(key)} waits for a spec slot: ${heldBy(held, total)}${place ? `, ${place} waiting ahead` : ""}`;
-				} else line.pop();
+				const open = first.slice(0, Math.max(0, specs - held.size));
+				const blocked = (one: Waiter) => {
+					const of = specKey(one.who);
+					return Boolean(one.subagent && of && !held.has(of) && !open.includes(of));
+				};
+				const lent = agents.findIndex((one) => one.pid === pid && one.id === lender && one.kind === "agent");
+				if (blocked(me)) {
+					// It never holds one kind of slot while it waits for the other.
+					if (lent >= 0) agents.splice(lent, 1);
+					const place = first.indexOf(key!);
+					return `${named(key!)} waits for a spec slot: ${heldBy(held, specs)}, ${place} ahead`;
+				}
+				if (lent >= 0) agents.splice(lent, 1);
+				else if (!free && !over) {
+					const order = ranked(line, "agent");
+					// Its own refused call to start a subagent is made again only once it goes on: not ahead of itself.
+					const own = (one: Waiter) => one.pid === pid && one.id === childOf(id);
+					const ahead = order.slice(0, order.indexOf(me)).filter((one) => !own(one) && !blocked(one)).length;
+					if (ahead >= total - agents.filter((one) => one.kind === "agent").length)
+						return `waits for an agent slot (${ahead} ahead)`;
+				}
+				line.pop();
+				agents.push({ kind: free ? "free" : "agent", pid, id, start, who, subagent });
+				if (subagent) takeSpec();
+				return undefined;
+			};
+			const own = () => take(caller, caller, { subagent: caller !== MAIN, over: typed });
+
+			if (event === "SubagentStart") {
+				if (!input.agent_id || mine(caller) >= 0) return undefined;
+				const pending = agents.find((one) => one.pid === pid && one.id.startsWith(PENDING));
+				if (!pending) return own();
+				pending.id = caller;
+				// The call that started it took the slot; a slow permission prompt may have let it go since.
+				if (key && !held.has(key) && held.size < specs) takeSpec();
+				return undefined;
 			}
-			if (why === undefined) held.set(key, { repo: who.repo!, spec: who.spec!, at: now });
+			if (LENDS.has(tool))
+				return take(PENDING + input.tool_use_id, childOf(caller), { subagent: true, lender: caller });
+			// A message to the main session wakes no subagent; any other may resume one, which needs the spec's spec slot.
+			const wakes = tool === "SendMessage" && input.tool_input?.to !== MAIN && key !== undefined && !held.has(key);
+			if (wakes) {
+				const waiter = childOf(caller);
+				const at = line.findIndex((one) => one.pid === pid && one.id === waiter);
+				const since = at < 0 ? now : line.splice(at, 1)[0].since;
+				line.push({ kind: "agent", pid, id: waiter, start, since, seen: now, who, subagent: true });
+				const place = wanting(line, held).indexOf(key);
+				if (place >= specs - held.size) {
+					if (mine(caller) >= 0) agents.splice(mine(caller), 1);
+					return `${named(key)} waits for a spec slot: ${heldBy(held, specs)}, ${place} ahead`;
+				}
+				line.pop();
+			}
+			const why = own();
+			if (why === undefined && wakes) takeSpec();
+			// Waiting for a subagent lends the slot: it stands in line again when it goes on (PostToolBatch).
+			const task = input.tool_input?.task_id;
+			if (why === undefined && tool === "TaskOutput" && input.tool_input?.block !== false && task && mine(task) >= 0)
+				agents.splice(mine(caller), 1);
 			return why;
 		}),
 	);
@@ -479,9 +624,9 @@ function plan(repo: string): Spec[] {
 	});
 }
 
-/** The heavy jobs of `line` that wait, in the order they get heavy slots. */
-function ranked(line: Waiter[]): Waiter[] {
-	const waiting = line.filter((waiter) => waiter.kind === "heavy" && !waiter.running && now - waiter.seen < SILENT_MS);
+/** Those of `line` that wait for a slot of one kind, in the order they get one. */
+function ranked(line: Waiter[], kind: Waiter["kind"]): Waiter[] {
+	const waiting = line.filter((waiter) => waiter.kind === kind && !waiter.running && now - waiter.seen < SILENT_MS);
 	/** 1 the user's own, 2 a spec on its plan (with its place), 3 another spec; undefined when that cannot be told. */
 	const standing = ({ who }: Waiter): [number, number] | undefined => {
 		if (who === "own") return [1, 0];
@@ -525,7 +670,7 @@ function turn(pid: number, id: string, held: number, own: number | undefined, wa
 				const key = specKey(waiter.who);
 				return key !== undefined && !specsHeld.has(key) && !first.includes(key);
 			};
-			const order = ranked(line);
+			const order = ranked(line, "heavy");
 			const ahead = order.slice(0, order.indexOf(me)).filter((waiter) => (waiter.slots ?? heavy) > held && !blocked(waiter)).length;
 			const out = blocked(me);
 			const next = !out && ahead < slots - held;
@@ -607,13 +752,17 @@ function status(json: boolean): void {
 	const numbers = machine();
 	const repo = originRepo();
 	const known = unfinished(repo);
-	const { used, count } = change((held) => ({ used: held.size, count: known && new Set([...known, ...held.keys()]).size }));
+	const { used, agents, count } = change((held, records) => ({
+		used: held.size,
+		agents: records.filter((record) => record.kind === "agent").length,
+		count: known && new Set([...known, ...held.keys()]).size,
+	}));
 	const spec = { used, total: numbers.spec };
 	const heavy = { used: busyHeavy(numbers.heavy), total: numbers.heavy };
-	// In JSON a count that cannot be read is null, and one that is not made (agents) has no `used`.
+	// In JSON a count that cannot be read is null.
 	const all = {
 		spec,
-		agent: { total: numbers.agent },
+		agent: { used: agents, total: numbers.agent },
 		heavy: { used: heavy.used ?? null, total: heavy.total },
 		unfinishedSpecs: { used: count ?? null, limit: numbers.unfinishedSpecs },
 		paused: repo === undefined ? undefined : pause(repo),
@@ -621,7 +770,7 @@ function status(json: boolean): void {
 	console.log(
 		json
 			? JSON.stringify(all)
-			: `spec slots ${spec.used}/${spec.total} · agent slots ${numbers.agent} in all · heavy slots ${heavy.used === undefined ? `${heavy.total} in all` : `${heavy.used}/${heavy.total}`} · unfinished specs ${count === undefined ? `limit ${numbers.unfinishedSpecs}` : `${count}/${numbers.unfinishedSpecs}`}`,
+			: `spec slots ${spec.used}/${spec.total} · agent slots ${agents}/${numbers.agent} · heavy slots ${heavy.used === undefined ? `${heavy.total} in all` : `${heavy.used}/${heavy.total}`} · unfinished specs ${count === undefined ? `limit ${numbers.unfinishedSpecs}` : `${count}/${numbers.unfinishedSpecs}`}`,
 	);
 }
 

@@ -11,7 +11,13 @@ fake_slots() {
   mkdir -p "$T/bin" "$T/config/slots" "$T/state" "$T/heavy" "$T/home"
   export HOME="$T/home" XDG_CONFIG_HOME="$T/config" XDG_STATE_HOME="$T/state" SLOTS_HEAVY_DIR="$T/heavy"
   export SLOTS_NOW=$NOW PATH="$T/bin:$PATH" T
-  printf '#!/bin/bash\n[ "$1 $2" = "agent list" ] && cat "$T/agents.json"\n' >"$T/bin/herdr"
+  cat >"$T/bin/herdr" <<'EOF2'
+#!/bin/bash
+case "$1 $2" in
+  "agent list") cat "$T/agents.json" ;;
+  "pane report-metadata") echo "$*" >>"$T/herdr.log"; [ ! -f "$T/herdr-fails" ] || exit 1 ;;
+esac
+EOF2
   cat >"$T/bin/gh" <<'EOF2'
 #!/bin/bash
 echo "$*" >>"$T/gh.log"
@@ -54,7 +60,7 @@ hook() { # hook EVENT [MORE-INPUT-JSON] [MATCH]
   run_hook pb "$1" "${3-}" <<<"$input"
 }
 tasks() { jq -nc '{background_tasks: [$ARGS.positional[] | {id: ., type: "subagent", status: "running"}]}' --args "$@"; }
-starts_a_subagent() { SLOTS_WAIT_S=0 hook PreToolUse '{"tool_name":"Agent","tool_input":{}}' Agent; }
+starts_a_subagent() { SLOTS_WAIT_S=0 hook PreToolUse "{\"tool_name\":\"Agent\",\"tool_input\":{},\"tool_use_id\":\"${1:-t$RANDOM}\"}" Agent; }
 denied() { jq -r 'select(.hookSpecificOutput.permissionDecision == "deny") | .hookSpecificOutput.permissionDecisionReason' <<<"$OUT"; }
 slots() { OUT=$("$SLOTS" "$@" 2>"$T/err"); CODE=$?; ERR=$(cat "$T/err"); }
 claim() { slots claim spec --spec "$1" "${@:2}"; }
@@ -64,13 +70,13 @@ records() { cat "$T/state/slots/specs.json"; }
 test_the_machine_file_gives_its_numbers() {
   fake_slots; machine_file '{"spec": 10, "agent": 24, "heavy": 2, "unfinishedSpecs": 20}'
   slots status --json
-  expect_eq "$CODE $OUT$ERR" '0 {"spec":{"used":0,"total":10},"agent":{"total":24},"heavy":{"used":0,"total":2},"unfinishedSpecs":{"used":0,"limit":20}}'
+  expect_eq "$CODE $OUT$ERR" '0 {"spec":{"used":0,"total":10},"agent":{"used":0,"total":24},"heavy":{"used":0,"total":2},"unfinishedSpecs":{"used":0,"limit":20}}'
 }
 
 test_no_machine_file_gives_the_defaults_without_a_warning() {
   fake_slots
   slots status
-  expect_eq "$OUT" "spec slots 0/5 · agent slots 12 in all · heavy slots 0/2 · unfinished specs 0/10"
+  expect_eq "$OUT" "spec slots 0/5 · agent slots 0/12 · heavy slots 0/2 · unfinished specs 0/10"
   expect_empty "$ERR"
 }
 
@@ -91,7 +97,7 @@ test_an_unreadable_heavy_directory_leaves_the_heavy_count_out() {
   slots status
   chmod 700 "$T/heavy"
   expect_eq "$JSON" '0 {"used":null,"total":2}'
-  expect_eq "$CODE $OUT" "0 spec slots 0/5 · agent slots 12 in all · heavy slots 2 in all · unfinished specs 0/10"
+  expect_eq "$CODE $OUT" "0 spec slots 0/5 · agent slots 0/12 · heavy slots 2 in all · unfinished specs 0/10"
 }
 
 test_heavy_slots_in_use_are_read_from_heavys_locks() {
@@ -235,7 +241,7 @@ test_a_waiting_subagent_call_goes_on_when_a_slot_is_freed_and_says_it_waited() {
   wait "$waiter"
   OUT=$(cat "$T/waited")
   expect_eq "$(denied)" ""
-  expect_contains "$(jq -r .systemMessage <<<"$OUT")" "for a spec slot: o/r#2 waits"
+  expect_contains "$(jq -r .systemMessage <<<"$OUT")" "for a slot: o/r#2 waits"
   expect_eq "$(records | jq -c '[.[].spec]')" "[2]"
 }
 
@@ -244,10 +250,10 @@ test_a_wait_longer_than_the_hooks_time_limit_never_lets_a_spec_past_the_number()
   claim 1; as 2
   SLOTS_WAIT_S=1 SLOTS_POLL_S=0.2 hook PreToolUse '{"tool_name":"Agent","tool_input":{}}' Agent
   expect_contains "$(denied)" "waits for a spec slot"
-  hook SubagentStart '{"agent_id":"a1"}'
+  SLOTS_WAIT_S=0 hook SubagentStart '{"agent_id":"a1"}'
   expect_eq "$(used)" 1
   # The hook gives its answer before Claude Code cuts it off, which would let the call through.
-  local limit; limit=$(jq '[.hooks.PreToolUse[].hooks[] | select(.args) | .timeout] | min' "$REPO/plugins/pb/hooks/hooks.json")
+  local limit; limit=$(jq '[.hooks["UserPromptSubmit","PreToolUse","SubagentStart","PostToolBatch"][].hooks[] | select(.args) | .timeout] | min' "$REPO/plugins/pb/hooks/hooks.json")
   local wait; wait=$(grep -o 'SLOTS_WAIT_S:-[0-9]*' "$REPO/plugins/pb/skills/herr-nilsson/slot-hook.sh" | grep -o '[0-9]*$')
   [ "$((wait + 15))" -lt "$limit" ] || fail "waits $wait s of $limit"
 }
@@ -324,6 +330,245 @@ test_unreadable_slots_fail_with_the_reason() {
   claim 1; expect_eq "$CODE" 1
   expect_contains "$ERR" "slots:"
   expect_eq "$(records)" garbage
+}
+
+# Agent slots. A turn nobody typed begins with MAIL.
+MAIL='{"prompt":"from spec1-owner: ticket 3 is done"}'
+agents_used() { slots status --json; jq .agent.used <<<"$OUT"; }
+lined_up() { jq -r '[.[].id] | join(" ")' "$T/state/slots/line.json"; }
+mail_turn() { SLOTS_WAIT_S=0 hook UserPromptSubmit "$MAIL"; }
+told() { jq -r '.systemMessage // empty' <<<"$OUT"; }
+batch_ends() { SLOTS_WAIT_S=0 hook PostToolBatch "${1:-null}"; }
+tool_call() { SLOTS_WAIT_S=0 hook PreToolUse "{\"tool_name\":\"Read\",\"tool_input\":{}${1:+,\"agent_id\":\"$1\"}}" Read; }
+starts() { hook SubagentStart "{\"agent_id\":\"$1\"}"; }
+stops() { hook SubagentStop "{\"agent_id\":\"$1\"}"; }
+# session: a new stand-in process, whose hooks follow.
+session() { sleep 300 & SESSIONS+=($!); as "${1-}" $!; }
+one_slot() { fake_slots; machine_file '{"spec":9,"agent":'"${1:-1}"',"heavy":1,"unfinishedSpecs":9}'; SESSIONS=(); trap 'kill "${SESSIONS[@]}" 2>/dev/null' EXIT; }
+
+test_a_working_session_and_subagent_take_a_slot_each_and_an_idle_one_none() {
+  one_slot 9; session
+  hook UserPromptSubmit; expect_eq "$(agents_used)" 1
+  starts a1; expect_eq "$(agents_used)" 2
+  stops a1; hook Stop "$(tasks)"; expect_eq "$(agents_used)" 0
+  slots status; expect_contains "$OUT" "agent slots 0/9"
+}
+
+test_a_pi_agents_record_counts_against_the_same_number() {
+  one_slot; session
+  local start; start=$(sed 's/.*) //' "/proc/$SLOTS_OWNER_PID/stat" | cut -d' ' -f20)
+  mkdir -p "$T/state/slots"
+  echo "[{\"kind\":\"agent\",\"pid\":$SLOTS_OWNER_PID,\"id\":\"pi\",\"start\":\"$start\",\"who\":\"own\",\"subagent\":false}]" >"$T/state/slots/slots.json"
+  session; mail_turn
+  expect_contains "$(told)" "waits for an agent slot (0 ahead)"
+  expect_eq "$(agents_used)" 1
+}
+
+test_a_typed_turn_and_a_herr_nilsson_turn_run_on_a_full_machine() {
+  one_slot; session; hook UserPromptSubmit
+  session; hook UserPromptSubmit '{"prompt":"fix the bug"}'
+  expect_eq "[$OUT] $(agents_used)" "[] 2"
+  export HERDR_PANE_ID=p1; herdr_names p1 herr-nilsson-clibbi
+  session; mail_turn
+  expect_eq "[$OUT] $(agents_used)" "[] 2"
+  tool_call; expect_eq "[$OUT]" "[]"
+  expect_eq "$(lined_up)" ""
+  # Its subagents take a slot as any other, and nobody borrows the reserved one.
+  starts_a_subagent; expect_contains "$(denied)" "waits for an agent slot"
+}
+
+test_turns_nobody_typed_wait_and_say_so() {
+  one_slot; session; hook UserPromptSubmit
+  local start
+  for start in "<task-notification>\n<task-id>1</task-id>" "Another Claude session sent a message:\n<cross-session-message>" \
+    "from merge-train (o/r): PR 4 landed" "From herr-nilsson: take over" "user answers ▶ yes" "ci #12: failed" \
+    "/implement-spec 42 subagents — started by the dispatcher for o/r"; do
+    session; SLOTS_WAIT_S=0 hook UserPromptSubmit "{\"prompt\":\"$start\"}"
+    expect_contains "$(told)" "waits for an agent slot"
+    expect_eq "$(jq -r .decision <<<"$OUT")" null
+  done
+  # A schedule's prompt is the one the last Stop listed, cut short there.
+  session; hook Stop '{"session_crons":[{"prompt":"check the deploy… [+40 chars]"}],"background_tasks":[]}'
+  SLOTS_WAIT_S=0 hook UserPromptSubmit '{"prompt":"check the deploy and say how it went"}'
+  expect_contains "$(told)" "waits for an agent slot"
+}
+
+test_a_message_into_a_typed_turn_leaves_it_typed() {
+  one_slot; session; hook UserPromptSubmit
+  session; hook UserPromptSubmit '{"prompt":"go"}'
+  mail_turn; expect_eq "[$OUT]" "[]"
+  starts_a_subagent t1; starts a1; stops a1
+  batch_ends; expect_eq "[$OUT] $(agents_used)" "[] 2"
+}
+
+test_a_waiting_turn_goes_on_when_a_slot_is_freed() {
+  one_slot; session; hook UserPromptSubmit; local first=$SLOTS_OWNER_PID
+  session
+  (SLOTS_WAIT_S=30 SLOTS_POLL_S=0.2 hook UserPromptSubmit "$MAIL"; echo "$OUT" >"$T/waited") & local waiter=$!
+  for _ in $(seq 100); do grep -q main "$T/state/slots/line.json" 2>/dev/null && break; sleep 0.1; done
+  SLOTS_OWNER_PID=$first hook Stop "$(tasks)"
+  wait "$waiter"; OUT=$(cat "$T/waited")
+  expect_contains "$(told)" "for a slot: waits for an agent slot"
+  expect_eq "$(agents_used)" 1
+}
+
+test_a_turn_still_waiting_at_the_time_limit_waits_again_before_its_next_step() {
+  one_slot; session; hook UserPromptSubmit; local first=$SLOTS_OWNER_PID
+  session; mail_turn
+  expect_contains "$(told)" "the turn waits at its next tool call"
+  expect_eq "$(lined_up)" main
+  tool_call; expect_contains "$(denied)" "waits for an agent slot"
+  SLOTS_OWNER_PID=$first hook Stop "$(tasks)"
+  tool_call; expect_eq "[$OUT] $(agents_used)$(lined_up)" "[] 1"
+}
+
+test_a_first_subagent_runs_in_the_slot_its_session_lends() {
+  one_slot; session; mail_turn
+  starts_a_subagent t1; expect_eq "[$OUT]" "[]"
+  starts a1; expect_eq "[$OUT] $(agents_used)" "[] 1"
+  tool_call a1; expect_eq "[$OUT]" "[]"
+  # A second one waits, and so does the session until the first is done.
+  starts_a_subagent t2; expect_contains "$(denied)" "waits for an agent slot"
+  batch_ends; expect_contains "$(told)" "waits for an agent slot"
+  stops a1; batch_ends; expect_eq "[$OUT] $(agents_used)" "[] 1"
+}
+
+test_a_call_that_starts_no_subagent_after_all_gives_the_slot_back() {
+  one_slot; session; hook UserPromptSubmit; starts_a_subagent t1
+  hook PostToolUseFailure '{"tool_name":"Agent","tool_use_id":"t1"}' Agent
+  expect_eq "$(agents_used)" 0
+}
+
+test_a_session_waiting_for_a_background_subagents_output_lends_it_the_slot() {
+  one_slot 2; session; hook UserPromptSubmit; starts a1
+  SLOTS_WAIT_S=0 hook PreToolUse '{"tool_name":"TaskOutput","tool_input":{"task_id":"a1","block":true}}' TaskOutput
+  expect_eq "[$OUT] $(agents_used)" "[] 1"
+}
+
+test_every_session_waiting_for_a_subagent_finishes() {
+  one_slot 2; local pids=()
+  session 1; pids+=("$SLOTS_OWNER_PID"); mail_turn
+  session 2; pids+=("$SLOTS_OWNER_PID"); mail_turn
+  # The whole machine is taken, and each starts two subagents.
+  local n
+  for n in 1 2; do as "$n" "${pids[n - 1]}"; starts_a_subagent "a$n"; expect_eq "[$OUT]" "[]"; starts "a$n"; starts_a_subagent "b$n"; done
+  for n in 1 2; do as "$n" "${pids[n - 1]}"; tool_call "a$n"; expect_eq "[$OUT]" "[]"; stops "a$n"; done
+  for n in 1 2; do as "$n" "${pids[n - 1]}"; starts_a_subagent "b$n"; expect_eq "[$OUT]" "[]"; starts "b$n"; done
+  for n in 1 2; do as "$n" "${pids[n - 1]}"; stops "b$n"; batch_ends; expect_eq "[$OUT]" "[]"; hook Stop "$(tasks)"; done
+  expect_eq "$(agents_used)$(lined_up)" 0
+}
+
+test_a_subagent_never_holds_an_agent_slot_while_it_waits_for_a_spec_slot() {
+  one_slot 1; machine_file '{"spec":1,"agent":1,"heavy":1,"unfinishedSpecs":9}'
+  claim 1; session 2; hook UserPromptSubmit
+  starts_a_subagent t1; expect_contains "$(denied)" "o/r#2 waits for a spec slot"
+  expect_eq "$(agents_used) $(used)" "0 1"
+  # Nor the spec slot while it waits for an agent slot.
+  slots release spec --spec 1
+  local spec=$SLOTS_OWNER_PID
+  session; hook UserPromptSubmit
+  as 2 "$spec"; starts_a_subagent t2; expect_contains "$(denied)" "waits for an agent slot"
+  expect_eq "$(used)" 0
+}
+
+test_the_users_subagents_go_first_and_one_that_has_waited_10_minutes_goes_before_them() {
+  one_slot; session; hook UserPromptSubmit; local first=$SLOTS_OWNER_PID
+  session 1; local spec=$SLOTS_OWNER_PID; SLOTS_WAIT_S=0 starts x
+  session; local own=$SLOTS_OWNER_PID; SLOTS_NOW=$((NOW + 5)); SLOTS_WAIT_S=0 starts y
+  as '' "$first"; hook Stop "$(tasks)"
+  SLOTS_NOW=$((NOW + 10)); as 1 "$spec"; SLOTS_WAIT_S=0 starts x
+  expect_contains "$(told)" "(1 ahead)"
+  # Both still ask, every few seconds, and the spec's has waited 10 minutes.
+  local t
+  for t in $(seq 20 20 600); do
+    SLOTS_NOW=$((NOW + t))
+    machine_file '{"spec":9,"agent":0,"heavy":1,"unfinishedSpecs":9}'
+    as 1 "$spec"; SLOTS_WAIT_S=0 starts x; as '' "$own"; SLOTS_WAIT_S=0 starts y
+  done
+  machine_file '{"spec":9,"agent":1,"heavy":1,"unfinishedSpecs":9}'
+  as '' "$own"; SLOTS_WAIT_S=0 starts y; expect_contains "$(told)" "(1 ahead)"
+  as 1 "$spec"; SLOTS_WAIT_S=0 starts x; expect_eq "[$OUT]" "[]"
+}
+
+test_a_killed_sessions_slot_and_place_in_line_are_free_at_the_next_reading() {
+  one_slot; session; hook UserPromptSubmit; local holder=${SESSIONS[0]}
+  session; mail_turn; local waiter=${SESSIONS[1]}
+  kill "$holder" "$waiter"; wait "$holder" "$waiter"
+  session; mail_turn
+  expect_eq "[$OUT] $(agents_used)$(lined_up)" "[] 1"
+}
+
+test_a_wait_stopped_by_esc_leaves_no_place_in_line() {
+  one_slot; session; hook UserPromptSubmit
+  session
+  local input; input=$(jq -nc --arg cwd "$PWD" --argjson mail "$MAIL" '{hook_event_name: "UserPromptSubmit", session_id: "s", cwd: $cwd} + $mail')
+  SLOTS_WAIT_S=30 SLOTS_POLL_S=0.2 bash "$REPO/plugins/pb/skills/herr-nilsson/slot-hook.sh" <<<"$input" & local waiter=$!
+  for _ in $(seq 100); do grep -q main "$T/state/slots/line.json" 2>/dev/null && break; sleep 0.1; done
+  kill -TERM "$waiter"; wait "$waiter"
+  expect_eq "$(cat "$T/state/slots/line.json")" "[]"
+  mail_turn; hook Interrupt; expect_eq "$(cat "$T/state/slots/line.json")" "[]"
+}
+
+test_agent_slots_turned_off_leave_every_agent_working() {
+  one_slot 0; session 1; claim 1
+  export PB_AGENT_SLOTS=off
+  mail_turn; expect_eq "[$OUT]" "[]"
+  starts_a_subagent t1; expect_eq "[$OUT]" "[]"; starts a1
+  tool_call a1; expect_eq "[$OUT] $(agents_used)" "[] 0"
+  # Its spec keeps its spec slot all the same.
+  SLOTS_NOW=$((NOW + 600)); expect_eq "$(used)" 1
+}
+
+test_a_failing_slot_command_lets_a_waiting_turn_work() {
+  one_slot 0; session
+  SLOTS_CMD="$T/bin/nothing" mail_turn
+  expect_contains "$(told)" "works on without it"
+  SLOTS_CMD="$T/bin/nothing" tool_call; expect_eq "$CODE [$OUT]" "0 []"
+}
+
+# The pane of a waiting agent, in herdr: what report-metadata was told, one call per line.
+shown() { cat "$T/herdr.log" 2>/dev/null; }
+# waits_until_freed: a session waits for the only slot, which is given back once the pane has shown the wait twice.
+waits_until_freed() {
+  session; hook UserPromptSubmit; local first=$SLOTS_OWNER_PID
+  export HERDR_PANE_ID=p1; session
+  (SLOTS_WAIT_S=30 SLOTS_POLL_S=0.2 hook UserPromptSubmit "$MAIL"; echo "$OUT" >"$T/waited") & local waiter=$!
+  for _ in $(seq 100); do [ "$(shown | wc -l)" -ge 2 ] && break; sleep 0.1; done
+  SLOTS_OWNER_PID=$first hook Stop "$(tasks)"
+  wait "$waiter"; OUT=$(cat "$T/waited")
+}
+
+test_a_waiting_agents_pane_shows_how_many_are_ahead_until_the_wait_ends() {
+  one_slot; waits_until_freed
+  local first; first=$(shown | head -1)
+  expect_contains "$first" "pane report-metadata --source pb-slot"
+  expect_contains "$first" "--state-label working=waits for an agent slot (0 ahead)"
+  expect_contains "$first" "--ttl-ms 10200 p1"
+  [ "$(shown | grep -c -- --state-label)" -ge 2 ] || fail "not refreshed: $(shown)"
+  expect_contains "$(shown | tail -1)" "--clear-state-labels p1"
+  expect_eq "$(agents_used)" 1
+}
+
+test_a_stopped_wait_clears_the_pane() {
+  one_slot; session; hook UserPromptSubmit
+  export HERDR_PANE_ID=p1; session
+  local input; input=$(jq -nc --arg cwd "$PWD" --argjson mail "$MAIL" '{hook_event_name: "UserPromptSubmit", session_id: "s", cwd: $cwd} + $mail')
+  SLOTS_WAIT_S=30 SLOTS_POLL_S=0.2 bash "$REPO/plugins/pb/skills/herr-nilsson/slot-hook.sh" <<<"$input" & local waiter=$!
+  for _ in $(seq 100); do [ -s "$T/herdr.log" ] && break; sleep 0.1; done
+  kill -TERM "$waiter"; wait "$waiter"
+  expect_contains "$(shown | tail -1)" "--clear-state-labels p1"
+}
+
+test_a_failing_herdr_changes_nothing_about_a_wait_and_a_free_slot_shows_nothing() {
+  one_slot; touch "$T/herdr-fails"; waits_until_freed
+  expect_contains "$(told)" "for a slot: waits for an agent slot (0 ahead)"
+  expect_eq "$(agents_used)$(lined_up)" 1
+  rm "$T/herdr.log"; hook Stop "$(tasks)"; hook UserPromptSubmit "$MAIL"
+  expect_eq "[$OUT] [$(shown)]" "[] []"
+}
+
+test_no_test_reaches_this_machines_slots_unless_it_asks() {
+  [[ $XDG_STATE_HOME == "$T"/* && $XDG_CONFIG_HOME == "$T"/* ]] || fail "state $XDG_STATE_HOME, config $XDG_CONFIG_HOME"
 }
 
 test_pause_prints_the_reason_in_the_repos_standing_orders() {
@@ -480,5 +725,5 @@ test_status_says_when_new_work_is_paused_and_what_cannot_be_read() {
   mkdir -p "$T/home/.claude/herr-nilsson"
   printf -- '- pause: release freeze\n' >"$T/home/.claude/herr-nilsson/o_r.orders.md"
   slots status --json
-  expect_eq "$CODE $(jq -c '[.paused, .unfinishedSpecs, .agent]' <<<"$OUT")" '0 ["release freeze",{"used":null,"limit":10},{"total":12}]'
+  expect_eq "$CODE $(jq -c '[.paused, .unfinishedSpecs, .agent]' <<<"$OUT")" '0 ["release freeze",{"used":null,"limit":10},{"used":0,"total":12}]'
 }
