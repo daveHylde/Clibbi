@@ -1,16 +1,21 @@
 #!/usr/bin/env bash
 # Ready gate: decides what happens to a PR its author reports ready, without a model.
 #   ready-gate.sh [--yes] <pr>
-# Run from the repo's checkout. --yes is the user's override of the merge mode (tingfinn's `e`); it never passes
-# needs-human or a PR that is not ready. One stdout line, its first word the outcome, and an exit code:
+# Run from the repo's checkout. --yes is the user's override of the merge mode and of a hold (tingfinn's `e`); it never
+# passes needs-human or a PR that is not ready. One stdout line, its first word the outcome, and an exit code:
 #   0 queued #N      CI green, no unresolved thread, the mode allows it: `gh pr merge <N> --squash --auto` ran
 #   1 not-ready #N   lists the failing, pending or missing CI runs (ci-green.sh) and the unresolved thread count
 #   3 decide #N      mailed herr-nilsson-<repo> `decide: merge #N? …`: mode none, or safe-only and a risky path
 #   4 verify #N      the PR, its spec issue (branch spec/<n>-…) or an issue it closes has needs-human:
 #                    run the verify round; nothing is queued, whatever the mode
-#   2                bad arguments, or gh, the queue or the mail failed
+#   5 held #N        a `- hold: <path globs> <reason>` line in herr-nilsson's standing orders covers a file the PR
+#                    touches, or the files cannot all be listed; nothing is queued, whatever the mode
+#   2                bad arguments, or gh, the queue or the mail failed, or the standing orders cannot be read
 # The merge mode is merge_mode.mode in ~/.claude/herr-nilsson/<owner_repo>.decisions.json; no file or no mode reads
 # as none. safe-only's risky paths are built in (risky below); deleted public API is not detected.
+# The standing orders are <owner_repo>.orders.md beside it. A hold's globs are its leading words that look like paths
+# (a `/`, `*`, `?` or `.` before a name); `*` crosses `/`, a directory covers what is in it, brackets are literal. A
+# hold with no glob, or with one in syntax the gate does not read, holds every PR.
 set -uo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 mail="$here/../herr-nilsson/mail.sh"
@@ -39,6 +44,26 @@ risky() {
     *[Aa]uth*|*[Ss]ecret*|*[Cc]redential*|*[Pp]assword*|*.env|*.env.*|*.pem|*.key) ;;    # auth, secrets
     *) return 1 ;;
   esac
+}
+
+# covers HOLD FILES: exit 0 when the hold (the text after `- hold:`) covers one of FILES, one path a line
+covers() {
+  local words word f re res=()
+  read -ra words <<<"${1//\`/}"
+  for word in "${words[@]}"; do
+    word=${word%[,:;]}
+    [[ $word == */* || $word == *[*?]* || $word =~ \.[^.] ]] || break
+    word=${word#./} word=${word#/} word=${word%/}
+    # Braces, a comma list, escapes and quotes would match nothing: hold every PR rather than let one through.
+    [[ -n $word && $word != *[{},\;\\\"\']* ]] || return 0
+    re=$(sed -e 's/[].[^$+(){}|]/\\&/g' -e 's|\*\*/|\x01|g' -e 's/\*\**/.*/g' -e 's/?/./g' -e 's|\x01|(.*/)?|g' <<<"$word")
+    res+=("^$re(/.*)?\$")
+  done
+  [ ${#res[@]} -gt 0 ] || return 0
+  while read -r f; do
+    for re in "${res[@]}"; do [[ $f =~ $re ]] && return 0; done
+  done <<<"$2"
+  return 1
 }
 
 repo=$(gh repo view --json nameWithOwner -q .nameWithOwner) && [ -n "$repo" ] || { echo "not a GitHub repo checkout" >&2; exit 2; }
@@ -79,7 +104,29 @@ if [ -n "$flagged" ]; then
   exit 4
 fi
 
-decisions="$HOME/.claude/herr-nilsson/${repo//\//_}.decisions.json"
+board="$HOME/.claude/herr-nilsson/${repo//\//_}"
+decisions=$board.decisions.json
+# Holds: the user's standing orders, which only --yes lifts.
+if [ $yes = 0 ] && [ -e "$board.orders.md" ]; then
+  holds=$(sed -nE 's/^[[:space:]]*[-*] *hold:/hold:/p' "$board.orders.md") || { echo "cannot read the standing orders" >&2; exit 2; }
+  if [ -n "$holds" ]; then
+    # The PR's paths, a renamed file's old one too. A list that fails or is cut at GitHub's 3000 files may hide a
+    # held path: every hold then applies.
+    unlisted=""
+    if ! list=$(gh api --paginate "repos/$repo/pulls/$pr/files?per_page=100" --jq '.[] | [.filename, .previous_filename // empty] | @tsv'); then
+      unlisted="cannot list its files" list=""
+    elif [ "$(grep -c . <<<"$list")" -ge 3000 ]; then
+      unlisted="GitHub lists only its first 3000 files"
+    fi
+    files=$(tr '\t' '\n' <<<"$list")
+    while IFS= read -r hold; do
+      if [ -n "$unlisted" ] || covers "${hold#hold:}" "$files"; then
+        echo "held #$pr: $hold${unlisted:+ ($unlisted)}; nothing was queued"
+        exit 5
+      fi
+    done <<<"$holds"
+  fi
+fi
 mode=$(jq -r '.merge_mode.mode // "none"' "$decisions" 2>/dev/null) || mode=none
 ask=""
 if [ $yes = 0 ]; then

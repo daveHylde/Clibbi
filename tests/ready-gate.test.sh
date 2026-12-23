@@ -4,7 +4,7 @@ GATE="$REPO/plugins/pb/skills/merge-train/ready-gate.sh"
 GREEN="$REPO/plugins/pb/skills/merge-train/ci-green.sh"
 
 # A fake gh answering from $T/gh: view-N.json, runs.json, threads (the unresolved count), issue-N.json, diff-N,
-# applying -q as gh does and logging every call to $T/gh.log. A fake herdr logs to $T/herdr.log.
+# files-N.json (the REST file list), applying -q and --jq as gh does and logging every call to $T/gh.log. A fake herdr logs to $T/herdr.log.
 setup_gate() {
   mkdir -p "$T/bin" "$T/gh" "$T/.claude/herr-nilsson"
   echo 0 >"$T/gh/threads"
@@ -13,12 +13,13 @@ setup_gate() {
 echo "$*" >>"$T/gh.log"
 q=. f=""
 args=("$@")
-for i in "${!args[@]}"; do [ "${args[$i]}" = -q ] && q=${args[$((i + 1))]}; done
+for i in "${!args[@]}"; do [[ ${args[$i]} == @(-q|--jq) ]] && q=${args[$((i + 1))]}; done
 case "$1 $2" in
   "repo view") echo "${GH_REPO_NAME:-o/R}"; exit 0 ;;
   "pr view") f="view-$3.json" ;;
   "run list") f=runs.json ;;
   "api graphql") cat "$T/gh/threads"; exit 0 ;;
+  "api --paginate") n=${3#*/pulls/}; f="files-${n%%/*}.json"; [ -f "$T/gh/$f" ] || exit 1 ;;
   "issue view") f="issue-$3.json" ;;
   "pr diff") cat "$T/gh/diff-$3" 2>/dev/null; exit 0 ;;
   *) exit 0 ;;
@@ -102,6 +103,111 @@ test_bad_arguments_exit_2() {
   setup_gate
   gate
   [ "$CODE" = 2 ] || fail "exit $CODE"
+}
+
+# orders LINE...: herr-nilsson's standing orders, one line each
+orders() { printf '%s\n' "$@" >"$T/.claude/herr-nilsson/o_R.orders.md"; }
+touches() { jq -n '[$ARGS.positional[] | {filename: .}]' --args "$@" >"$T/gh/files-7.json"; } # touches PATH...
+ready() { setup_gate; view 7; runs completed/success; mode all; }
+queued() { grep -q 'pr merge' "$T/gh.log"; }
+
+test_a_held_path_holds_the_pr_and_prints_the_reason() {
+  ready; touches docs/a.md infra/prod/main.tf
+  orders '- rule: hold: is a word here too' '- hold: infra/** k8s/** no applies before the release'
+  for m in all none safe-only; do
+    mode $m
+    gate 7
+    [ "$CODE" = 5 ] || fail "exit $CODE under $m: $OUT"
+    [[ $OUT == "held #7: "*"no applies before the release"* ]] || fail "output: $OUT"
+  done
+  queued && fail "queued a held PR"
+  [ ! -s "$T/herdr.log" ] || fail "mailed: $(cat "$T/herdr.log")"
+}
+
+test_a_hold_leaves_other_paths_alone() {
+  ready; touches apps/website/a.ts oldmigrations/1.sql
+  orders '- hold: apps/web/ frozen' '- hold: **/migrations/ frozen'
+  gate 7
+  [ "$CODE" = 0 ] || fail "exit $CODE: $OUT"
+  queued || fail "not queued"
+}
+
+test_hold_globs_cover_directories_any_depth_and_single_files() {
+  ready
+  while read -r file globs; do
+    orders "- hold: $globs waits"
+    touches "$file"
+    gate 7
+    [ "$CODE" = 5 ] || fail "'$globs' did not hold $file ($CODE): $OUT"
+  done <<'EOF2'
+apps/web/src/a.ts apps/web/
+apps/web/src/a.ts apps/web
+a/deep/main.tf *.tf
+main.tf **/*.tf
+infra/main.tf infra/**/main.tf
+migrations/1.sql **/migrations/
+infra/a.tf /infra/**
+infra/a.tf ./infra/
+infra/a.tf docs/**, infra/**:
+app/[slug]/page.tsx app/[slug]/**
+apps/web/app/(auth)/page.tsx apps/web/**/(auth)/**
+bun.lock docs/** `bun.lock`
+.env .env
+EOF2
+}
+
+test_a_hold_covers_where_a_renamed_file_came_from() {
+  ready; orders '- hold: infra/** no applies'
+  echo '[{"filename":"docs/main.tf","previous_filename":"infra/main.tf"}]' >"$T/gh/files-7.json"
+  gate 7
+  [ "$CODE" = 5 ] || fail "exit $CODE: $OUT"
+}
+
+test_a_hold_without_a_path_holds_every_pr() {
+  ready; touches docs/a.md
+  for line in 'everything until the release is out' '' '{infra,k8s}/** frozen' 'infra/**,k8s/** frozen' '"infra/**" frozen' '/ frozen'; do
+    orders "- hold: $line"
+    gate 7
+    [ "$CODE" = 5 ] || fail "'$line' let #7 through ($CODE): $OUT"
+  done
+}
+
+test_yes_overrides_a_hold() {
+  ready; touches infra/a.tf; orders '- hold: infra/** no applies' '- hold: everything'
+  gate --yes 7
+  [ "$CODE" = 0 ] || fail "exit $CODE: $OUT"
+  queued || fail "not queued"
+}
+
+test_a_path_hold_applies_when_the_files_cannot_all_be_listed() {
+  ready; orders '- hold: infra/** no applies'
+  gate 7 # no files-7.json: the listing fails
+  [ "$CODE" = 5 ] || fail "exit $CODE with no file list: $OUT"
+  expect_contains "$OUT" "cannot list"
+  jq -n '[range(3000) | {filename: "docs/\(.).md"}]' >"$T/gh/files-7.json"
+  gate 7
+  [ "$CODE" = 5 ] || fail "exit $CODE at 3000 files: $OUT"
+  expect_contains "$OUT" "3000"
+  queued && fail "queued a held PR"
+  jq -n '[range(2999) | {filename: "docs/\(.).md"}]' >"$T/gh/files-7.json"
+  gate 7
+  [ "$CODE" = 0 ] || fail "exit $CODE at 2999 files: $OUT"
+}
+
+test_orders_without_a_hold_hold_nothing_and_list_no_files() {
+  ready; orders '- rule: be kind' '- pause: hold: not a hold line'
+  gate 7
+  [ "$CODE" = 0 ] || fail "exit $CODE: $OUT"
+  grep -q '/files' "$T/gh.log" && fail "listed files with no hold"
+  true
+}
+
+test_unreadable_standing_orders_stop_the_gate() {
+  ready; mkdir "$T/.claude/herr-nilsson/o_R.orders.md"
+  gate 7
+  [ "$CODE" = 2 ] || fail "exit $CODE: $OUT"
+  queued && fail "queued"
+  true
 }
 
 green() { OUT=$(T="$T" PATH="$T/bin:$PATH" bash "$GREEN" "$@" 2>&1); CODE=$?; }

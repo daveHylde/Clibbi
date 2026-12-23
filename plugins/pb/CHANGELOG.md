@@ -14,6 +14,9 @@
 - `ci-watch.sh` reports for the PR's current head: it names it in `ci-<pr>.head`, starts over when the head moves,
   is green only when every check and run has finished, and the newest watch of a PR owns the result.
   `--wait` exits 3 with the reason when the result cannot be used.
+- Path holds: a `- hold: <path globs> <reason>` line in herr-nilsson's standing orders makes the ready gate exit 5
+  with `held #N` for a PR touching those paths (every PR without a path, or when its files cannot all be listed).
+  `--yes` lifts it.
 
 ## 0.34.1 - 2026-12-23
 
