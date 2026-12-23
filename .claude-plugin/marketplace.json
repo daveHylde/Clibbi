@@ -28,7 +28,7 @@
     {
       "name": "pb",
       "source": "./plugins/pb",
-      "description": "/shippediduda ships PRs (green|auto|draft); spec-branch, spec-owner, catch, spec-n-ticket, context7-mcp and Matt Pocock's skills (forked, 40)"
+      "description": "/shippediduda ships PRs (green|auto|draft) and cleans up after them (cleanup); spec-branch, spec-owner, catch, spec-n-ticket, context7-mcp and Matt Pocock's skills (forked, 40)"
     },
     {
       "name": "style",

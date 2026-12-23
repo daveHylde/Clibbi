@@ -28,8 +28,35 @@ test_shippediduda_hands_review_to_the_done_gate_and_bounds_its_loop() {
   grep -q 'sixth round overall' "$f" || fail "shippediduda lacks the overall bound"
   grep -q '.claude/skills/shippediduda/SKILL.md' "$f" || fail "shippediduda lacks the local-wins override"
   grep -q -- '--match-head-commit' "$f" || fail "shippediduda does not merge on one head SHA"
-  grep -q 'wt remove' "$f" || fail "shippediduda does not remove the worktree with wt"
   if grep -qiE 'pibbi|verify_gate' "$f"; then fail "shippediduda refers back to Pibbi"; fi
+}
+
+test_shippediduda_cleanup_mode_alone_removes_a_merged_pr_worktree() {
+  local f="$SKILLS/shippediduda/SKILL.md" c="$SKILLS/shippediduda/CLEANUP.md" flat
+  grep -qF '[green|auto|draft|cleanup] [#PR]' "$f" || fail "shippediduda does not take cleanup [#PR]"
+  grep -qF '](CLEANUP.md)' "$f" || fail "shippediduda does not link CLEANUP.md"
+  if grep -qF 'wt remove' "$f"; then fail "shippediduda removes the worktree outside cleanup"; fi
+  flat=$(tr '\n' ' ' <"$c" | tr -s ' ')
+  grep -qF "current branch's PR" <<<"$flat" || fail "cleanup does not default to the current branch's PR"
+  grep -qF 'wt remove' <<<"$flat" || fail "cleanup does not remove the worktree with wt"
+  grep -qF 'only the dev servers and watchers this session started' <<<"$flat" || fail "cleanup stops others' processes"
+  grep -qF 'remove nothing and give the reason' <<<"$flat" || fail "cleanup does not stop with a reason"
+  for s in 'not `MERGED`' 'Uncommitted' 'Unmerged' 'Not its own'; do
+    grep -qF "$s" <<<"$flat" || fail "cleanup does not keep on: $s"
+  done
+}
+
+test_shippediduda_failures_are_linked_from_where_they_occur() {
+  local f="$SKILLS/shippediduda/SKILL.md" d="$SKILLS/shippediduda/FAILURES.md" a flat
+  for a in checks conflicts ci merge-gate merge; do
+    grep -qF "](FAILURES.md#$a)" "$f" || fail "shippediduda does not link FAILURES.md#$a"
+    sed -n 's/^## //p' "$d" | tr 'A-Z ' 'a-z-' | grep -qx "$a" || fail "FAILURES.md has no $a section"
+  done
+  flat=$(tr '\n' ' ' <"$d" | tr -s ' ')
+  for a in 'never skip, disable or loosen' 'ask before widening the PR' 'rather than aborting' '--log-failed' \
+    '`BEHIND` or `DIRTY`' 'base branch policy prohibits' 'squash not allowed' 'match-head-commit'; do
+    grep -qF -- "$a" <<<"$flat" || fail "FAILURES.md lost: $a"
+  done
 }
 
 test_spec_n_ticket_stops_on_cancel_at_the_spec_step() {

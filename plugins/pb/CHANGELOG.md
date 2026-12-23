@@ -25,6 +25,9 @@
   `owners`, which the train reads first; a PR with no recorded owner goes to a `spec/<n>-…` branch's claimed
   `spec<n>-owner` inbox; and a PR the ready gate queued is reported once even when it merges before the train's
   next poll.
+- `/pb:shippediduda cleanup [#PR]` removes a merged PR's worktree, branch and the dev servers the session started, and
+  keeps anything unmerged, uncommitted or not its own, with the reason. `auto` no longer removes the worktree.
+- The ship skill's failure handling moved to `FAILURES.md`, read only when a step fails.
 
 ## 0.35.0 - 2026-12-23
 

@@ -1,7 +1,7 @@
 ---
 name: shippediduda
-description: "Ship it: ready PR, green checks, feedback handled, squash-merge, cleanup — or a named blocker. Modes: green|auto|draft."
-argument-hint: "[green|auto|draft] [#PR] [extra guidance]"
+description: "Ship it: ready PR, green checks, feedback handled, squash-merge — or a named blocker. Modes: green|auto|draft|cleanup."
+argument-hint: "[green|auto|draft|cleanup] [#PR] [extra guidance]"
 disable-model-invocation: true
 ---
 
@@ -16,23 +16,24 @@ the repo identity comes from the origin remote, never from anything written here
 
 ## Arguments and modes
 
-`/shippediduda [green|auto|draft] [#PR] [extra guidance]`
+`/shippediduda [green|auto|draft|cleanup] [#PR] [extra guidance]`
 
-- **Mode** is the first word only when it is exactly `green`, `auto` or `draft`; otherwise the mode is `green`.
+- **Mode** is the first word only when it is exactly `green`, `auto`, `draft` or `cleanup`; otherwise the mode is `green`.
 - **PR**: the next word (the first, when no mode was given), when it is `#123` or a bare number, picks an existing PR,
   whoever authored it. Without one, the current branch's open PR is the existing PR; with none, this run opens a new one.
 - **Guidance**: every remaining word.
 
-| Mode    | Runs       | Ends                                                                                        |
-| ------- | ---------- | ------------------------------------------------------------------------------------------- |
-| `green` | steps 1–8  | a ready PR: all checks green, feedback handled, every thread resolved or a named blocker      |
-| `draft` | steps 1–7  | a draft PR pushed (an existing PR keeps its draft/ready state); no waits                      |
-| `auto`  | steps 1–10 | the PR squash-merged, its issues closed, the worktree removed — or a named blocker            |
+| Mode      | Runs       | Ends                                                                                   |
+| --------- | ---------- | -------------------------------------------------------------------------------------- |
+| `green`   | steps 1–8  | a ready PR: all checks green, feedback handled, every thread resolved or a named blocker |
+| `draft`   | steps 1–7  | a draft PR pushed (an existing PR keeps its draft/ready state); no waits                 |
+| `auto`    | steps 1–10 | the PR squash-merged and its issues closed, the worktree kept — or a named blocker       |
+| `cleanup` | step 11    | a merged PR's worktree, branch and dev servers removed, or kept with a reason            |
 
 **Invoking `/shippediduda` is the explicit shipping request.** It authorizes the commit, the push, the PR, and everything
 step 8 does to bring it green: fix commits and pushes, merging the default branch into the branch, review replies,
-resolving review threads. `auto` adds squash-merging this PR, closing its issues (step 10) and removing its local
-worktree and branch. Naming an existing PR authorizes all of that on it, merge included. Merging `<default>` in is
+resolving review threads. `auto` adds squash-merging this PR and closing its issues (step 10). Removing the worktree,
+its branch and dev servers belongs to `cleanup` alone. Naming an existing PR authorizes all of that on it, merge included. Merging `<default>` in is
 authorized; rebasing and force-pushing are not. Deployment is never authorized, nor are production changes or any other
 PR.
 
@@ -88,8 +89,7 @@ the review comes when the PR is shipped green or auto. The repo's own docs (its 
 scripts) say which checks cover the change.
 
 1. **Checks.** Run the tests covering the change plus the affected lint/build (or `/verify`, the done gate's check).
-   On failure, fix the root cause and rerun until green; never skip, disable or loosen a check to get there. Write
-   the PR body while the slow ones run.
+   Write the PR body while the slow ones run. A failing one: [checks](FAILURES.md#checks).
 2. **Code review.** Once green, commit the task's paths (steps 2, 3 and 6), then end your reply with this line on
    its own:
 
@@ -104,9 +104,7 @@ scripts) say which checks cover the change.
    branch, so when `/code-review` already spent it, `CODE REVIEW` only re-runs the check. A NOT VERIFIED result, or the
    gate handing over after its round limit, stops the run with that as the named blocker; nothing is pushed.
 
-The gate passes when the check is green and no real finding is open. A failure outside this task's scope (broken
-`<default>`, unrelated flaky test, missing local service) is still fixed, in its own commit, when the fix is small and
-clearly correct; otherwise ask before widening the PR.
+The gate passes when the check is green and no real finding is open.
 
 ## 5. Find the issues this closes
 
@@ -133,9 +131,8 @@ refactors go elsewhere.
 
 **Merge `<default>` first** on an existing PR in green or auto (draft mode on another existing PR pushes without it,
 and the PR shows any conflict): `git fetch origin <default> && git merge origin/<default>`. A published branch keeps
-its history, so merge rather than rebase. Resolve conflicts keeping both sides' intent — no refactors, formatting
-sweeps or renames; regenerate lockfiles and generated files rather than hand-merging them — and finish the merge
-rather than aborting it. A branch that conflicts with latest `<default>` is never pushed. Right before pushing,
+its history, so merge rather than rebase. A conflict: [conflicts](FAILURES.md#conflicts). A branch that conflicts with
+latest `<default>` is never pushed. Right before pushing,
 `git fetch origin <default> && git merge-base --is-ancestor origin/<default> HEAD`; if it fails, `<default>` moved:
 merge again.
 
@@ -146,7 +143,7 @@ Then push and:
 - **Existing PR**: update the body with `gh pr edit <n> --body-file …` when this run changed what it says. In green
   and auto, a draft is marked ready with `gh pr ready <n>`; draft mode leaves its state as it is.
 
-**Draft mode ends here**: go to step 11.
+**Draft mode ends here**: go to step 12.
 
 ### The PR body
 
@@ -173,8 +170,7 @@ or a subagent where you can; each is one bounded wait, never a polling loop of t
    Start it detached, `env -u HERDR_PANE_ID setsid nohup <skill dir>/../herr-nilsson/ci-watch.sh <n>
    >/dev/null 2>&1 &`, then run `<skill dir>/../herr-nilsson/ci-watch.sh --wait <n> 2400` as a background Bash
    (`run_in_background`); its exit prints the code and gh's errors. Never a sleep or
-   watch loop across turns. On a failure, read the failed job log (`gh run view <run> --log-failed`), fix the cause locally, commit, push, and
-   wait again.
+   watch loop across turns. Anything but green: [CI](FAILURES.md#ci).
 2. **Collect every comment.** Reviewers leave feedback in four places; a missed one is how threads stay unresolved:
    - top-level PR comments: `gh pr view <n> --comments`;
    - inline review comments: `gh api repos/{owner}/{repo}/pulls/<n>/comments --paginate`;
@@ -219,7 +215,7 @@ or a subagent where you can; each is one bounded wait, never a polling loop of t
 5. **Prove it.** Re-run the thread query: the count of `isResolved: false` threads is zero apart from named blockers,
    otherwise back to 3. Then one CI wait (1) after the last push.
 
-Each pass through 1–5 is a round under **Bound the loop**. **Green mode ends here**: go to step 11.
+Each pass through 1–5 is a round under **Bound the loop**. **Green mode ends here**: go to step 12.
 
 ## 9. Check the merge gate (auto)
 
@@ -233,24 +229,11 @@ Re-check right before merging; a reviewer or CI may have moved since step 8. Eve
 - **No unhandled feedback**: re-collect comments and reviews (8.2); `reviewDecision` is not `CHANGES_REQUESTED`.
 - `mergeable` is `MERGEABLE` and `mergeStateStatus` is `CLEAN` or `HAS_HOOKS`.
 
-When a line fails, act and check the gate again:
-
-| Gate state                                           | Action                                                      |
-| ---------------------------------------------------- | ----------------------------------------------------------- |
-| CI pending                                           | one bounded wait (8.1)                                      |
-| CI failing, or `UNSTABLE`                            | 8.1                                                         |
-| New comments, unresolved threads                     | 8.2–8.5                                                     |
-| `BEHIND` or `DIRTY`                                  | step 7's merge of `<default>`, push, one CI wait            |
-| `UNKNOWN` (GitHub still computing)                   | re-query after a minute; still unknown after 5 is a blocker |
-| `BLOCKED` (required approval or rule you can't meet) | blocker                                                     |
-| A decision only the user can make                    | blocker: leave the thread unresolved                        |
-
-A merge refused with "base branch policy prohibits the merge" is first a required check still pending on the
-head: re-check CI (8.1) before reading it as a review rule.
+When a line fails, act on it by [merge gate](FAILURES.md#merge-gate) and check the gate again.
 
 Each gate round counts under **Bound the loop**. Done when every gate line holds for one head SHA.
 
-## 10. Merge and clean up (auto)
+## 10. Merge (auto)
 
 1. **Merge.**
 
@@ -258,10 +241,9 @@ Each gate round counts under **Bound the loop**. Done when every gate line holds
    gh pr merge <n> --squash --match-head-commit <headRefOid>
    ```
 
-   When the repo disallows squash (`gh repo view --json squashMergeAllowed`), stop with "squash not allowed" as the
-   named blocker. `--match-head-commit` makes GitHub refuse the merge when a push landed after the gate check; on that
-   refusal go back to step 9 (a gate round). Leave out `--delete-branch`: it would check out `<default>` in the main
-   checkout, which is already there. Done when `gh pr view <n> --json state,mergeCommit` shows `MERGED`.
+   `--match-head-commit` makes GitHub refuse the merge when a push landed after the gate check. Leave out
+   `--delete-branch`: it would check out `<default>` in the main checkout, which is already there. A refused merge:
+   [merge](FAILURES.md#merge). Done when `gh pr view <n> --json state,mergeCommit` shows `MERGED`.
 
 2. **Issues.** Every issue in `gh pr view <n> --json closingIssuesReferences` is closed: confirm with
    `gh issue view <N> --json state`, and close one GitHub left open with
@@ -269,16 +251,18 @@ Each gate round counts under **Bound the loop**. Done when every gate line holds
    (`Part of #N`, a bare `#N`) is closed the same way only when this merge fully resolves it; otherwise it gets a
    progress comment naming the merge commit and what remains.
 3. **Main checkout.** Find it with `git worktree list` (first entry). When it is clean and on `<default>`,
-   `git -C <main checkout> pull --ff-only`; otherwise leave it and say so.
-4. **Worktree.** Stop the dev servers and watchers this session started from the worktree, by their PIDs. When the
-   worktree has uncommitted changes that are not this task's, or commits missing from the merged head
-   (`git log --oneline <headRefOid>..HEAD` is not empty), keep it and report why. Otherwise, from the main checkout,
-   `wt remove <branch>`: it deletes the branch once its changes are in `<default>`, squash merges included. Then follow any post-merge step the repo's or user's `AGENTS.md` requires (rebuilding a local binary, say).
+   `git -C <main checkout> pull --ff-only`; otherwise leave it and say so. Then follow any post-merge step the repo's or
+   user's `AGENTS.md` requires (rebuilding a local binary, say).
 
-Done when the PR is merged, every issue is closed or commented as above, and the worktree is removed or kept with a
-reason.
+The worktree, its branch and dev servers stay until `cleanup`.
 
-## 11. Report
+Done when the PR is merged and every issue is closed or commented as above.
+
+## 11. Clean up (cleanup)
+
+`cleanup` runs this step and the report, nothing else: follow [CLEANUP.md](CLEANUP.md).
+
+## 12. Report
 
 - the PR URL and mode; in auto, the merge commit, or the blocker that stopped the merge with what was tried and the
   next step;
@@ -290,4 +274,6 @@ reason.
 - the checks that ran (each failure and its fix, and any that did not run) and the final CI result, or CI pending in
   draft mode;
 - the unresolved-thread count and any blocker;
-- in auto, the main checkout fast-forward and the worktree removal, or why either was skipped.
+- in auto, the main checkout fast-forward, or why it was skipped, and that the worktree stays until
+  `/pb:shippediduda cleanup #<n>`;
+- in cleanup, what was removed, and what was kept with the reason for each.
