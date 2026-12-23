@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.36.0 - 2026-12-23
+
+- A spec holds its spec slot only while its session or a subagent works, and for 2 minutes after. New hooks
+  (`herr-nilsson/slot-hook.sh`) record that; a failing slot command leaves the session working.
+- A spec that starts a subagent with no slot free waits (the call is held, then refused with the reason, to be made
+  again) and goes before a new plan item.
+- `unfinishedSpecs` limits the specs begun and not finished (a `spec/<n>-` branch whose PR is not merged or closed). At
+  the limit only a spec that blocks a started one starts. When they cannot be counted (`gh`), no new spec starts.
+- Which spec a session works for is `PB_SPEC`, set by the dispatcher and `spec-owner` on their tabs, else its herdr name.
+- `slots.mts`: new `report` and `gate`, `claim spec --started`, and `status` gives the unfinished specs used.
+
 ## 0.35.0 - 2026-12-23
 
 - The dispatcher fills every free spec slot each round, not one start a round, and only slots and the pause line hold

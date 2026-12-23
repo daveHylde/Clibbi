@@ -1,10 +1,31 @@
 {
   "hooks": {
+    "UserPromptSubmit": [
+      { "hooks": [ { "type": "command", "command": "bash", "args": ["${CLAUDE_PLUGIN_ROOT}/skills/herr-nilsson/slot-hook.sh"], "timeout": 10} ]}
+    ],
+    "PreToolUse": [
+      { "matcher": "Agent|Workflow|SendMessage", "hooks": [ { "type": "command", "command": "bash", "args": ["${CLAUDE_PLUGIN_ROOT}/skills/herr-nilsson/slot-hook.sh"], "timeout": 600, "statusMessage": "Waiting for a spec slot, if none is free" } ]}
+    ],
+    "SubagentStart": [
+      { "hooks": [ { "type": "command", "command": "bash", "args": ["${CLAUDE_PLUGIN_ROOT}/skills/herr-nilsson/slot-hook.sh"], "timeout": 10} ]}
+    ],
+    "SubagentStop": [
+      { "hooks": [ { "type": "command", "command": "bash", "args": ["${CLAUDE_PLUGIN_ROOT}/skills/herr-nilsson/slot-hook.sh"], "timeout": 10} ]}
+    ],
     "Stop": [
-      { "hooks": [ { "type": "command", "command": "bash \"${CLAUDE_PLUGIN_ROOT}/skills/herr-nilsson/mail.sh\" stop-hook", "timeout": 10 } ] }
+      { "hooks": [ { "type": "command", "command": "bash \"${CLAUDE_PLUGIN_ROOT}/skills/herr-nilsson/mail.sh\" stop-hook", "timeout": 10}, { "type": "command", "command": "bash", "args": ["${CLAUDE_PLUGIN_ROOT}/skills/herr-nilsson/slot-hook.sh"], "timeout": 10} ]}
+    ],
+    "StopFailure": [
+      { "hooks": [ { "type": "command", "command": "bash", "args": ["${CLAUDE_PLUGIN_ROOT}/skills/herr-nilsson/slot-hook.sh"], "timeout": 10} ]}
+    ],
+    "Interrupt": [
+      { "hooks": [ { "type": "command", "command": "bash", "args": ["${CLAUDE_PLUGIN_ROOT}/skills/herr-nilsson/slot-hook.sh"], "timeout": 10} ]}
+    ],
+    "SessionEnd": [
+      { "hooks": [ { "type": "command", "command": "bash", "args": ["${CLAUDE_PLUGIN_ROOT}/skills/herr-nilsson/slot-hook.sh"], "timeout": 10} ]}
     ],
     "SessionStart": [
-      { "matcher": "compact", "hooks": [ { "type": "command", "command": "bash \"${CLAUDE_PLUGIN_ROOT}/skills/herr-nilsson/mail.sh\" role-reminder", "timeout": 10 } ] }
+      { "matcher": "compact", "hooks": [ { "type": "command", "command": "bash \"${CLAUDE_PLUGIN_ROOT}/skills/herr-nilsson/mail.sh\" role-reminder", "timeout": 10} ]}
     ]
   }
 }

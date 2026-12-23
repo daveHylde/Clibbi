@@ -23,7 +23,7 @@ The right to one of a limited number of places on a machine. Work without a free
 _Avoid_: Slice, capacity, headroom
 
 **Spec slot**:
-A slot held by a spec while something in it works. For now that is a spec whose session herdr shows as working, and one claimed less than 2 minutes ago.
+A slot held by a spec while its session or one of its subagents works, and for 2 minutes after the last of them stopped or after it was claimed. A spec that wakes without starting a subagent takes none.
 _Avoid_: Session limit
 
 **Agent slot**:
