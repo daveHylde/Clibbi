@@ -1,12 +1,27 @@
 # Changelog
 
-## 0.40.0 - 2026-12-23
+## 0.41.0 - 2026-12-23
 
 - `spec-owner`: a ticket agent runs its final check in the foreground, or ends its turn only with a job that wakes it;
   in `subagents` mode the owner looks at a quiet one every 20 minutes (#171).
 - `spec-owner`: an owner started for herr-nilsson ends a turn only when something will wake it, and starts review
   fixes in the turn the findings arrive (#172).
 - `spec-owner`: each ticket agent has its own scratch folder, deleted once its ticket has landed (#173).
+
+## 0.40.0 - 2026-12-23
+
+- wizard: `wizard/wizard.sh` opens a wizard in its own herdr tab (a Sonnet session, the plan view and a shell) from a
+  brief and a plan. Its hook records the user's approval of the plan in the question dialog, tied to the plan's exact
+  content, and the script refuses every step without it.
+- wizard: command steps run in the shell pane, one at a time in the plan's order, while the session waits in the
+  background. A step is ticked only when its command and its verify pass; a failure stops the run.
+- wizard: the session that asks for a wizard names its mail inbox, and hears once how it ended (`wizard.sh finish
+  <outcome>`, or abort) or that its tab closed; mail to the wizard is held while a step runs (`mail.sh claim <name>
+  <hold file>`).
+- wizard: `wizard.sh list` shows each wizard's progress and state, `resume <slug>` opens a stopped one again and first
+  re-runs the last done step's verify, and `wait <step id>` waits again for a step whose wait was lost.
+- wizard: every skill uses this wizard and the template script is gone: the `wizard` skill (numbered steps outside
+  herdr), `spec-owner`'s verify wizard (`verdict: approve` or `verdict: reject: <notes>`) and user steps, `herr-nilsson`.
 
 ## 0.39.0 - 2026-12-23
 

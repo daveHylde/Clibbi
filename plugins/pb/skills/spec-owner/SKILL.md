@@ -38,7 +38,7 @@ this skill where they differ:
 - **Inbox first.** `<mail> claim <your name>`, with `<mail>` the kickoff's absolute `mail.sh` and `<your name>` your
   herdr agent name (`spec<id>-owner`), then keep exactly one `<mail> wait <your name>` running as a background Bash
   (`run_in_background`): when it exits, its output is your mail; start it again before you end the turn. Mail landing
-  while you work comes in through pb's Stop hook. Code (the ready gate, the merge train, your wizards' panes) and
+  while you work comes in through pb's Stop hook. Code (the ready gate, the merge train, your wizards) and
   herr-nilsson mail you there.
 - **Never address the user**: no `AskUserQuestion`, no question in the reply, no notification. You mail herr-nilsson
   only `decide:`, `waiting:`, `stuck:` and `done:`, as `<mail> send herr-nilsson-<repo> 'from <your name>: …'`:
@@ -72,63 +72,49 @@ this skill where they differ:
     there), mail herr-nilsson `done: spec <ref>: <what shipped, in two
     lines; PR #<pr>; anything left>`, then close your work tab last, `herdr tab close <your tab>`: it ends you.
 - **Verify wizard.** When the kickoff says `write a verify wizard`, or the spec issue is labelled `needs-human` (`<tingfinn> issue show <id>`, `labels`): label
-  the spec PR `needs-human` too when the issue has it, and before the first gate run write a wizard with the `wizard`
-  skill at `~/.claude/herr-nilsson/<owner_repo>.wizards/verify-<id>.sh` (create the directory; a reboot keeps it),
-  derived from the spec, the tickets and the diff, nothing invented: a short summary of what the spec changed; its
-  first stage shows the local env's URLs from `$VERIFY_URLS`; then one stage per acceptance criterion, visual checks
-  first: where to look (URL or route, screen, command, file), what to do, what the user should see; its last stage
-  asks approve or reject with notes and records `VERDICT=approve|reject`, `REASON=…` and `CHANGE=$VERIFY_CHANGE` with
-  `write_env`. `bash -n` it. A gate that says `verify` with no wizard written yet → write it now.
-- **Verify round.** When the gate says `verify`, the user checks the PR before it merges, in panes split off your own
-  tab, never in tabs of their own:
+  the spec PR `needs-human` too when the issue has it, and before the first gate run write the brief and plan of a
+  wizard (the `wizard` skill) as `~/.claude/herr-nilsson/<owner_repo>.wizards/verify-<id>.brief.md` and
+  `verify-<id>.plan.json` beside it (create the directory; a reboot keeps it), derived from the spec, the tickets and the
+  diff, nothing invented. A gate that says `verify` with none written yet → write them now.
+  - **Plan:** goal `Verify spec <id>`; `human` steps only for what the user looks at. First the local env's URLs, then
+    one step per acceptance criterion and action, visual checks first: where to look (URL or route, screen, command,
+    file), what to do, what the user should see. Each instruction ends "then type done, also when it looks wrong: you say
+    so at the end", so that a rejection never hangs on a failed step.
+  - **Brief:** a short summary of what the spec changed, and: "These steps are looking only. When every step is done or
+    skipped, ask with AskUserQuestion, header `Verdict`, options `Approve` and `Reject`, and for a rejection ask what is
+    wrong. Then `wizard.sh finish "verdict: approve"` or `wizard.sh finish "verdict: reject: <notes>"`."
+- **Verify round.** When the gate says `verify`, the user checks the PR before it merges:
   1. **Local env**, when the repo's `spin-up-local` supports another one at once (its ports and
      containers): `wt switch --no-cd --create --yes verify-<id> --base origin/<head branch>`, then the repo's `spin-up-local` skill
      there, anything it keeps running in a pane split off your tab
-     (`herdr pane split "$HERDR_PANE_ID" --direction right --cwd <verify worktree> --no-focus`). Note the URLs it serves.
-  2. **Wizard pane.** Split it off your tab, run the wizard there, mail herr-nilsson, then end your turn (`<w>` is
-     `~/.claude/herr-nilsson/<owner_repo>.wizards`, written out; `<change>` is the change id in the gate's `verify` line):
-
-     ```bash
-     pane=$(herdr pane split "$HERDR_PANE_ID" --direction down --cwd <verify worktree> --no-focus | jq -r .result.pane.pane_id)
-     herdr pane run "$pane" "VERIFY_URLS='<urls>' VERIFY_CHANGE=<change> ENV_FILE=<w>/verify-<id>.result bash -c 'r() { <mail> send <your name> \"from wizard verify-<id>: exit \$1\" >/dev/null 2>&1; exit \$1; }; trap \"r 129\" HUP; trap : INT; bash <w>/verify-<id>.sh; r \$?'"
-     <mail> send herr-nilsson-<repo> 'from <your name>: waiting: verify spec <ref> in tab <your tab>, <k> checks'
-     ```
-
-  3. **`from wizard verify-<id>: exit …`** in your inbox, a closed pane included (`exit 129`): close the pane if it is
-     still open (`herdr pane close <pane>`), then read `VERDICT`, `REASON` and `CHANGE` from `<w>/verify-<id>.result`.
-     - **approve** → remove `needs-human` from the spec issue and the PR (`<tingfinn> issue label <id> --remove
-       needs-human`, `gh pr edit <pr> --remove-label needs-human`; the gate passes only with both gone), run `<gate> --approved <CHANGE> <pr>` with
-       the id the user approved, never one from a later gate run (the gate keeps it, so a rerun needs no second round;
-       it is the merge-mode yes, not a yes past a hold), stop the env with the repo's `stop-local` skill and close its
-       pane, `wt remove -D verify-<id>`, delete the wizard and its result file, and mail herr-nilsson
-       `done: verify spec <ref>: approved`. The gate says `verify` instead → the PR is not what they checked: run a fresh
-       round from the new head.
-     - **No verdict** (stopped part-way: a closed pane, Ctrl-C) → the Wizard pane again, a fresh one, the env still up.
-     - **reject** → the label stays; `REASON` is fix work: mail herr-nilsson `done: verify spec <ref>: rejected,
-       fixing: <REASON>`, fix, update the wizard, and run the gate again: its `verify` starts a fresh round, the env
-       refreshed from the new head.
-- **User steps.** A step only the user can do (a secret, a dashboard setting, an approval) becomes a wizard in a pane
-  split off your own tab, never a tab of its own:
-  1. **Author** it through one `model: haiku` subagent, never yourself: it writes it with the `wizard` skill at
-     `/tmp/<your name>-<slug>.sh`, outside the repo, one stage per step in dependency order, each naming what it
-     unblocks, and skips the skill's confirm-the-stages question. Answers you need back (a check passed, a public ID)
-     go through `write_env` to the result file; secrets go only where they belong (`.env`, `gh secret`), never into the
-     result file, and you never read them. Cleanup a step leaves (shred a key backup, revoke a temporary token) is a
-     stage of its own that does it and checks it is gone. A wizard queries observability APIs itself (Grafana, logs,
-     metrics) and never asks the user to read a dashboard. It runs `bash -n` on the script before it returns.
-  2. **Launch** it, mail herr-nilsson, then end your turn:
-
-     ```bash
-     pane=$(herdr pane split "$HERDR_PANE_ID" --direction down --cwd <worktree> --env ENV_FILE=/tmp/<your name>-<slug>.env --no-focus | jq -r .result.pane.pane_id)
-     herdr pane run "$pane" "bash -c 'r() { <mail> send <your name> \"from wizard <slug>: exit \$1\" >/dev/null 2>&1; exit \$1; }; trap \"r 129\" HUP; trap : INT; bash /tmp/<your name>-<slug>.sh; r \$?'"
-     <mail> send herr-nilsson-<repo> 'from <your name>: waiting: <k> steps in tab <your tab>: <each step and what it unblocks>'
-     ```
-
-  3. **`from wizard <slug>: exit …`** in your inbox, a closed pane included (`exit 129`): close the pane if it is still
-     open (`herdr pane close <pane>`). `exit 0` → read the result file, check what you can yourself (`gh secret list`,
-     the PR's approvals, the page), delete both files, mail herr-nilsson `done: wizard <slug>: <what it unblocked>`
-     and carry on. Any other exit means stopped part-way: launch a wizard holding only the steps left, in a fresh
-     pane, never by sending keys to a pane the user may be typing in.
+     (`herdr pane split "$HERDR_PANE_ID" --direction right --cwd <verify worktree> --no-focus`). Note the URLs it serves
+     and write them into the plan.
+  2. **Start the wizard** from the verify worktree (without one, the integration worktree), with `<your name>` as its
+     inbox. Write the change id of the gate's `verify` line to `~/.claude/herr-nilsson/<owner_repo>.wizards/<slug>.change`:
+     it is what this wizard's verdict is about. Then
+     `<mail> send herr-nilsson-<repo> 'from <your name>: waiting: verify spec <ref> in tab wizard:<slug>, <k> checks'`
+     and end your turn.
+  3. **Its mail** (`wizard` § How it ends):
+     - `verdict: approve` → remove `needs-human` from the spec issue and the PR (`<tingfinn> issue label <id> --remove
+       needs-human`, `gh pr edit <pr> --remove-label needs-human`; the gate passes only with both gone), run
+       `<gate> --approved <change> <pr>` with the id in this wizard's `<slug>.change`, never one from a later gate run
+       (the gate keeps it, so a rerun needs no second round; it is the merge-mode yes, not a yes past a hold), stop the
+       env with the repo's `stop-local` skill and close its pane, close the wizard's tab, `wt remove -D verify-<id>`,
+       delete the brief, plan and `.change` file, and mail herr-nilsson `done: verify spec <ref>: approved`.
+       The gate says `verify` instead → the PR is not what they checked: run a fresh round from the new head.
+     - `verdict: reject: <notes>` → the label stays; the notes are fix work: mail herr-nilsson `done: verify spec <ref>:
+       rejected, fixing: <notes>`, close the wizard's tab, delete its `.change` file, fix, update the brief and
+       plan, and run the gate again: its `verify` starts a fresh round, the env refreshed from the new head.
+     - **`stopped:`** → no verdict: `wizard.sh resume <slug>`, the env still up.
+     - **`aborted:`** → no verdict: the label stays and the gate stays unrun. A reason naming a fault in the env or the
+       steps → fix it and start a new wizard. Any other → close the wizard's tab and mail herr-nilsson `decide: verify
+       spec <ref> was aborted: <reason>; options: start it again, leave the PR unmerged; I recommend <one>`.
+- **User steps.** A step only the user can do (a secret, a dashboard setting, an approval) becomes a wizard (the
+  `wizard` skill). Write its brief and plan yourself, in `/tmp` outside the repo, each step naming what it unblocks. Its
+  checks query observability APIs themselves (Grafana, logs, metrics) instead of asking the user to read a dashboard.
+  Start it with `<your name>` as its inbox, then `<mail> send herr-nilsson-<repo> 'from <your name>: waiting: <k> steps in tab wizard:<slug>: <each step and what it unblocks>'`
+  and end your turn. On `done: wizard <slug>: …`, after `wizard` § How it ends: delete the brief and plan, mail
+  herr-nilsson `done: wizard <slug>: <what it unblocked>` and carry on.
 - **CI waits.** Wait for the spec PR's checks as `spec-branch` § 4 says: `ci-watch.sh` started detached, then
   `ci-watch.sh --wait <pr> 2400` as a background Bash and end your turn; its exit wakes you. Never a sleep or watch
   loop across turns.

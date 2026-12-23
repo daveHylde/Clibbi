@@ -66,7 +66,7 @@
       "no other model pin unless the task demands that exact model"
     ],
     "body": [
-      "Dispatch each subagent on the least capable tier that fits: cheap `model: haiku` for routine work (status/CI checks, mail routing, codegen, renames, fixtures, `agents:Explore` lookups, wizard runs), standard `model: sonnet` for tickets, strong (no override, the session's model) for design, hard bugs and review.",
+      "Dispatch each subagent on the least capable tier that fits: cheap `model: haiku` for routine work (status/CI checks, mail routing, codegen, renames, fixtures, `agents:Explore` lookups), standard `model: sonnet` for tickets and wizard runs, strong (no override, the session's model) for design, hard bugs and review.",
       "No other model pin unless the task demands that exact model, saying why; leave `model:` unset in copied agent definitions."
     ]
   },
