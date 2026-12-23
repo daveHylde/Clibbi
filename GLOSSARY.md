@@ -35,3 +35,35 @@ How far an issue has come. Lowest to highest: `backlog`, `todo`, `in_progress`, 
 
 **Priority**:
 How much an issue matters: `critical`, `high`, `medium`, `low`, or none.
+
+**Slot**:
+The right to one of a limited number of places on a machine. Work without a free slot waits.
+_Avoid_: Slice, capacity, headroom
+
+**Spec slot**:
+A slot held by a spec while something in it works. For now that is a spec whose session herdr shows as working, and one claimed less than 2 minutes ago.
+_Avoid_: Session limit
+
+**Agent slot**:
+A slot held by one working agent, a main session or a subagent. An idle agent holds none.
+_Avoid_: Agent slice, worker
+
+**Heavy slot**:
+A slot held by one heavy job.
+_Avoid_: Heavy slice
+
+**Heavy job**:
+A command that uses a large part of the machine, such as a full test run or build.
+
+**Machine file**:
+The numbers of one machine: its slots of each type and its limit on unfinished specs.
+
+**Unfinished spec**:
+A spec that has started and whose pull request is neither merged nor closed, whether it holds a spec slot or waits.
+_Avoid_: Running spec, active spec
+
+**Lend**:
+What a session does with its agent slot when it waits for its subagents: the first of them uses it.
+
+**Reserved slot**:
+The agent slot that belongs to a herr-nilsson alone, outside the machine's number.

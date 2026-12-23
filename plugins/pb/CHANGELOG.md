@@ -1,12 +1,13 @@
 # Changelog
 
-## 0.35.0 - 2026-12-23
+## 0.36.0 - 2026-12-23
 
 - herr-nilsson: the dispatcher starts, follows and restarts Track issues as it does GitHub ones. A plan item's issue is
   its `issue` field, else its last `(#<n>)` or `(<KEY>)` of the repo's queue (before, its first `#<n>`); a Track
   session is `spec<key>-owner` on `spec/<KEY>-…`. The kickoff names the issue's URL. An item with open blockers is
   skipped. It reads issues through the `tingfinn` plugin (`herr-nilsson/tingfinn.sh`), so without it nothing starts.
-- herr-nilsson: `capacity.sh` counts and `takeover.sh` adopts `spec<key>-owner` sessions.
+- herr-nilsson: `takeover.sh` adopts `spec<key>-owner` sessions, and they hold spec
+  slots as GitHub ones do.
 - herr-nilsson: the dispatcher keeps each session's issue status current, forward only: `in_progress` when it starts,
   `review` while its PR is open and not a draft, `done` once merged, before the session is dropped. It puts open issues
   missing from the GitHub project on it. Without a project or the scope this is skipped and logged once.
@@ -20,6 +21,17 @@
   Critical, High, Medium and Low (Urgent is gone). herr-nilsson sets no status, triages from `issue list`, describes
   the new board and says what the user runs for a token or a missing GitHub project. On Track the spec's session closes
   the tickets after the merge. `setup-matt-pocock-skills` has a Track tracker doc.
+
+## 0.35.0 - 2026-12-23
+
+- The dispatcher fills every free spec slot each round, not one start a round, and only slots and the pause line hold
+  it. The session ceiling, the heavy line and waits, the CPU, memory and usage checks and their `CAPACITY_*` settings are
+  gone.
+- New `herr-nilsson/slots.mts`: the slot command (`status`, `claim spec`, `release spec`, `pause`). A machine's numbers
+  are in `~/.config/slots/<hostname>.json` (`{"spec": 10, "agent": 24, "heavy": 2, "unfinishedSpecs": 20}`; without it
+  5, 12, 2, 10). It needs Node 22.6 or newer and `flock`.
+- `herr-nilsson/capacity.sh` only prints the slots line for tingfinn's board; `--ticket` is gone.
+- `spec-owner`: a session starts every ticket whose blockers are done, side by side.
 
 ## 0.34.1 - 2026-12-23
 

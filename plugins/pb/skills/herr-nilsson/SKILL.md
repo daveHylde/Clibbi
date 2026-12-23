@@ -45,7 +45,7 @@ Something that needs a spec (a new feature, a change whose decisions are not mad
 
 An ask about a running session's work (a change to its spec, a question for it) goes to that session **verbatim**: `<mail> send <its inbox> 'from herr-nilsson: user asks: <their words, unchanged>'`, with only context after it (the issue link, the row it concerns); never reword, summarise or translate the ask. What came of it reaches you in its `done:` summary.
 
-A plan you offer (a night plan, say) describes priority only: never word it as lifting a hold or a limit, and say capacity.sh paces it. Resource use is the code's: nothing you order overrides capacity.sh's holds or a session's context limits.
+A plan you offer (a night plan, say) describes priority only: never word it as lifting a hold or a limit, and say the machine's spec slots pace it. Slots are the code's: nothing you order overrides them or a session's context limits.
 
 ## Research lane
 
@@ -81,7 +81,7 @@ Your goal: everything the user wants done becomes ready for an agent and goes on
 
 ## Permission
 
-**No spec starts unasked.** On `spec <ref> ready`, put `start spec <ref>? <title>, Priority <level or unset>` to the user as a queue item with your recommendation; on their yes append it to the decisions file's `plan` (Files), as `<title> (<ref>)`, one ref in its own parentheses (`Theme (ABC-22)`; a combined `(#12, #13)` starts nothing), in Priority order. The user saying "implement spec <ref>" is the yes. A **standalone ticket** (ready-for-agent, no parent spec) needs no permission: append it to `plan` as you find it. The dispatcher starts each `plan` item by its last `(<ref>)` while capacity.sh says go and no open issue blocks it, as an implementation session `spec<id>-owner` (`spec42-owner`, `specabc-22-owner`) in a work tab of its own; you never start an implementation session or check capacity yourself. Drop an item from `plan` once its `done: spec <ref>` has arrived, or when the user cancels it. Dropping it is how you cancel its session: once that session's agent is gone, the dispatcher restarts it only while its item is on `plan` or its spec PR (`spec/<id>-…`) is open, and otherwise drops it from the sessions file.
+**No spec starts unasked.** On `spec <ref> ready`, put `start spec <ref>? <title>, Priority <level or unset>` to the user as a queue item with your recommendation; on their yes append it to the decisions file's `plan` (Files), as `<title> (<ref>)`, one ref in its own parentheses (`Theme (ABC-22)`; a combined `(#12, #13)` starts nothing), in Priority order. The user saying "implement spec <ref>" is the yes. A **standalone ticket** (ready-for-agent, no parent spec) needs no permission: append it to `plan` as you find it. The dispatcher starts each `plan` item by its last `(<ref>)` as spec slots come free (`slots.mts status`, beside this skill, shows them) and no open issue blocks it, as an implementation session `spec<id>-owner` (`spec42-owner`, `specabc-22-owner`) in a work tab of its own; you never start an implementation session or claim a slot yourself. Drop an item from `plan` once its `done: spec <ref>` has arrived, or when the user cancels it. Dropping it is how you cancel its session: once that session's agent is gone, the dispatcher restarts it only while its item is on `plan` or its spec PR (`spec/<id>-…`) is open, and otherwise drops it from the sessions file.
 
 ## The board
 
@@ -118,7 +118,7 @@ Then add it to the decisions file's `adopted` (`name`, `tab`, `inbox` its name, 
 
 ## Standing orders
 
-The user's rules and a pause go in `~/.claude/herr-nilsson/<owner_repo>.orders.md`, one `- rule: …` or `- pause: …` line each, never relayed one by one in a mail. You are its only writer: capacity.sh, and with it the dispatcher, holds all new work while a `- pause:` line stands; a rule that binds sessions you also mail to each running one once. Resume by deleting the pause line; a rule the user withdraws, delete too.
+The user's rules and a pause go in `~/.claude/herr-nilsson/<owner_repo>.orders.md`, one `- rule: …` or `- pause: …` line each, never relayed one by one in a mail. You are its only writer: the dispatcher starts no new work while a `- pause:` line stands; a rule that binds sessions you also mail to each running one once. Resume by deleting the pause line; a rule the user withdraws, delete too.
 
 ## One at a time
 
