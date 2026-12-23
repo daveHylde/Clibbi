@@ -450,7 +450,7 @@ test_a_plan_whose_step_refers_to_a_refused_script_opens_no_tab() {
     '{kind: "command", command: "true", verify: "cd sub && sh check"}' '{instruction: "Run `scripts/outer.sh` yourself"}' \
     '{kind: "secret", name: "K", sink: "python3 \"my sink.py\""}' '{kind: "command", command: "source ~/unlock.sh"}'; do
     setup_wizard; mkdir -p "$T/sub" "$T/scripts" "$T/home"; export HOME="$T/home"
-    echo 'keepassxc-cli show db' >"$T/unlock.sh"; cp "$T/unlock.sh" "$T/home/unlock.sh"
+    echo 'keepassxc-cli show db' >"$T/unlock.sh"; cp "$T/unlock.sh" "$HOME/unlock.sh"
     printf '#!/bin/sh\necho "Master Password"\n' >"$T/unlock"; chmod +x "$T/unlock"
     echo 'open x.kdbx' >"$T/sub/check"; echo 'open("x.KDBX")' >"$T/my sink.py"
     printf '#!/bin/bash\n"$(dirname "$0")/inner.sh"\n' >"$T/scripts/outer.sh"; echo 'kdbx' >"$T/scripts/inner.sh"
