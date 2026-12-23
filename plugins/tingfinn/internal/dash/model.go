@@ -5,7 +5,9 @@ package dash
 import (
 	"context"
 	"fmt"
+	"os/exec"
 	"regexp"
+	"runtime"
 	"strings"
 	"time"
 
@@ -45,6 +47,8 @@ type Model struct {
 	rows  []ovRow
 	cur   int // index into rows of the selected row; -1 when none is selectable
 	modal modal
+	// open shows a web page in the browser.
+	open func(url string) error
 
 	status    string
 	statusErr bool
@@ -67,7 +71,21 @@ type Model struct {
 // decisions file and the dispatcher's sessions file at those paths ("" = none).
 func New(c *gh.Client, repo, decisions, sessions string) *Model {
 	return &Model{c: c, src: c, repo: repo, herdr: nilsson.Herdr{Run: nilsson.ExecHerdr}, ov: ovState{decisions: decisions, sessions: sessions}, w: 80, h: 24, cur: -1,
-		Remind: DefaultRemind, now: time.Now, capacity: Capacity}
+		Remind: DefaultRemind, now: time.Now, capacity: Capacity, open: openURL}
+}
+
+// openURL hands url to the desktop's browser, not waiting for it to close.
+func openURL(url string) error { // coverage-ignore: opens a real browser; tests replace Model.open
+	name := "xdg-open"
+	if runtime.GOOS == "darwin" {
+		name = "open"
+	}
+	cmd := exec.Command(name, url)
+	if err := cmd.Start(); err != nil {
+		return err
+	}
+	go func() { _ = cmd.Wait() }()
+	return nil
 }
 
 // applyMsg runs on the UI goroutine: background loads report through it.
@@ -358,13 +376,20 @@ func (m *Model) ovEnter() tea.Cmd {
 			return statusMsg{text: "focused " + id}
 		}
 	case r.pr != 0 || r.issue != "":
-		// The row's issue, else its PR; a Track key has no number to browse.
+		// The row's issue, else its PR; a Track key has no number to browse, so
+		// its page is opened.
 		n, ok := r.issue.Number()
 		if !ok {
+			if r.issue != "" {
+				open, ref, url := m.open, r.issue, r.url
+				return func() tea.Msg {
+					if err := open(url); err != nil {
+						return statusMsg{err: err}
+					}
+					return statusMsg{text: fmt.Sprintf("opened %s in the browser", ref)}
+				}
+			}
 			n = r.pr
-		}
-		if n == 0 {
-			return nil
 		}
 		c := m.c
 		return func() tea.Msg {

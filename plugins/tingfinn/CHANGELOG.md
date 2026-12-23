@@ -7,6 +7,10 @@
   or `--project <n>`); without one, or without the `read:project` scope, reads warn and writes fail.
 - In a repo whose tracker doc links `https://<host>/board/<QUEUE>`, `tingfinn issue` reads and changes that Track
   queue instead. `tingfinn token` saves the personal token it needs, read from a hidden prompt, per host with mode 600.
+  `priority <ref> none` fails there: Track has no such priority.
+- In such a repo the board is filled from the queue: your own and unassigned issues, and others' only while this repo's
+  session, PR or waiting item is on them. PRs still come from GitHub, tied by session or by a key in branch or title.
+  The board says when the token is about to expire.
 - The board shows the open issues grouped by priority and sorted by status, each with its session and PR, and counts
   those closed in the last 30 days; what belongs to no issue is under Off board. The Tabs, Open PRs, Upcoming and
   Plan ahead sections and the Work card are gone from the screen; `snapshot` keeps the upcoming items and the plan.

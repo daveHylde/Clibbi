@@ -109,6 +109,10 @@ type Issue struct {
 	// Progress is List's, for the board: how many of the issue's sub-issues are
 	// done or wont_do, whoever has them.
 	Progress Progress `json:"-"`
+	// Assignee is who has the issue, "" for nobody; Others is that it is
+	// someone else than the user. Only Track fills them.
+	Assignee string `json:"-"`
+	Others   bool   `json:"-"`
 }
 
 // Progress is how much of an issue's sub-issues is finished.

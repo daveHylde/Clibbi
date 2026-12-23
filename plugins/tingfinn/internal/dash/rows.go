@@ -51,6 +51,7 @@ type ovState struct {
 	issues   []tracker.Issue // the open issues as last read; nil until then
 	warning  string          // what that read lacked (no project, no scope)
 	issueErr string
+	notice   string          // what a noticed source says
 	closed   []tracker.Issue // those closed within closedWindow
 	slowAt   time.Time       // last GitHub/remote load started
 
@@ -71,6 +72,7 @@ type ovRow struct {
 	pr      int              // PR row
 	queued  bool             // the PR is queued: auto-merge on or in the train's queue
 	issue   tracker.Ref      // the issue of a board row
+	url     string           // that issue's page
 	wait    *nilsson.Waiting // waiting-on-you row
 	head    bool             // a section header
 }
@@ -177,6 +179,10 @@ func (m *Model) ovLoad(local, slow bool) tea.Cmd {
 			prs, err := c.OpenPRs(cx)
 			issues, warning, ierr := src.List(cx, "")
 			closed, cerr := src.Closed(cx, since)
+			var notice string
+			if n, ok := src.(noticed); ok {
+				notice = n.Notice()
+			}
 			return applyMsg(func(m *Model) tea.Cmd {
 				m.ov.busyGH = false
 				m.ov.prsErr = ""
@@ -186,7 +192,7 @@ func (m *Model) ovLoad(local, slow bool) tea.Cmd {
 					m.ov.prs = prs
 				}
 				// A failed read keeps what the last one showed.
-				m.ov.issueErr = ""
+				m.ov.issueErr, m.ov.notice = "", notice
 				if ierr != nil {
 					m.ov.issueErr = oneLine(ierr.Error())
 				} else {

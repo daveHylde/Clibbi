@@ -87,6 +87,7 @@ func (c *Client) call(ctx context.Context, method, path string, query url.Values
 // view is an issue as Track answers it.
 type view struct {
 	Key, Title, Status, Priority, Parent string
+	Assignee                             string
 	Labels                               []string
 	Updated                              time.Time
 	Links                                []link
@@ -106,7 +107,7 @@ func (c *Client) issue(v view) tracker.Issue {
 		Ref: tracker.Ref(v.Key), Title: v.Title, Open: !closed(v.Status), Status: tracker.Backlog,
 		URL:    "https://" + c.board.Host + "/issues/" + url.PathEscape(v.Key),
 		Labels: append([]string{}, v.Labels...), Parent: tracker.Ref(v.Parent),
-		Blockers: []tracker.Ref{}, Updated: v.Updated,
+		Blockers: []tracker.Ref{}, Updated: v.Updated, Assignee: v.Assignee,
 	}
 	if s, ok := tracker.ParseStatus(v.Status); ok {
 		i.Status = s
@@ -115,26 +116,19 @@ func (c *Client) issue(v view) tracker.Issue {
 	return i
 }
 
-// The values a blocks link's direction can have: incoming means the other issue
-// blocks this one.
-var incoming = map[string]bool{
-	"inward": true, "in": true, "incoming": true, "from": true, "blockedby": true, "isblockedby": true,
-	"outward": false, "out": false, "outgoing": false, "to": false, "blocks": false,
-}
-
-// blockers are the open issues blocking the one with these links. A direction
-// it does not know is an error: "no blockers" would let work start too early.
+// blockers are the open issues blocking the one with these links: a blocks link
+// that comes in. A direction other than in and out is an error: "no blockers"
+// would let work start too early.
 func blockers(links []link) ([]tracker.Ref, error) {
 	out := []tracker.Ref{}
 	for _, l := range links {
 		if l.Type != "blocks" {
 			continue
 		}
-		in, known := incoming[strings.NewReplacer(" ", "", "_", "", "-", "").Replace(strings.ToLower(l.Direction))]
-		if !known {
+		if l.Direction != "in" && l.Direction != "out" {
 			return nil, fmt.Errorf("cannot tell the blockers: unknown link direction %q", l.Direction)
 		}
-		if in && !closed(l.Status) {
+		if l.Direction == "in" && !closed(l.Status) {
 			out = append(out, tracker.Ref(l.Key))
 		}
 	}
@@ -186,7 +180,7 @@ func (c *Client) Show(ctx context.Context, ref tracker.Ref) (tracker.Issue, stri
 // first, page by page until each says false or there are no more.
 func (c *Client) search(ctx context.Context, query url.Values, each func(view) bool) error {
 	query.Set("queue", c.board.Queue)
-	query.Set("fields", "key,title,status,priority,labels,parent,updated")
+	query.Set("fields", "key,title,status,assignee,priority,labels,parent,updated")
 	query.Set("limit", "100")
 	for {
 		var page struct {
@@ -228,23 +222,39 @@ func (c *Client) List(ctx context.Context, label string) ([]tracker.Issue, strin
 	}); err != nil {
 		return nil, "", err
 	}
-	errs := make([]error, len(out))
+	refs := make([]tracker.Ref, len(out))
+	for n := range out {
+		refs[n] = out[n].Ref
+	}
+	blockers, err := c.blockersOf(ctx, refs)
+	if err != nil {
+		return nil, "", err
+	}
+	for n := range out {
+		out[n].Blockers = blockers[n]
+	}
+	return out, "", nil
+}
+
+// blockersOf are each of refs' open blockers, a call apiece.
+func (c *Client) blockersOf(ctx context.Context, refs []tracker.Ref) ([][]tracker.Ref, error) {
+	out, errs := make([][]tracker.Ref, len(refs)), make([]error, len(refs))
 	slots := make(chan struct{}, atOnce)
 	var wg sync.WaitGroup
-	for n := range out {
+	for n := range refs {
 		wg.Add(1)
 		slots <- struct{}{}
 		go func() {
 			defer func() { <-slots; wg.Done() }()
-			i, _, err := c.Show(ctx, out[n].Ref)
-			out[n].Blockers, errs[n] = i.Blockers, err
+			i, _, err := c.Show(ctx, refs[n])
+			out[n], errs[n] = i.Blockers, err
 		}()
 	}
 	wg.Wait()
 	if i := slices.IndexFunc(errs, func(err error) bool { return err != nil }); i >= 0 {
-		return nil, "", errs[i]
+		return nil, errs[i]
 	}
-	return out, "", nil
+	return out, nil
 }
 
 // closedFor is how long after its last update a closed issue still counts.
@@ -283,7 +293,7 @@ func (c *Client) SetStatus(ctx context.Context, ref tracker.Ref, s tracker.Statu
 // SetPriority implements tracker.Tracker.
 func (c *Client) SetPriority(ctx context.Context, ref tracker.Ref, p tracker.Priority) error {
 	if p == "" {
-		p = "none"
+		return errors.New("Track has no priority none; set critical, high, medium or low")
 	}
 	return c.patch(ctx, ref, map[string]any{"priority": p})
 }

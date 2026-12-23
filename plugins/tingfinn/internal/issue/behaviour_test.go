@@ -224,9 +224,6 @@ func onTrack(t *testing.T, issues map[int]ticket) backend {
 					}
 					continue
 				}
-				if value == "none" {
-					value = ""
-				}
 				writes = append(writes, fmt.Sprintf("%d %s %v", n, field, value))
 			}
 			reply(map[string]any{"result": v, "appliedRules": []any{}, "dryRun": false})
@@ -234,11 +231,11 @@ func onTrack(t *testing.T, issues map[int]ticket) backend {
 		}
 		links := []any{}
 		for _, b := range issues[n].blockedBy {
-			links = append(links, map[string]any{"type": "blocks", "direction": "inward", "key": key(b), "status": issues[b].status})
+			links = append(links, map[string]any{"type": "blocks", "direction": "in", "key": key(b), "status": issues[b].status})
 		}
 		// Neither of these blocks this issue.
-		links = append(links, map[string]any{"type": "blocks", "direction": "outward", "key": "ABC-90", "status": "todo"},
-			map[string]any{"type": "relates", "direction": "outward", "key": "ABC-91", "status": "todo"})
+		links = append(links, map[string]any{"type": "blocks", "direction": "out", "key": "ABC-90", "status": "todo"},
+			map[string]any{"type": "relates", "direction": "out", "key": "ABC-91", "status": "todo"})
 		v["links"] = links
 		reply(v)
 	}))
@@ -379,7 +376,6 @@ func TestWritesOnEveryTracker(t *testing.T) {
 		{"forward leaves done", 1, []string{"status", "review", "--forward"}, nil, false, "done"},
 		{"forward leaves wont_do", 3, []string{"status", "done", "--forward"}, nil, false, "wont_do"},
 		{"priority", 5, []string{"priority", "low"}, []string{"5 priority low"}, true, nil},
-		{"no priority", 5, []string{"priority", "none"}, []string{"5 priority "}, true, nil},
 		{"add label", 5, []string{"label", "--add", "ui"}, []string{"5 label +ui"}, true, nil},
 		{"remove label", 5, []string{"label", "--remove", "bug"}, []string{"5 label -bug"}, true, nil},
 	} {
@@ -397,5 +393,19 @@ func TestWritesOnEveryTracker(t *testing.T) {
 				}
 			})
 		})
+	}
+}
+
+// Only GitHub's projects can unset a priority; Track's issues always have one of
+// the four or what they were made with.
+func TestPriorityNoneIsRefusedOnTrack(t *testing.T) {
+	b := onTrack(t, world())
+	var out, errs strings.Builder
+	code := Run(context.Background(), []string{"priority", b.ref(5), "none"}, b.open, &out, &errs)
+	if code != 1 || !strings.Contains(errs.String(), "Track has no priority none") || !strings.Contains(errs.String(), "critical, high, medium or low") {
+		t.Errorf("%d %q", code, errs.String())
+	}
+	if w := b.writes(); len(w) != 0 {
+		t.Errorf("written: %v", w)
 	}
 }

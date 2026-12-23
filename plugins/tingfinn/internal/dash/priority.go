@@ -28,6 +28,17 @@ type Source interface {
 
 var _ Source = (*gh.Client)(nil)
 
+// keyed is a Source whose issues are keys of one queue, as on Track.
+type keyed interface{ Queue() string }
+
+// noticed is a Source with something to say above the board that takes no
+// column from it, as Track's about a token about to expire.
+type noticed interface{ Notice() string }
+
+// SetSource puts the board's issues somewhere else than GitHub; the PRs still
+// come from there.
+func (m *Model) SetSource(s Source) { m.src = s }
+
 const (
 	// closedWindow is how far back the done and won't do counts go.
 	closedWindow = 30 * 24 * time.Hour
@@ -63,9 +74,26 @@ type entry struct {
 	wait []string // what its upcoming items wait for
 }
 
+// namedIn finds the queue's keys in a PR's branch and title; nil when the
+// issues are GitHub numbers.
+func (m *Model) namedIn() func(gh.OpenPR) []tracker.Ref {
+	k, ok := m.src.(keyed)
+	if !ok {
+		return func(gh.OpenPR) []tracker.Ref { return nil }
+	}
+	key := regexp.MustCompile(`(?i)\b` + regexp.QuoteMeta(k.Queue()) + `-[0-9]+\b`)
+	return func(p gh.OpenPR) (refs []tracker.Ref) {
+		for _, found := range key.FindAllString(p.HeadRefName+" "+p.Title, -1) {
+			refs = append(refs, tracker.Ref(strings.ToUpper(found)))
+		}
+		return refs
+	}
+}
+
 // join ties the sessions and open PRs to the listed issues. A session is an
 // issue's by the board files; a PR by its session, its closing references or
-// its spec/<n>-… branch.
+// its spec/<n>-… branch, and on Track, with no session, by a key in its branch
+// or title.
 func (m *Model) join() map[tracker.Ref]*entry {
 	at := map[tracker.Ref]*entry{}
 	for _, is := range m.ov.issues {
@@ -81,12 +109,16 @@ func (m *Model) join() map[tracker.Ref]*entry {
 			e.kids = append(e.kids, k)
 		}
 	}
+	named := m.namedIn()
 	for _, p := range m.ov.prs {
 		var refs []tracker.Ref
 		for _, k := range kids {
 			if k.Issue != "" && (k.PR == p.Number || k.Name != "" && k.Name == owners[p.Number]) {
 				refs = append(refs, k.Issue)
 			}
+		}
+		if len(refs) == 0 {
+			refs = named(p)
 		}
 		for _, n := range p.Closes {
 			refs = append(refs, numRef(n))
@@ -171,7 +203,7 @@ type boardLine struct {
 func (m *Model) line(e *entry) boardLine {
 	ref := e.is.Ref
 	l := boardLine{ref: refText(ref), title: clean1(e.is.Title),
-		r: ovRow{sel: true, key: "issue:" + string(ref), issue: ref}, progress: e.is.Progress}
+		r: ovRow{sel: true, key: "issue:" + string(ref), issue: ref, url: e.is.URL}, progress: e.is.Progress}
 	var notes []string
 	if e.next > 0 {
 		notes = append(notes, fmt.Sprintf("next %d", e.next))
@@ -274,7 +306,8 @@ type placed struct {
 
 // rowed are the issues that have a row: every one that is no sub-issue or waits
 // for triage, and a sub-issue only while it has a session, a PR of its own or a
-// waiting item.
+// waiting item. Someone else's issue has a row only while it has a session, a
+// PR or a waiting item, unless it waits for triage.
 func (m *Model) rowed(at map[tracker.Ref]*entry) map[tracker.Ref]bool {
 	waiting := map[tracker.Ref]bool{}
 	if d := m.ov.doc; d != nil {
@@ -284,7 +317,15 @@ func (m *Model) rowed(at map[tracker.Ref]*entry) map[tracker.Ref]bool {
 	}
 	out := map[tracker.Ref]bool{}
 	for ref, e := range at {
-		out[ref] = e.is.Parent == "" || triaged(e.is) || len(e.kids) > 0 || e.own || waiting[ref]
+		here := len(e.kids) > 0 || waiting[ref]
+		switch {
+		case triaged(e.is):
+			out[ref] = true
+		case e.is.Others:
+			out[ref] = here || len(e.prs) > 0
+		default:
+			out[ref] = e.is.Parent == "" || here || e.own
+		}
 	}
 	return out
 }
@@ -430,6 +471,9 @@ func (m *Model) errorRows(b *ovBuilder) {
 	}
 	if m.ov.warning != "" {
 		b.line("board-warning", m.ov.warning, warnSt)
+	}
+	if m.ov.notice != "" {
+		b.line("board-notice", m.ov.notice, warnSt)
 	}
 }
 

@@ -66,6 +66,10 @@ func main() {
 	}
 	m := dash.New(gh.New(gh.ExecRunner{}, name), name, *decisions, *sessions) // coverage-ignore: main has no test; dash tests drive both paths through New
 	m.CapacityScript = *capacity
+	if err := onBoard(m); err != nil { // coverage-ignore: main has no test; dash tests set the Track source
+		fmt.Fprintln(os.Stderr, "tingfinn:", err)
+		os.Exit(1)
+	}
 	if snapshot {
 		fmt.Print(m.Snapshot())
 		return
@@ -93,6 +97,23 @@ func main() {
 		fmt.Fprintln(os.Stderr, "tingfinn:", err)
 		os.Exit(1)
 	}
+}
+
+// onBoard fills m's board from Track when the checkout's tracker doc puts the
+// repo's issues there. A missing token is the board's to say, not an error here.
+func onBoard(m *dash.Model) error { // coverage-ignore: main has no test; track.Find and track.Source are tested
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	b, onTrack, err := track.Find(repoRoot(ctx))
+	if err != nil || !onTrack {
+		return err
+	}
+	store, err := track.DefaultStore()
+	if err != nil {
+		return err
+	}
+	m.SetSource(&track.Source{Board: b, Store: store})
+	return nil
 }
 
 // runIssue runs `tingfinn issue args` against the repo's tracker.

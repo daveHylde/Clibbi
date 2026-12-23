@@ -58,7 +58,8 @@ bad arguments, which call nothing).
 
 - `<ref>` is an issue number (`143`, no `#`) on GitHub and a key (`ABC-22`) on Track.
 - Statuses, lowest to highest: `backlog`, `todo`, `in_progress`, `review`, `ready_deploy`, `done`; and `wont_do`.
-  Priorities: `critical`, `high`, `medium`, `low`, or none (`""` in output).
+  Priorities: `critical`, `high`, `medium`, `low`, or none (`""` in output). Track's issues cannot be set to none:
+  `priority <ref> none` fails there.
 - `show` prints `ref`, `title`, `url`, `open`, `status`, `priority`, `labels`, `parent` (`""` for none), `blockers`
   (open ones) and `updated`. `list` prints `{"issues": [...]}`, the open issues with the same fields, newest first
   (on Track: most recently updated first).
@@ -106,7 +107,8 @@ https://<host>/board/<QUEUE>
 ```
 
 No doc or no such link means GitHub. On Track the checkout's doc decides, whatever `--repo` says, and `--project`
-does nothing. The board itself (`tingfinn`, `tingfinn snapshot`) still shows GitHub issues only.
+does nothing. The board (`tingfinn`, `tingfinn snapshot`) shows the same queue's issues; its PRs still come from
+GitHub.
 
 ### Track
 
@@ -122,6 +124,9 @@ host alone, with mode 600, under `tingfinn/tokens/` in your config folder (`${XD
 Linux). When Track does not tell when the token expires, it asks you. The token is never printed, and is sent only
 to its own host, over https; redirects are not followed. A missing or rejected token gives an error naming
 `tingfinn token`. The token carries your full Track rights; tingfinn changes only status, priority and labels.
+
+The board reads the queue with each GitHub refresh, and an issue's links only when the issue has changed or they are
+ten minutes old, so a link added or removed can take that long to show.
 
 A blocker is an open issue with a `blocks` link to this one. An open issue whose status tingfinn does not know
 counts as `backlog`.
@@ -213,6 +218,21 @@ Needs triage · herr-nilsson puts these to you
 - **Needs triage · herr-nilsson puts these to you** (herr-nilsson's input): the `needs-triage` issues, listed only here.
   Issues that are not ready for an agent are herr-nilsson's to take you through; `ready-for-agent` ones go on the `plan`.
 
+**On Track** (see [Which tracker](#which-tracker)) it is the same board, filled from the queue:
+
+- Rows are your own issues and unassigned ones. Someone else's has a row only while a session, an open PR or a
+  waiting item of this repo is on it, and every `needs-triage` issue of the queue is listed.
+- Progress counts every sub-issue, whoever has it; those closed and not updated for 90 days are not found.
+- **Done** and **won't do** count your own and unassigned closed issues last updated in the last 30 days (Track's
+  list does not say when an issue was closed).
+- A PR belongs to an issue by its session, else by a key of the queue (`ABC-22`, any case) in its branch name or
+  title.
+- `enter` on a row without a session opens the issue's page on Track.
+- From 14 days before your token expires, a yellow line says when and names `tingfinn token`. An expired, rejected
+  or missing token is a red line naming it; a token saved then is used at the next refresh.
+- While Track cannot be reached, the last board read stays under a red line with the error, and the rest of the
+  screen keeps updating.
+
 Without a GitHub project or the `read:project` scope every issue is under **No priority**, with no status, and one yellow
 line says why and names `setup-project.sh`. While GitHub cannot be reached, the last board read stays under a red line
 with the error.
@@ -224,7 +244,7 @@ The file is re-read on change; herdr and GitHub refresh on a timer, `r` now.
 | Key | Does |
 |---|---|
 | `j` `k` / arrows, `ctrl+d` `ctrl+u`, `g` `G` | Move |
-| `enter` / `l` | Open the row's place: its session's herdr tab, else its issue (on a row without one, its PR) in the browser |
+| `enter` / `l` | Open the row's place: its session's herdr tab, else its issue (on a row without one, its PR) in the browser (a Track issue with `xdg-open`, `open` on macOS) |
 | `e` | Enqueue the PR: runs `/pb:merge-train`'s `ready-gate.sh --yes <N>` (beside `--train`'s script), your yes overriding the merge mode, and shows its outcome line (`queued`, `not-ready` with what is missing, `verify`) |
 | `x` | Dequeue the PR: turns auto-merge off (`gh pr merge <N> --disable-auto`), then sends `user: pulled #N off the train (auto-merge off); it is back with you` to the PR's owner |
 | `a` | Answer the waiting item: sends `user answers ▶ <tab>: <what>` and your answer to herr-nilsson |

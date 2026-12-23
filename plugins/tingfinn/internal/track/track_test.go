@@ -117,14 +117,17 @@ func TestBlockers(t *testing.T) {
 		i, _, err := c.Show(context.Background(), "ABC-1")
 		return i, err
 	}
-	i, err := show(link("blocks", "inward", "ABC-2", "In progress"), link("blocks", "inward", "ABC-3", "done"),
-		link("blocks", "inward", "ABC-4", "wont_do"), link("blocks", "outward", "ABC-5", "todo"),
-		link("duplicates", "inward", "ABC-6", "todo"), link("blocks", "inward", "XY-7", "new"))
+	i, err := show(link("blocks", "in", "ABC-2", "In progress"), link("blocks", "in", "ABC-3", "done"),
+		link("blocks", "in", "ABC-4", "wont_do"), link("blocks", "out", "ABC-5", "todo"),
+		link("duplicates", "in", "ABC-6", "todo"), link("blocks", "in", "XY-7", "new"))
 	if err != nil || !slices.Equal(i.Blockers, []tracker.Ref{"ABC-2", "XY-7"}) {
 		t.Errorf("blockers %v, %v", i.Blockers, err)
 	}
-	if _, err := show(link("blocks", "sideways", "ABC-2", "todo")); err == nil || !strings.Contains(err.Error(), "sideways") {
-		t.Errorf("unknown direction: %v", err)
+	// Track says in or out, nothing else.
+	for _, direction := range []string{"sideways", "inward", "In"} {
+		if _, err := show(link("blocks", direction, "ABC-2", "todo")); err == nil || !strings.Contains(err.Error(), direction) {
+			t.Errorf("unknown direction %q: %v", direction, err)
+		}
 	}
 }
 
