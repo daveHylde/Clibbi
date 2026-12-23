@@ -13,6 +13,9 @@ setup_attention() {
 case "$1 $2" in
   "agent list") cat "$T/agents.json" ;;
   "pane list") cat "$T/panes.json" ;;
+  "workspace list") echo '{"result":{"workspaces":[{"workspace_id":"w1","label":"Clibbi"}]}}' ;;
+  "tab list") echo '{"result":{"tabs":[{"tab_id":"w1:t1","label":"spec owner"}]}}' ;;
+  "notification show") printf '%s | %s | %s %s\n' "$3" "$5" "$6" "$7" >>"$T/popups" ;;
 esac
 EOF2
   chmod +x "$T/bin/herdr"
@@ -197,4 +200,159 @@ test_records_of_closed_panes_are_removed() {
   herdr_shows idle "$SID" w1:p2
   quiet
   [ ! -e "$T/state/pb/attention/w1:p1" ] || fail "record kept"
+}
+
+# round AT: one round of the watcher at that time; OUT is the popups it sent.
+round() {
+  rm -f "$T/popups"
+  ATTENTION_NOW=$1 "$ATTENTION" round 2>"$T/err" || fail "round exit $?: $(cat "$T/err")"
+  OUT=$(cat "$T/popups" 2>/dev/null)
+}
+pops() { round "$1"; expect_eq "$OUT" "$2"; }
+
+# three_sessions: kid (w1:p1, since 1000), ann (w1:p2, since 900) and bob (w1:p3, since 1040), all with an ended turn.
+three_sessions() {
+  setup_attention
+  local n pane name at
+  for n in "1 kid 1000" "2 ann 900" "3 bob 1040"; do
+    read -r pane name at <<<"$n"
+    HERDR_PANE_ID=w1:p$pane prompt; HERDR_PANE_ID=w1:p$pane ATTENTION_NOW=$at stop "$name asks?"
+  done
+  jq -n --arg sid "$SID" '[["w1:p1","kid"],["w1:p2","ann"],["w1:p3","bob"]] | map({agent: "claude", agent_status: "idle",
+    name: .[1], workspace_id: "w1", tab_id: "w1:t1", pane_id: .[0], focused: false, agent_session: {value: $sid}})
+    | {result: {agents: .}}' >"$T/agents.json"
+  jq -n '{result: {panes: [{pane_id: "w1:p1"}, {pane_id: "w1:p2"}, {pane_id: "w1:p3"}]}}' >"$T/panes.json"
+}
+focused() { jq --argjson f "$1" '.result.agents[0].focused = $f' "$T/agents.json" >"$T/a" && mv "$T/a" "$T/agents.json"; }
+
+test_a_wait_is_pinged_after_a_minute_then_every_30_minutes_until_it_ends() {
+  setup_attention; prompt; stop "Shall I push?"
+  local popup="kid waits for you | ended: Shall I push? | --sound none"
+  pops 1059 ""
+  pops 1060 "$popup"
+  pops 1061 ""
+  pops 2859 ""
+  pops 2860 "$popup"
+  prompt; herdr_shows working
+  pops 4660 ""
+}
+test_a_question_answered_within_a_minute_gives_no_popup() {
+  setup_attention; prompt; ask; herdr_shows blocked
+  pops 1030 ""
+  hook PostToolUse 'tool_name: "AskUserQuestion", tool_response: {}'; herdr_shows working
+  pops 1070 ""
+}
+test_a_new_question_in_the_same_session_is_a_new_wait() {
+  setup_attention; prompt; ask; herdr_shows blocked
+  pops 1060 "kid waits for you | question: Tea or coffee? | --sound none"
+  ATTENTION_NOW=1100 ask
+  pops 1159 ""
+  pops 1160 "kid waits for you | question: Tea or coffee? | --sound none"
+}
+test_a_wait_that_ends_and_starts_again_has_its_own_first_minute() {
+  setup_attention; prompt; stop "Well?"
+  pops 1060 "kid waits for you | ended: Well? | --sound none"
+  herdr_shows working; pops 1100 ""
+  herdr_shows idle
+  pops 1200 ""
+  pops 1260 "kid waits for you | ended: Well? | --sound none"
+}
+test_a_dialog_without_any_record_is_pinged_a_minute_after_it_was_seen() {
+  setup_attention; herdr_shows blocked
+  pops 1000 ""
+  pops 1060 "kid waits for you | permission: a dialog is open | --sound none"
+}
+test_a_focused_pane_is_pinged_only_after_focus_has_left() {
+  setup_attention; prompt; stop "Well?"; focused true
+  pops 1060 ""
+  pops 1200 ""
+  focused false
+  pops 1201 "kid waits for you | ended: Well? | --sound none"
+}
+test_several_due_sessions_give_one_popup_longest_wait_first() {
+  three_sessions
+  pops 1100 "3 sessions wait for you | ann, kid, bob | --sound none"
+}
+test_the_others_that_wait_are_counted() {
+  three_sessions
+  pops 960 "ann waits for you | ended: ann asks? (2 others wait) | --sound none"
+  rm "$T/state/pb/attention/pinged.json"; three_sessions
+  pops 1060 "2 sessions wait for you | ann, kid (1 other waits) | --sound none"
+}
+test_many_names_are_shortened_to_fit() {
+  three_sessions
+  jq '.result.agents |= map(.name += "-" + ("x" * 45))' "$T/agents.json" >"$T/a" && mv "$T/a" "$T/agents.json"
+  round 1100
+  expect_eq "$OUT" "3 sessions wait for you | ann-$(printf 'x%.0s' {1..45}), kid-$(printf 'x%.0s' {1..45}), +1 more | --sound none"
+}
+test_a_popup_herdr_refused_is_tried_again() {
+  setup_attention; prompt; stop "Well?"
+  sed -i 's/"notification show") /"notification show") [ -f "$T\/busy" ] \&\& exit 1; /' "$T/bin/herdr"
+  touch "$T/busy"; pops 1060 ""
+  rm "$T/busy"; pops 1070 "kid waits for you | ended: Well? | --sound none"
+}
+# herdr exits 0 when it drops a popup: rate limited, busy, or no one attached.
+test_a_popup_herdr_did_not_show_is_tried_again() {
+  setup_attention; prompt; stop "Well?"
+  sed -i 's/"notification show") /"notification show") [ -f "$T\/busy" ] \&\& { echo "{\\"result\\":{\\"shown\\":false}}"; exit 0; }; /' "$T/bin/herdr"
+  touch "$T/busy"; pops 1060 ""
+  rm "$T/busy"; pops 1070 "kid waits for you | ended: Well? | --sound none"
+}
+test_an_unnamed_session_is_called_by_its_workspace_and_tab() {
+  setup_attention; prompt; stop "Well?"; titled "✳ Some work"
+  jq 'del(.result.agents[0].name)' "$T/agents.json" >"$T/a" && mv "$T/a" "$T/agents.json"
+  list; expect_eq "$(jq -r '.[0].name' <<<"$OUT")" "Clibbi / spec owner"
+  pops 1060 "Clibbi / spec owner waits for you | ended: Well? | --sound none"
+}
+
+# The watcher itself, against the stand-in herdr, a round every 0.1s; whatever a test starts is killed with it.
+setup_watcher() {
+  setup_attention
+  export ATTENTION_WATCH=1 ATTENTION_EVERY=0.1
+  trap 'pkill -f "$T/.*attention watch"' EXIT
+}
+# watchers: how many watcher processes run here (a setsid session each, its subshells included).
+watchers() {
+  local pids; pids=$(pgrep -d, -f "$T/.*attention watch") || { echo 0; return; }
+  ps -o sid= -p "$pids" | sort -u | wc -l
+}
+eventually() { local i; for i in {1..50}; do eval "$1" && return; sleep 0.1; done; fail "never: $1"; }
+# asked: how often the watcher has asked herdr, once counting_rounds.
+counting_rounds() { sed -i 's/"agent list") /"agent list") echo >>"$T\/asked"; /' "$T/bin/herdr"; }
+asked() { cat "$T/asked" 2>/dev/null | wc -l; }
+running_version() { cut -d' ' -f1 "$T/state/pb/attention/watcher" 2>/dev/null; }
+running_pid() { cut -d' ' -f2 "$T/state/pb/attention/watcher" 2>/dev/null; }
+
+test_two_sessions_starting_at_once_leave_one_watcher() {
+  setup_watcher
+  prompt & HERDR_PANE_ID=w1:p2 prompt & wait
+  eventually '[ "$(watchers)" = 1 ]'
+  sleep 0.5; prompt
+  sleep 0.5; expect_eq "$(watchers)" 1
+}
+test_the_watcher_pings_and_ends_with_the_last_claude_session() {
+  setup_watcher; ATTENTION_WATCH=0 prompt; ATTENTION_WATCH=0 ATTENTION_NOW=900 stop "Well?"
+  prompt; ATTENTION_WATCH=0 ATTENTION_NOW=900 stop "Well?"
+  eventually '[ -s "$T/popups" ]'
+  echo '{"result":{"agents":[]}}' >"$T/agents.json"
+  eventually '[ "$(watchers)" = 0 ]'
+}
+test_the_watcher_survives_one_failed_answer_and_gives_up_on_a_dead_herdr() {
+  setup_watcher; counting_rounds
+  sed -i '2i [ "$1 $2" = "agent list" ] \&\& [ -f "$T/fail-once" ] \&\& { rm "$T/fail-once"; exit 1; }' "$T/bin/herdr"
+  touch "$T/fail-once"; prompt
+  eventually '[ ! -e "$T/fail-once" ] && [ "$(asked)" -ge 3 ]'
+  expect_eq "$(watchers)" 1
+  touch "$T/herdr-fails"
+  eventually '[ "$(watchers)" = 0 ]'
+}
+test_a_newer_plugin_takes_the_watch_over() {
+  setup_watcher; prompt
+  eventually '[ -n "$(running_version)" ]'
+  local old; old=$(running_pid)
+  jq '.version = "99.0.0"' "$CLAUDE_PLUGIN_ROOT/.claude-plugin/plugin.json" >"$T/a" &&
+    mv "$T/a" "$CLAUDE_PLUGIN_ROOT/.claude-plugin/plugin.json"
+  prompt
+  eventually '[ "$(running_version)" = 99.0.0 ] && [ "$(watchers)" = 1 ]'
+  [ "$(running_pid)" != "$old" ] || fail "same watcher"
 }

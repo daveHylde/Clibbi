@@ -2,6 +2,8 @@
 # fresh temp dir $T; TMPDIR points inside it, so per-session flag files never leak between tests.
 
 REPO=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+# pb's hooks start a watcher that pings through herdr: never against this machine's. A test of the watcher sets 1.
+export ATTENTION_WATCH=0
 
 # run_hook PLUGIN EVENT [MATCH] <<<stdin-json   (a here-string, not a pipe: a pipe runs it in a subshell)
 # Runs every command hooks.json declares for EVENT, as Claude Code would: a group with no matcher

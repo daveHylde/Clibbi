@@ -11,7 +11,10 @@
   `catch` runs `spec-n-ticket` per theme, and herr-nilsson's grilling kickoff no longer names it.
 - `attention` lists the Claude sessions in herdr that wait for the user, since when and for what (`--json` too), and
   `attention declare user|other <line>` says what a session waits for until its next turn. New hooks record each
-  pane's turns, open questions and permission dialogs; no pings yet.
+  pane's turns, open questions and permission dialogs.
+- A herdr popup, without sound, when a session has waited a minute, and every 30 minutes until the wait ends; none
+  about the focused pane. One watcher per machine, started by the hooks and ending with the last Claude session, sends
+  one popup for everything due. A session without a name is called by its workspace and tab.
 
 ## 0.34.1 - 2026-12-23
 

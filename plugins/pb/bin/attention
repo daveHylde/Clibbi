@@ -4,6 +4,8 @@
 #   attention [--json]                     list the sessions that wait: name, workspace, tab, pane, since, kind, about
 #   attention declare user|other <line>    this session waits for the user, or for something else, until its next turn
 #   attention hook                         pb's hooks: record this pane's session from the hook input on stdin
+#   attention watch                        the watcher the hooks start: a herdr popup for who has waited a minute
+#   attention round                        one round of the watcher
 #
 # Records are ${XDG_STATE_HOME:-~/.local/state}/pb/attention/<pane>/<session>.json: one per session, so a headless
 # claude run or a /clear in the same pane never takes over another's.
@@ -11,9 +13,11 @@ set -uo pipefail
 
 root="${XDG_STATE_HOME:-$HOME/.local/state}/pb/attention"
 now=${ATTENTION_NOW:-$(date +%s)}
+version=$(jq -r '.version // "0"' "${BASH_SOURCE[0]%/*}/../.claude-plugin/plugin.json" 2>/dev/null)
+version=${version:-0}
 
 die() { echo "attention: $*" >&2; exit 1; }
-usage() { sed -n '4,6p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '4,8p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 
 safe_pane() { [[ $1 =~ ^[A-Za-z0-9_:-]+$ ]]; }
 safe_session() { [[ $1 =~ ^[A-Za-z0-9_-]+$ ]]; }
@@ -43,6 +47,84 @@ hook() {
     elif $event == "PermissionRequest" then .permission = {at: $now, tool: $in.tool_name}
     else empty end' <<<"$input") || return 0
   [ -n "$new" ] && save "$file" "$new"
+  start_watcher
+}
+
+newer() { # newer <a> <b>: version a is newer than b; false when either is unknown
+  [ -n "$1" ] && [ -n "$2" ] && [ "$1" != "$2" ] && [ "$(printf '%s\n' "$1" "$2" | sort -V | tail -n 1)" = "$1" ]
+}
+
+# $root/watcher holds "<version> <pid>" of the watcher that runs, or of the newer one about to take over.
+watching() { local v=; read -r v _ 2>/dev/null <"$root/watcher"; printf '%s' "$v"; }
+
+start_watcher() { # detached, when none runs or the one that does is older
+  [ "${ATTENTION_WATCH:-1}" != 0 ] && mkdir -p "$root" || return 0
+  flock -n "$root/watcher.lock" true || newer "$version" "$(watching)" || return 0
+  setsid -f bash "${BASH_SOURCE[0]}" watch </dev/null >/dev/null 2>&1
+}
+
+watch() {
+  local fails=0
+  mkdir -p "$root" && exec 9>>"$root/watcher.lock" || return 0
+  if ! flock -n 9; then
+    newer "$version" "$(watching)" || return 0
+    echo "$version $$" >"$root/watcher"
+    flock -w 30 9 || return 0 # the older one leaves after its round
+  fi
+  echo "$version $$" >"$root/watcher"
+  # The lock file goes only with the state folder; then there is nothing left to watch.
+  while [ -e "$root/watcher.lock" ] && ! newer "$(watching)" "$version"; do
+    (round)
+    case $? in
+      0) fails=0 ;;
+      3) return 0 ;; # no Claude session left
+      *) [ $((++fails)) -lt 12 ] || return 0 ;; # herdr is gone; a hook starts the next watcher
+    esac
+    sleep "${ATTENTION_EVERY:-5}" 9>&-
+  done
+}
+
+# One round: a single popup for every wait that is due. $root/pinged.json keeps, per pane and session, which wait it
+# is (stamp), since when it counts and when it was pinged, so a restarted watcher repeats nothing.
+round() {
+  local list waits out title shown
+  now=${ATTENTION_NOW:-$(date +%s)}
+  list=$(agents) || return 1
+  jq -e 'any(.result.agents[]; .agent == "claude")' <<<"$list" >/dev/null || return 3
+  waits=$(waiting "$list") || return 1
+  out=$(jq -cn --argjson waits "$waits" --argjson old "$(record "$root/pinged.json")" --argjson now "$now" \
+    --argjson list "$list" '
+    def cut($n): if length > $n then .[0:$n - 1] + "…" else . end;
+    def others($n): if $n == 0 then "" elif $n == 1 then " (1 other waits)" else " (\($n) others wait)" end;
+    def fit: . as $names
+      | (reduce range(1; length) as $i (1; if ($names[0:$i + 1] | join(", ") | length) <= 100 then $i + 1 else . end)) as $n
+      | ($names[0:$n] | map(cut(100)) | join(", ")) + (if $n < ($names | length) then ", +\(($names | length) - $n) more" else "" end);
+    def key: "\(.pane)/\(.session)";
+    ($waits | map(. + {from: (key as $k | $old[$k] as $o
+        | if $o == null or $o.stamp != .stamp then .since elif $o.gone then $now else $o.from end),
+      pinged: (key as $k | $old[$k] | if . == null or .gone then null else . end)})
+      | map(.pinged = (if .pinged.stamp == .stamp then .pinged.pinged else null end))) as $all
+    | ($all | map(select((.focused | not) and $now - .from >= 60 and (.pinged == null or $now - .pinged >= 1800)))
+      | sort_by(.from)) as $due
+    | ($all | length - ($due | length)) as $rest
+    # A wait that stopped is kept as gone while its session lives, so that it counts anew if it comes back.
+    | ($list.result.agents | map("\(.pane_id)/\(.agent_session.value // "")")) as $live
+    | {state: (($old | with_entries(select(.key as $k | any($live[]; . == $k)) | .value |= {stamp, gone: true}))
+        + ($all | map({key: key, value: {stamp, from, pinged}}) | from_entries)),
+      due: ($due | map(key))}
+      + if ($due | length) == 0 then {}
+        elif ($due | length) == 1 then $due[0] as $d
+          | {title: "\($d.name) waits for you", body: "\($d.kind): \($d.about | cut(150))\(others($rest))"}
+        else {title: "\($due | length) sessions wait for you", body: (($due | map(.name) | fit) + others($rest))} end') ||
+    return 1
+  title=$(jq -r '.title // empty' <<<"$out")
+  # herdr also exits 0 for a popup it dropped (rate limited, busy, nobody attached): that one is tried again.
+  if [ -n "$title" ] && shown=$(herdr notification show "$title" --body "$(jq -r '.body' <<<"$out")" --sound none 2>/dev/null) &&
+    ! jq -e '.result.shown == false' >/dev/null 2>&1 <<<"$shown"
+  then
+    out=$(jq -c --argjson now "$now" 'reduce .due[] as $k (.; .state[$k].pinged = $now)' <<<"$out")
+  fi
+  save "$root/pinged.json" "$(jq -c '.state' <<<"$out")"
 }
 
 agents() { # herdr's agent list, or exit
@@ -78,9 +160,16 @@ prune() {
   done
 }
 
-waiting() { # the waiting sessions, as a JSON array
-  local list agent pane sid file
-  list=$(agents) || exit 1
+# The label of each workspace and tab by id, to call a session without a name; {} when herdr does not say.
+labels() {
+  { herdr workspace list; herdr tab list; } 2>/dev/null |
+    jq -cs '[.[].result | (.workspaces // [])[], (.tabs // [])[] | {key: (.tab_id // .workspace_id), value: .label}]
+      | from_entries' 2>/dev/null || echo '{}'
+}
+
+waiting() { # waiting <agent-list>: the waiting sessions, as a JSON array
+  local list=$1 agent pane sid file names='{}'
+  jq -e 'any(.result.agents[]; .agent == "claude" and .name == null)' <<<"$list" >/dev/null && names=$(labels)
   prune
   while IFS= read -r agent; do
     pane=$(jq -r '.pane_id' <<<"$agent")
@@ -90,7 +179,7 @@ waiting() { # the waiting sessions, as a JSON array
     else file=$(ls -t "$root/$pane"/*.json 2>/dev/null | head -n 1); fi
     jq -cn --argjson agent "$agent" --argjson record "$(record "${file:-/dev/null/none}")" '{$agent, $record}'
   done < <(jq -c '.result.agents[] | select(.agent == "claude")' <<<"$list") |
-    jq -cs --argjson now "$now" '
+    jq -cs --argjson now "$now" --argjson names "$names" '
       def oneline: gsub("\\s+"; " ") | sub("^ "; "") | sub(" $"; "") | .[0:200];
       def lastline: [split("\n")[] | oneline | select(. != "")] | last // "";
       def listener: (.command // "") | test("mail\\.sh[\"'\'']?\\s+wait(\\s|$)");
@@ -111,16 +200,29 @@ waiting() { # the waiting sessions, as a JSON array
         elif $r.turn == "ended" then {kind: "ended", since: $r.at, about: ($r.last | lastline)}
         else {kind: "broken off", since: $r.at, about: ($r.last // "interrupted")} end;
       [.[] | .record as $r | .agent
-        | {name: (.name // .terminal_title_stripped // .pane_id), workspace: .workspace_id, tab: .tab_id, pane: .pane_id}
-          + (waiting($r) | {since, kind, about: (.about | oneline)})]'
+        | {name: (.name // "\($names[.workspace_id] // .workspace_id) / \($names[.tab_id] // .tab_id)"),
+            workspace: .workspace_id, tab: .tab_id, pane: .pane_id}
+          + {session: (.agent_session.value // ""), focused: (.focused == true)}
+          # Which wait this is. since falls back to now for a dialog with no record, so the stamp does not use it.
+          + (.agent_status as $status | waiting($r) | {since, kind, about: (.about | oneline),
+              stamp: (if $status == "blocked" then $r.question.at // $r.permission.at // $r.at // 0 else .since end)})]'
+}
+
+listed() { # what the list shows: the watcher's own fields left out
+  local list waits
+  list=$(agents) || exit 1
+  waits=$(waiting "$list") || exit 1
+  jq 'map(del(.session, .focused, .stamp))' <<<"$waits"
 }
 
 case "${1-}" in
   hook) hook >/dev/null 2>&1; exit 0 ;;
   declare) shift; declare_wait "$@" ;;
-  --json) waiting ;;
+  watch) watch ;;
+  round) round ;;
+  --json) listed ;;
   "")
-    out=$(waiting) || exit 1
+    out=$(listed) || exit 1
     jq -r --argjson now "$now" 'if length == 0 then "No session waits for the user." else .[]
       | "\(.name)  \(.workspace) \(.tab) \(.pane)  \(($now - .since) / 60 | floor)m  \(.kind): \(.about)" end' <<<"$out"
     ;;
