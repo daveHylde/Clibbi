@@ -11,25 +11,74 @@
 #
 # All but start and step work on the wizard in $CLIBBI_WIZARD_DIR, which start sets for the tab.
 #
-# Steps run in the plan's order, one at a time, each once. A step is done when its command and then its verify, if any,
-# exit 0. A failed step stops the run: every later run is refused. Only command steps run so far.
+# Steps run in the plan's order, one at a time, each once. A command step runs its command; a human step shows its
+# instruction and ends when the user types done or failed; a secret step reads a value with echo off and pipes it to
+# its sink (a command reading stdin, or env:<file>, which sets the name in a 0600 file). A step is done when that and
+# then its verify, if any, succeed. A failed step stops the run: every later run is refused.
 #
-# The plan is {"goal": "...", "steps": [{"id", "kind", "instruction", "command", "sink", "verify"}]}: kind is command
-# (needs command), human, or secret (needs sink); verify is optional; every value is one line.
+# The plan is {"goal": "...", "steps": [{"id", "kind", "instruction", "command", "name", "sink", "verify"}]}: kind is
+# command (needs command), human, or secret (needs name and sink); verify is optional; every value is one line.
+# keepassxc-cli, kdbx and a master password are refused in the plan and in every script a step refers to, when the
+# wizard starts and again before a step and its verify.
 #
 # State, one directory per wizard under ${XDG_STATE_HOME:-~/.local/state}/clibbi-wizard/<slug>/, nothing else is needed
 # to go on: brief.md, plan.json, panes.json ({tab, agent, plan, io}), cwd, log, steps/<id>.done (a marker per completed
-# step), steps/<id>.failed (why it failed), running (the id of the step running now), runner (the pid running it),
+# step), steps/<id>.failed (why it failed), steps/<id>.received (a secret's name, length and sink exit), running (the id of the step running now), runner (the pid running it),
 # approval (the question the user approved, written by hook.sh alone).
 #
 # Exit: 1 failed (no herdr, a bad or refused plan, a step the shell pane did not take up), 2 usage, 3 the plan is not
 # approved, 4 the step may not run now (not its turn, a failed step, one is running), 5 the step ran and failed.
 set -o pipefail
+set +xva # no trace or echo of a secret, and nothing exported unasked
 export LC_ALL=C.UTF-8
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 refused_words='keepassxc-cli|kdbx|master[[:space:]_-]*password'
+refused_advice="A wizard never opens the password manager or asks for its master password: name the entry and field, and use a secret step for that one value."
 
 die() { echo "wizard: $1" >&2; exit "${2:-1}"; }
+
+# scripts_clean CWD TEXT: fails, setting $refused_in, when a script TEXT refers to, directly or through another script,
+# holds refused content. A script: a text file named by its extension, starting #!, executable, or given to a shell or
+# interpreter. A file only named by what runs (a Makefile, python -m) or by a variable is not found.
+scripts_clean() {
+  local cwd=$1 text=$2 from=$1 i=0 word prev base file
+  local -a words queue=() bases
+  local -A seen=()
+  while :; do
+    text=${text//'${HOME}'/$HOME} text=${text//'$HOME'/$HOME} text=${text//'~/'/$HOME/}
+    mapfile -t words < <(
+      tr ' \t;|&()<>=`"'\''$' '\n' <<<"$text"
+      echo :
+      grep -oE "\"[^\"]*\"|'[^']*'" <<<"$text" | sed 's/^.//; s/.$//') # quoted paths with spaces
+    bases=("$cwd" "$from")
+    prev=""
+    for word in "${words[@]}"; do
+      case $word in '' | -*) continue ;; esac
+      for base in "${bases[@]}"; do
+        # The second try is for "$(dirname "$0")/x.sh", which splits to /x.sh.
+        for file in "$([[ $word == /* ]] && echo "$word" || echo "$base/$word")" "$base/${word#/}"; do
+          [ "$prev" != cd ] || [ ! -d "$file" ] || bases+=("$file")
+          [ -f "$file" ] && [ -z "${seen[$file]:-}" ] && grep -Iq . "$file" 2>/dev/null || continue
+          [[ $word =~ \.(sh|bash|zsh|fish|py|rb|pl|js|mjs|cjs|ts|ps1)$ || -x $file ]] ||
+            [[ $prev =~ (^|/)(bash|sh|zsh|dash|fish|source|\.|exec|python3?|ruby|perl|node|bun|deno|pwsh)$ ]] ||
+            [ "$(head -c 2 "$file")" = '#!' ] || continue
+          seen[$file]=1
+          ! grep -qiE "$refused_words" "$file" || { refused_in=$file; return 1; }
+          queue+=("$file")
+        done
+      done
+      prev=$word
+    done
+    [ "$i" -lt "${#queue[@]}" ] || return 0
+    file=${queue[i]} i=$((i + 1))
+    text=$(<"$file") from=$(dirname "$file")
+  done
+}
+
+# What of the plan's steps that match the jq FILTER could name a script.
+step_texts() { jq -r ".steps[] | select($1) | .instruction, .command, .sink, .verify | values" <<<"$plan"; }
+
+refusal() { echo "refused: the script $refused_in mentions keepassxc-cli, kdbx or a master password. $refused_advice"; }
 
 # load_plan FILE: sets $plan to the file's exact text, or dies: not a plan, or refused content.
 load_plan() {
@@ -43,12 +92,18 @@ load_plan() {
       | if type != "object" then "a step is not an object" else
         (if (.id | type == "string" and test("\\A[A-Za-z0-9_-]+\\z")) then empty else "a step id must be letters, digits, _ or -" end),
         (if (.kind | IN("command", "human", "secret")) then empty else "step \(.id): kind must be command, human or secret" end),
-        (keys - ["id", "kind", "instruction", "command", "sink", "verify"] | .[] | "step \($s.id): unknown field \(.)"),
+        (keys - ["id", "kind", "instruction", "command", "name", "sink", "verify"] | .[] | "step \($s.id): unknown field \(.)"),
         ("instruction", (if .kind == "command" then "command" elif .kind == "secret" then "sink" else empty end),
           (if has("verify") then "verify" else empty end)
           | . as $f | if ($s[$f] | line) then empty else "step \($s.id): \($f) must be one non-empty line" end),
         (if .kind != "command" and has("command") then "step \(.id): only a command step has a command" else empty end),
-        (if .kind != "secret" and has("sink") then "step \(.id): only a secret step has a sink" else empty end)
+        (if .kind != "secret" and (has("sink") or has("name")) then "step \(.id): only a secret step has a name and a sink" else empty end),
+        (if .kind != "secret" then empty
+         elif (.sink | type == "string" and startswith("env:")) then
+           (if (.sink | test("\\Aenv:\\s*\\z")) then "step \(.id): env: needs a file" else empty end),
+           (if (.name | type == "string" and test("\\A[A-Za-z_][A-Za-z0-9_]*\\z")) then empty else "step \(.id): the name of an env: secret is the variable to set" end)
+         elif (.name | type == "string" and test("\\A[A-Za-z0-9_.-]+\\z")) then empty
+         else "step \(.id): a secret needs a name: letters, digits, _ . or -" end)
       end;
     if length != 1 or (.[0] | type) != "object" then "not one JSON object" else .[0] |
       (keys - ["goal", "steps"] | .[] | "unknown field \(.)"),
@@ -59,7 +114,7 @@ load_plan() {
     end' <<<"$plan" 2>/dev/null) || die "bad plan $1: not JSON"
   # The decoded strings too: JSON escapes must not hide a word.
   if { printf '%s' "$plan"; jq -r '.. | strings, (objects | keys[])' <<<"$plan"; } | grep -iE "$refused_words" >/dev/null; then
-    die "refused: the plan mentions keepassxc-cli, kdbx or a master password. A wizard never opens the password manager or asks for its master password: name the entry and field, and use a secret step for that one value."
+    die "refused: the plan mentions keepassxc-cli, kdbx or a master password. $refused_advice"
   fi
   [ -z "$problems" ] || die "bad plan $1: $problems"
 }
@@ -76,17 +131,18 @@ question() {
   printf 'Wizard %s, plan %s\n' "$(basename "$dir")" "$hash"
   jq -r '"Goal: \(.goal)", "",
     (.steps[] | "\(.id). (\(.kind)) \(.instruction)",
-      (("command", "sink", "verify") as $f | select(has($f)) | "   \($f): \(.[$f])")),
+      (("command", "name", "sink", "verify") as $f | select(has($f)) | "   \($f): \(.[$f])")),
     "", "Approve this plan?"' <<<"$plan"
 }
 
 approved() { [ -f "$dir/approval" ] && [ "$(question)" = "$(cat "$dir/approval")" ]; }
 
-# The one way to a step, of every kind: a valid plan without refused content, approved as it now reads.
+# The one way to a step, of every kind: a valid plan and scripts without refused content, approved as it now reads.
 gate() { # gate ID: sets $step to the step's JSON
   load_plan "$dir/plan.json"
   approved || die "not approved: the user has not approved the plan as it now reads. Ask them with the text of 'wizard.sh question'; nothing runs before that." 3
   step=$(jq -ce --arg id "$1" '.steps[] | select(.id == $id)' <<<"$plan") || die "no step $1 in the plan"
+  scripts_clean "$(cat "$dir/cwd")" "$(step_texts ".id == \"$(jq -r .id <<<"$step")\"")" || die "$(refusal)"
 }
 
 # Dies unless step ID is the one to run next.
@@ -133,34 +189,139 @@ record() { # record CMD
   return "$rc"
 }
 
+# Runs a step's verify. After a secret its output is thrown away: it could print the value.
+check() { # check CMD
+  [ "$(jq -r .kind <<<"$step")" = secret ] || { record "$1"; return; }
+  printf '$ %s  (output not shown)\n' "$1" | tee -a "$dir/log"
+  bash -c "$1" </dev/null >/dev/null 2>&1
+}
+
+# Sets NAME to VALUE in FILE, which gets mode 0600 and keeps its other lines. A shell that sources the file reads
+# VALUE back exactly. Written in place: a temporary file would be a second copy of the value.
+env_sink() { # env_sink FILE NAME VALUE
+  local file=$1 name=$2 value=$3 entry line found="" lines=() out=()
+  [[ $file != '~/'* ]] || file=$HOME/${file:2}
+  if [[ $value =~ ^[A-Za-z0-9_./+=:@,-]*$ ]]; then
+    entry=$name=$value
+  elif [[ $value != *\'* ]]; then
+    entry="$name='$value'"
+  elif [[ $value != *[\"\$\`\\!]* ]]; then
+    entry="$name=\"$value\""
+  else
+    entry="$name='${value//\'/\'\\\'\'}'"
+  fi
+  umask 077
+  if [ -e "$file" ]; then
+    [ -f "$file" ] && chmod 600 "$file" && [ -r "$file" ] || return 1
+    mapfile -t lines <"$file" || return 1
+  fi
+  for line in "${lines[@]}"; do
+    if [[ $line =~ ^[[:space:]]*(export[[:space:]]+)?$name= ]]; then
+      [ -n "$found" ] || out+=("${BASH_REMATCH[1]}$entry")
+      found=1
+    else
+      out+=("$line")
+    fi
+  done
+  [ -n "$found" ] || out+=("$entry")
+  printf '%s\n' "${out[@]}" >"$file"
+}
+
+# Reads one secret line with echo off and pipes it to the step's sink. The value stays in this shell: never exported,
+# an argument, a file of the wizard's or a line of output. The sink's output is thrown away, as it may repeat it.
+ask_secret() {
+  local name sink extra more rc bytes report
+  # An inherited export attribute would hand the value to the sink's environment.
+  unset secret_value
+  local secret_value=""
+  name=$(jq -r .name <<<"$step") sink=$(jq -r .sink <<<"$step")
+  jq -r .instruction <<<"$step" | tee -a "$dir/log"
+  [ -t 0 ] && tty=$(stty -g) || fail_step "no terminal to type $name in"
+  stty -echo
+  while :; do
+    printf 'Type or paste %s and press Enter (nothing is shown): ' "$name"
+    IFS= read -r secret_value || { echo; restore_tty; fail_step "no value was entered for $name"; }
+    # The rest of a longer paste is swallowed here, not left for the shell to run.
+    more=""
+    stty -icanon
+    while :; do
+      extra=""
+      IFS= read -rs -t 0.2 -n 4096 extra
+      rc=$?
+      [ -z "$extra" ] || more=1
+      [ "$rc" = 0 ] || break
+    done
+    stty icanon
+    echo
+    bytes=$(printf '%s' "$secret_value" | wc -c)
+    if [ -z "$secret_value" ]; then echo "Nothing was entered, and an empty value is not accepted."
+    elif [ -n "$more" ]; then echo "That was more than one line. A secret is one line."
+    elif [ "$bytes" -ge 4095 ]; then echo "Too long: a terminal cuts a line at 4095 bytes."
+    else break; fi
+  done
+  if [[ $sink == env:* ]]; then
+    env_sink "${sink#env:}" "$name" "$secret_value" >/dev/null 2>&1
+    rc=$?
+  else
+    printf '%s' "$secret_value" | bash -c "$sink" >/dev/null 2>&1
+    rc=${PIPESTATUS[1]}
+  fi
+  report="received $name, ${#secret_value} chars, sink exit $rc"
+  secret_value=""
+  restore_tty
+  echo "$report" | tee -a "$dir/log" "$dir/steps/$id.received"
+  [ "$rc" = 0 ] || fail_step "sink exit $rc"
+}
+
+restore_tty() { [ -z "${tty:-}" ] || stty "$tty"; tty=""; }
+
 step_in_pane() { # step_in_pane ID, in the shell pane
   local rc=0 verify
   id=$1
   [ "$(cat "$dir/running" 2>/dev/null)" = "$id" ] && claim "$dir/runner" $$ ||
     die "step $id was not handed to this shell by 'wizard.sh run'" 4
-  trap release EXIT
-  trap 'trap "" INT TERM HUP; end_step "cut off by a signal"; exit 5' INT TERM HUP
+  trap 'restore_tty; release' EXIT
+  trap 'trap "" INT TERM HUP; restore_tty; end_step "cut off by a signal"; exit 5' INT TERM HUP
   # Again, on the plan as it reads now: it, or the approval, may have changed since run.
   gate "$id"
   in_turn "$id"
   cd -- "$(cat "$dir/cwd")" || die "cannot enter the wizard's directory"
   note "start $(date -u +%FT%TZ)"
-  record "$(jq -r .command <<<"$step")" || { rc=$?; end_step "command exit $rc"; exit 5; }
+  case $(jq -r .kind <<<"$step") in
+    command) record "$(jq -r .command <<<"$step")" || { rc=$?; end_step "command exit $rc"; exit 5; } ;;
+    human) ask_user ;;
+    secret) ask_secret ;;
+  esac
   verify=$(jq -r '.verify // empty' <<<"$step")
-  [ -z "$verify" ] || record "$verify" || { rc=$?; end_step "verify exit $rc"; exit 5; }
+  if [ -n "$verify" ]; then
+    # The command, or the user, may have changed a script since the step began.
+    scripts_clean "$PWD" "$verify" || fail_step "$(refusal)"
+    check "$verify" || { rc=$?; fail_step "verify exit $rc"; }
+  fi
   end_step
+}
+
+# Ends the running step as failed for REASON, in the shell pane.
+fail_step() { end_step "$1"; exit 5; }
+
+ask_user() {
+  local answer=""
+  jq -r .instruction <<<"$step" | tee -a "$dir/log"
+  while [[ $answer != done && $answer != failed ]]; do
+    IFS= read -r -p 'When you have finished, type done or failed: ' answer || answer=failed
+  done
+  echo "answer: $answer" >>"$dir/log"
+  [ "$answer" = done ] || fail_step "marked failed by the user"
 }
 
 # Hands step ID to the shell pane and waits for its end.
 run_step() { # run_step ID
-  local kind io pid waited=0 limit=$((${CLIBBI_WIZARD_START_SECONDS:-30} * 5))
+  local io pid waited=0 limit=$((${CLIBBI_WIZARD_START_SECONDS:-30} * 5))
   id=$1
   gate "$id"
-  kind=$(jq -r .kind <<<"$step")
   claim "$dir/running" "$id" || die "step $(cat "$dir/running" 2>/dev/null) is running: one step at a time" 4
   trap 'rm -f "$dir/running"' EXIT
   in_turn "$id"
-  [ "$kind" = command ] || die "step $id is a $kind step: running those is not built yet, nothing was run" 4
   io=$(jq -r .io "$dir/panes.json")
   herdr pane run "$io" "$(printf 'bash %q step %q %q' "$here/wizard.sh" "$dir" "$id")" >/dev/null ||
     die "could not type the step into the shell pane: nothing was run"
@@ -179,6 +340,7 @@ run_step() { # run_step ID
     fi
     sleep 0.2
   done
+  [ ! -e "$dir/steps/$id.received" ] || cat "$dir/steps/$id.received"
   [ ! -e "$dir/steps/$id.done" ] || { echo "step $id done"; return; }
   [ -e "$dir/steps/$id.failed" ] || die "step $id did not run: the shell pane says why" 4
   echo "step $id failed: $(cat "$dir/steps/$id.failed"). The run has stopped. Its output is in $dir/log, ending:"
@@ -209,6 +371,7 @@ start() { # start BRIEF PLAN
   local brief=$1 slug base root n=1 workspace out tab agent view io name kickoff
   [ -f "$brief" ] || die "no brief $brief" 2
   load_plan "$2"
+  scripts_clean "$PWD" "$(step_texts true)" || die "$(refusal)"
   [ "${HERDR_ENV:-}" = 1 ] && command -v herdr >/dev/null ||
     die "a wizard needs herdr: nothing was started. Give the user the steps as a numbered list instead."
   base=$(jq -r .goal <<<"$plan" | LC_ALL=C tr '[:upper:]' '[:lower:]' | LC_ALL=C sed -E 's/[^a-z0-9]+/-/g; s/^-//' | cut -c1-22 | sed 's/-$//')

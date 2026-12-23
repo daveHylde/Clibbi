@@ -13,7 +13,11 @@ case "$1 $2" in
   "pane split") n=$(grep -c '^pane split' "$T/herdr.log"); echo "{\"result\":{\"pane\":{\"pane_id\":\"p$((n + 1))\"}}}" ;;
   "agent rename") [ ! -f "$T/rename-fails" ] ;;
   # The shell pane (p3): what is typed into it runs there, on its own, unless $T/pane-busy swallows it.
-  "pane run") if [ "$3" = p3 ] && [ ! -f "$T/pane-busy" ]; then (cd / && bash -c "$4" </dev/null >"$T/pane" 2>&1 &); fi ;;
+  # With $T/keys (see at_keyboard) it runs on a terminal, typed on through that fifo.
+  "pane run") if [ "$3" = p3 ] && [ ! -f "$T/pane-busy" ]; then
+      if [ -p "$T/keys" ]; then (cd / && SHELL=$BASH script -qefc "$4" /dev/null <"$T/keys" >"$T/pane" 2>&1 &)
+      else (cd / && bash -c "$4" </dev/null >"$T/pane" 2>&1 &); fi
+    fi ;;
 esac
 EOF2
   chmod +x "$T/bin/herdr"
@@ -25,7 +29,7 @@ EOF2
  "steps": [
   {"id": "1", "kind": "human", "instruction": "Open the dashboard"},
   {"id": "2", "kind": "command", "instruction": "Deploy", "command": "make deploy", "verify": "curl -f https://example.test"},
-  {"id": "3", "kind": "secret", "instruction": "Paste the new key", "sink": "env:.env"}
+  {"id": "3", "kind": "secret", "instruction": "Paste the new key", "name": "API_KEY", "sink": "env:.env"}
  ]}
 EOF2
   DIR="$T/state/clibbi-wizard/rotate-the-api-key"
@@ -96,6 +100,7 @@ test_a_plan_that_is_not_one_is_refused() {
   local edit
   for edit in '.steps = []' 'del(.goal)' '.steps[0].kind = "magic"' '.steps[1].id = "1"' '.steps[0].id = "../x"' \
     'del(.steps[0].instruction)' 'del(.steps[1].command)' 'del(.steps[2].sink)' '.steps[0].extra = "x"' \
+    'del(.steps[2].name)' '.steps[2].name = "a key"' '.steps[2].name = "API.KEY"' '.steps[2].sink = "env:"' '.steps[0].name = "X"' \
     '.steps[1].command = "true\nrm -rf x"'; do
     setup_wizard
     jq "$edit" "$T/plan.json" >"$T/bad.json"
@@ -304,8 +309,172 @@ cut_off() { # cut_off SIGNAL: the runner gets it mid step
 test_a_step_interrupted_in_the_shell_pane_has_failed() { cut_off TERM; }
 test_a_step_whose_shell_is_gone_has_failed() { cut_off KILL; }
 
-test_a_human_step_does_not_run_yet() {
-  setup_wizard; start; approve
-  run_step 1 4; expect_contains "$OUT" "not built"
-  [ ! -e "$DIR/running" ] || fail "marked running"
+# steps JSON...: the plan becomes these steps, ids 1, 2, ... (kind human unless given)
+steps() {
+  printf '%s\n' "$@" | jq -s '{goal: "Rotate the API key",
+    steps: [to_entries[] | {id: "\(.key + 1)", kind: "human", instruction: "Step \(.key + 1)"} + .value]}' >"$T/plan.json"
+}
+# at_keyboard ID: runs step ID in the background with the shell pane on a terminal; type_at types on it.
+at_keyboard() {
+  rm -f "$T/keys"; mkfifo "$T/keys"; exec 7<>"$T/keys"
+  : >"$T/waited"; : >"$T/pane"
+  (cd "$T" && bash "$WIZ" run "$1" >"$T/wait" 2>&1; echo $? >"$T/waited") &
+}
+# type_at PROMPT TEXT [TIMES]: once PROMPT has shown TIMES times, types TEXT and Enter.
+shown() { [ "$(grep -o -- "$1" "$T/pane" | wc -l)" -ge "$2" ]; }
+type_at() { await shown "$1" "${3:-1}"; printf '%s\n' "$2" >&7; }
+# ended CODE: the step ends with it; OUT is what the session is shown.
+ended() {
+  await test -s "$T/waited"
+  OUT=$(cat "$T/wait")
+  [ "$(cat "$T/waited")" = "$1" ] || fail "expected exit $1, got $(cat "$T/waited"): $OUT / pane: $(cat "$T/pane")"
+}
+
+test_a_human_step_marked_done_is_verified_and_the_run_goes_on() {
+  setup_wizard; steps "$(jq -n --arg v "touch '$T/verified'" '{instruction: "Open the dashboard", verify: $v}')" '{}'; start; approve
+  at_keyboard 1
+  type_at 'done or failed' nonsense
+  type_at 'done or failed' done 2
+  ended 0
+  expect_contains "$(cat "$T/pane")" "Open the dashboard"
+  [ -e "$T/verified" ] && [ -f "$DIR/steps/1.done" ] || fail "state: $(ls -R "$DIR")"
+  at_keyboard 2; type_at 'done or failed' done; ended 0
+}
+
+test_a_human_step_marked_failed_stops_the_run() {
+  setup_wizard; steps "$(jq -n --arg v "touch '$T/verified'" '{verify: $v}')" '{}'; start; approve
+  at_keyboard 1; type_at 'done or failed' failed; ended 5
+  expect_contains "$OUT" "marked failed"
+  [ ! -e "$T/verified" ] && [ ! -e "$DIR/steps/1.done" ] || fail "verified or ticked"
+  run_step 2 4; expect_contains "$OUT" "step 1 failed"
+}
+
+test_a_human_step_whose_verify_fails_is_not_ticked() {
+  setup_wizard; steps '{"verify": "false"}'; start; approve
+  at_keyboard 1; type_at 'done or failed' done; ended 5
+  expect_contains "$OUT" "verify exit 1"
+}
+
+# secret SINK [VERIFY]: the plan becomes one secret step, API_KEY, and step 1 is waiting at its prompt.
+secret() {
+  setup_wizard
+  steps "$(jq -n --arg s "$1" --arg v "${2:-}" '{kind: "secret", name: "API_KEY", sink: $s} + (if $v == "" then {} else {verify: $v} end)')" '{}'
+  start; approve; at_keyboard 1
+}
+# Made up, with what a shell, sed or a quoting slip would change.
+MARK=made-up-$RANDOM$RANDOM
+VALUE='  '$MARK'!$(id) `x` "dq" '\''sq'\'' \n %s * ; | & # ~ é  '
+# leaked: the value, or its middle, is somewhere the user or the agent can read it back.
+leaked() { grep -rIF -e "$MARK" -- "$T/pane" "$T/wait" "$T/herdr.log" "$T/state" && fail "the value leaked"; wiz view; [[ $OUT != *"$MARK"* ]] || fail "leaked in the view"; }
+
+test_a_secret_reaches_a_command_sink_unchanged() {
+  secret "cat >'$T/got'"
+  type_at 'press Enter' "$VALUE"; ended 0
+  printf '%s' "$VALUE" | cmp - "$T/got" || fail "changed: $(od -c "$T/got")"
+  expect_contains "$OUT" "received API_KEY, ${#VALUE} chars, sink exit 0"
+  expect_contains "$(cat "$DIR/log")" "received API_KEY, ${#VALUE} chars, sink exit 0"
+  leaked
+}
+
+test_a_secret_is_never_an_argument_or_in_the_environment() {
+  secret "cat >/dev/null; env >'$T/env'; ps -e -o args >'$T/ps'"
+  type_at 'press Enter' "$VALUE"; ended 0
+  grep -F -- "$MARK" "$T/env" "$T/ps" && fail "visible to other processes"
+  leaked
+}
+
+test_a_sink_that_fails_and_echoes_its_input_leaks_nothing() {
+  secret 'tee /dev/stderr; exit 9'
+  type_at 'press Enter' "$VALUE"; ended 5
+  expect_contains "$OUT" "received API_KEY, ${#VALUE} chars, sink exit 9"
+  [ ! -e "$DIR/steps/1.done" ] || fail "ticked"
+  leaked
+}
+
+test_a_verify_after_a_secret_has_its_output_thrown_away() {
+  secret "cat >'$T/got'" "cat '$T/got'; false"
+  type_at 'press Enter' "$VALUE"; ended 5
+  expect_contains "$OUT" "verify exit 1"
+  leaked
+}
+
+test_an_empty_or_multi_line_secret_is_not_accepted() {
+  secret "cat >>'$T/got'"
+  type_at 'press Enter' ''
+  type_at 'press Enter' "$MARK-one"$'\n'"$MARK-two" 2
+  [ ! -e "$T/got" ] || fail "sent to the sink: $(cat "$T/got")"
+  type_at 'press Enter' "$MARK-good" 3; ended 0
+  expect_eq "$(cat "$T/got")" "$MARK-good"
+  leaked
+}
+
+test_a_secret_prompt_that_is_closed_fails_the_step() {
+  secret "touch '$T/got'"
+  await shown 'press Enter' 1; printf '\004' >&7; ended 5
+  [ ! -e "$T/got" ] || fail "the sink ran"
+}
+
+test_a_secret_is_set_in_an_env_file_of_mode_600_and_the_rest_is_kept() {
+  printf -v before '%s\n' '# keys' 'OTHER=1' 'export API_KEY=old' 'API_KEY_2=keep' 'API_KEY=older' 'LAST="a b"'
+  secret 'env:sub dir.env'
+  printf '%s' "$before" >"$T/sub dir.env"; chmod 644 "$T/sub dir.env"
+  type_at 'press Enter' "$VALUE"; ended 0
+  expect_eq "$(stat -c %a "$T/sub dir.env")" 600
+  expect_eq "$(. "$T/sub dir.env"; printf '%s|%s|%s|%s' "$API_KEY" "$OTHER" "$API_KEY_2" "$LAST")" "$VALUE|1|keep|a b"
+  expect_eq "$(sed 's/^export API_KEY=.*/HERE/' "$T/sub dir.env")" "$(printf '%s\n' '# keys' 'OTHER=1' HERE 'API_KEY_2=keep' 'LAST="a b"')"
+  ! grep -rIF "$MARK" "$T/pane" "$T/wait" "$T/state" || fail "leaked"
+}
+
+test_a_new_env_file_holds_plain_values_bare() {
+  secret 'env:new.env'
+  type_at 'press Enter' 'sk-test_1234/ab+cd=='; ended 0
+  expect_eq "$(cat "$T/new.env") $(stat -c %a "$T/new.env")" 'API_KEY=sk-test_1234/ab+cd== 600'
+}
+
+test_an_env_sink_that_cannot_be_written_fails_without_the_value() {
+  secret 'env:no/such/dir/.env'
+  type_at 'press Enter' "$VALUE"; ended 5
+  expect_contains "$OUT" "sink exit 1"
+  leaked
+}
+
+test_a_plan_whose_step_refers_to_a_refused_script_opens_no_tab() {
+  local step
+  for step in '{kind: "command", command: "bash unlock.sh"}' '{kind: "command", command: "./unlock"}' \
+    '{kind: "command", command: "true", verify: "cd sub && sh check"}' '{instruction: "Run `scripts/outer.sh` yourself"}' \
+    '{kind: "secret", name: "K", sink: "python3 \"my sink.py\""}' '{kind: "command", command: "source ~/unlock.sh"}'; do
+    setup_wizard; mkdir -p "$T/sub" "$T/scripts" "$T/home"; export HOME="$T/home"
+    echo 'keepassxc-cli show db' >"$T/unlock.sh"; cp "$T/unlock.sh" "$T/home/unlock.sh"
+    printf '#!/bin/sh\necho "Master Password"\n' >"$T/unlock"; chmod +x "$T/unlock"
+    echo 'open x.kdbx' >"$T/sub/check"; echo 'open("x.KDBX")' >"$T/my sink.py"
+    printf '#!/bin/bash\n"$(dirname "$0")/inner.sh"\n' >"$T/scripts/outer.sh"; echo 'kdbx' >"$T/scripts/inner.sh"
+    steps "$(jq -n "$step")"
+    wiz start "$T/brief.md" "$T/plan.json"
+    [ "$CODE" != 0 ] || fail "accepted: $step"
+    expect_contains "$OUT" "refused"
+    [ ! -e "$T/herdr.log" ] || fail "opened a tab: $step"
+  done
+}
+
+test_a_data_file_and_a_clean_script_are_not_refused() {
+  setup_wizard
+  echo 'never commit a kdbx file' >"$T/README.md"; printf '#!/bin/sh\necho ok\n' >"$T/ok.sh"
+  commands './ok.sh; wc -l README.md'; start
+}
+
+test_refused_content_added_to_a_script_after_approval_stops_the_step() {
+  setup_wizard; echo "touch '$T/ran'" >"$T/deploy.sh"; commands 'bash deploy.sh'; start; approve
+  echo 'echo keepassxc-cli' >>"$T/deploy.sh"
+  run_step 1 1
+  expect_contains "$OUT" "refused"; expect_contains "$OUT" "deploy.sh"
+  [ ! -e "$T/ran" ] && [ ! -e "$DIR/running" ] || fail "ran"
+  wiz step "$DIR" 1; [ ! -e "$T/ran" ] || fail "ran"
+}
+
+test_a_verify_script_the_command_changed_is_refused_before_it_runs() {
+  setup_wizard; echo "touch '$T/verified'" >"$T/check.sh"
+  commands "printf '# %sBX' KD >>check.sh::bash check.sh"; start; approve
+  run_step 1 5
+  expect_contains "$OUT" "refused"
+  [ ! -e "$T/verified" ] || fail "the verify ran"
 }
