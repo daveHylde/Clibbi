@@ -481,3 +481,28 @@ test_spec_skills_take_any_issue_reference() {
 test_spec_owner_knows_what_to_do_with_a_held_pr() {
   grep -q '`held` (exit 5).*`stuck: …`' "$SKILLS/spec-owner/SKILL.md" || fail "spec-owner does not handle held"
 }
+
+test_a_quiet_ticket_agent_does_not_idle() {
+  local of; of=$(flat_skill spec-owner)
+  grep -qF 'final check in the foreground (Bash `timeout` up to 600000 ms)' <<<"$of" || fail "the brief lets a ticket agent background its final check"
+  grep -qF 'only with a background job whose exit wakes it' <<<"$of" || fail "a ticket agent may end its turn with nothing to wake it"
+  grep -qF '`sleep 1200`' <<<"$of" || fail "the owner keeps no timer over its ticket agents"
+  grep -qF 'no new commit or file change' <<<"$of" || fail "the owner does not look at a quiet ticket agent"
+  grep -qF '**A quiet implementer wakes nobody** (`subagents` mode only).' <<<"$of" || fail "owner mode takes the timer too"
+  grep -qF 'stop the timer (TaskStop) when the last implementer has reported' <<<"$of" || fail "a leftover timer keeps running"
+}
+
+test_a_herr_nilsson_owner_ends_no_turn_with_nothing_to_wake_it() {
+  local of; of=$(flat_skill spec-owner)
+  grep -qF '**End a turn only when something will wake you:**' <<<"$of" || fail "the owner has no rule for ending a turn"
+  grep -qF 'a background job other than the mail wait and the `sleep 1200` timer' <<<"$of" || fail "the mail wait or the timer counts as a wake"
+  grep -qF "a \`CODE REVIEW\` line counts only for the branch's first review" <<<"$of" || fail "any CODE REVIEW line counts as a wake"
+  grep -qF "reviewers' reports are in, start the next step before posting them and ending the turn" <<<"$of" || fail "review reports can be left waiting"
+  grep -qF 'findings → launch the fix implementer; none → `gh pr ready` and the CI wait' <<<"$of" || fail "the step after review is not named"
+}
+
+test_each_ticket_agent_gets_its_own_scratch_folder() {
+  local of; of=$(flat_skill spec-owner)
+  grep -qF '`<scratchpad>/t<ticket id>/`' <<<"$of" || fail "ticket agents share the scratchpad"
+  grep -qF 'delete it once the ticket has landed' <<<"$of" || fail "scratch folders are never deleted"
+}
