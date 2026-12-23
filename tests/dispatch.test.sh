@@ -4,7 +4,9 @@ DISPATCH="$REPO/plugins/pb/skills/herr-nilsson/dispatch.sh"
 CIWATCH="$REPO/plugins/pb/skills/herr-nilsson/ci-watch.sh"
 
 # A fake herdr answering list calls from $T/herdr/<verb>.json and logging every call to $T/herdr.log;
-# `agent rename` fails when $T/herdr/rename-fails exists. A fake gh lists $T/gh-prs.json. Capacity always says go.
+# `agent rename` fails when $T/herdr/rename-fails exists. A fake gh lists $T/gh-prs.json and
+# answers issue N's blocked_by lookup from $T/blocked/N.json (default: none), failing when that file starts with "gh:".
+# Capacity always says go.
 setup_dispatch() {
   mkdir -p "$T/bin" "$T/herdr" "$T/board"
   echo '{"result":{"agents":[{"name":"herr-nilsson-r","workspace_id":"w1","tab_id":"t1","pane_id":"p1"}]}}' >"$T/herdr/agents.json"
@@ -18,17 +20,31 @@ case "$1 $2" in
   "tab list") cat "$T/herdr/tabs.json" ;;
   "workspace list") cat "$T/herdr/workspaces.json" 2>/dev/null || echo '{"result":{"workspaces":[]}}' ;;
   "tab create") echo '{"result":{"tab":{"tab_id":"t9"},"root_pane":{"pane_id":"p9"}}}' ;;
+  "agent start") [ ! -f "$T/herdr/start-fails" ] ;;
   "agent rename") [ ! -f "$T/herdr/rename-fails" ] ;;
 esac
 EOF2
-  printf '#!/bin/bash\ncat "$T/gh-prs.json"\n' >"$T/bin/gh"
+  mkdir -p "$T/blocked"
+  cat >"$T/bin/gh" <<'EOF2'
+#!/bin/bash
+[ "$1" = api ] || exec cat "$T/gh-prs.json"
+n=${2#*/issues/} n=${n%%/*}
+f=$T/blocked/$n.json
+[ -f "$f" ] || { echo '[]'; exit; }
+cat "$f"
+! grep -q '^gh:' "$f"
+EOF2
   printf '#!/bin/bash\nexit 0\n' >"$T/bin/capacity"
   chmod +x "$T/bin/herdr" "$T/bin/gh" "$T/bin/capacity"
 }
-plan() { jq -n --arg i "$1" '{version: 1, repo: "o/r", plan: [{item: $i}]}' >"$T/board/decisions.json"; }
+plan() { jq -n --arg i "$1" '{version: 1, repo: "o/r", plan: [{item: $i}]}' >"$T/board/o_r.decisions.json"; }
+# plan_items JSON: a plan of those entries, as herr-nilsson writes them
+plan_items() { jq -n --argjson p "$1" '{version: 1, repo: "o/r", plan: $p}' >"$T/board/o_r.decisions.json"; }
+started() { grep -o '^agent start spec[0-9]*-owner' "$T/herdr.log" | grep -o 'spec[0-9]*' | tr '\n' ' '; }
+label() { grep '^tab create' "$T/herdr.log" | sed 's/.*--label \(.*\) --no-focus.*/\1/; s/\\//g'; }
 dispatch() {
   OUT=$(cd "$T" && T="$T" PATH="$T/bin:$PATH" XDG_STATE_HOME="$T/state" DISPATCH_CAPACITY="$T/bin/capacity" \
-    bash "$DISPATCH" --notify "${NOTIFY:-herr-nilsson-r}" --decisions "$T/board/decisions.json" --sessions "$T/board/sessions.json" --once 2>&1)
+    bash "$DISPATCH" --notify "${NOTIFY:-herr-nilsson-r}" --decisions "$T/board/o_r.decisions.json" --sessions "$T/board/sessions.json" --once 2>&1)
   CODE=$?
 }
 
@@ -80,7 +96,7 @@ test_a_failed_start_is_not_retried_inside_the_retry_window() {
 }
 
 test_an_unknown_agent_is_reported_once() {
-  setup_dispatch; echo '{"version":1,"plan":[]}' >"$T/board/decisions.json"
+  setup_dispatch; echo '{"version":1,"plan":[]}' >"$T/board/o_r.decisions.json"
   jq '.result.agents += [{"name":"stray","workspace_id":"w1","tab_id":"t1","pane_id":"p2"}]' "$T/herdr/agents.json" >"$T/a" && mv "$T/a" "$T/herdr/agents.json"
   dispatch; dispatch
   [ "$(grep -c 'new\\ agent\\ stray' "$T/herdr.log")" = 1 ] || fail "not reported exactly once: $(cat "$T/herdr.log")"
@@ -92,6 +108,87 @@ test_a_merged_spec_pr_keeps_its_item_from_starting() {
   dispatch
   grep -q '^agent start' "$T/herdr.log" && fail "started merged work"
   true
+}
+
+test_a_plan_items_issue_is_the_last_one_in_parentheses() {
+  setup_dispatch; plan 'Follow up on #5 (#12)'
+  dispatch
+  expect_eq "$(started)" "spec12 "
+  setup_dispatch; rm "$T/herdr.log" "$T/board/sessions.json"; plan 'Redo (#5) (#12)'
+  dispatch
+  expect_eq "$(started)" "spec12 "
+}
+
+test_an_item_with_an_open_blocker_is_skipped_for_the_next_startable_one() {
+  setup_dispatch; plan_items '[{"item": "First (#41)"}, {"item": "Second (#42)"}]'
+  echo '[{"number":7,"state":"closed"},{"number":8,"state":"open"}]' >"$T/blocked/41.json"
+  echo '[{"number":7,"state":"closed"}]' >"$T/blocked/42.json"
+  dispatch
+  expect_eq "$(started)" "spec42 "
+  expect_contains "$OUT" "#41 waits: blocked by #8"
+}
+
+test_a_failed_blocker_lookup_starts_nothing_for_that_item_and_logs_why() {
+  local answer
+  for answer in 'gh: HTTP 502' '{"message":"Not Found"}' ''; do
+    setup_dispatch; plan 'Do the thing (#42)'
+    printf '%s' "$answer" >"$T/blocked/42.json"
+    dispatch
+    [ "$CODE" = 0 ] || fail "exit $CODE: $OUT"
+    grep -q '^tab create' "$T/herdr.log" && fail "started on [$answer]"
+    expect_contains "$OUT" "could not read the blockers of #42: $answer"
+  done
+}
+
+test_the_tab_is_labelled_with_the_items_short() {
+  setup_dispatch; plan_items '[{"item": "Make the dispatcher start only what can start (#42)", "short": "dispatcher start"}]'
+  dispatch
+  expect_eq "$(label)" "#42 dispatcher start"
+  jq -e '.kids[0].tab == "#42 dispatcher start"' "$T/board/sessions.json" >/dev/null || fail "$(cat "$T/board/sessions.json")"
+}
+
+test_without_short_the_tab_is_labelled_with_three_words_of_the_title() {
+  setup_dispatch; plan 'Make the dispatcher start only what can start (#42)'
+  dispatch
+  expect_eq "$(label)" "#42 Make the dispatcher"
+}
+
+test_a_restart_relabels_the_tab_and_closes_the_old_one() {
+  setup_dispatch; plan_items '[{"item": "Do the thing (#42)", "short": "thing"}]'
+  jq -n '{version: 1, repo: "o/r", kids: [{name: "spec42-owner", role: "implementation", issue: 42, title: "Do the thing", tab: "spec42-owner"}]}' \
+    >"$T/board/sessions.json"
+  echo '{"result":{"tabs":[{"tab_id":"t5","label":"[2] spec42-owner"}]}}' >"$T/herdr/tabs.json"
+  dispatch
+  grep -q '^tab close t5' "$T/herdr.log" || fail "old tab left: $(cat "$T/herdr.log")"
+  expect_eq "$(label)" "#42 thing"
+  expect_eq "$(jq -r '.kids[0].tab' "$T/board/sessions.json")" "#42 thing"
+}
+
+test_the_kickoff_names_the_standing_orders_first_and_before_a_merge() {
+  setup_dispatch; plan 'Do the thing (#42)'
+  dispatch
+  local kickoff
+  kickoff=$(grep '^agent start' "$T/herdr.log" | sed 's/\\//g')
+  expect_contains "$kickoff" "first read the standing orders in $T/board/o_r.orders.md"
+  expect_contains "$kickoff" "read them again before you queue a merge"
+  expect_contains "${kickoff%%claim*}" "standing orders"
+}
+
+test_a_failed_kickoff_leaves_no_tab_sends_one_mail_and_can_start_later() {
+  setup_dispatch; plan 'Do the thing (#42)'; touch "$T/herdr/start-fails" "$T/herdr/rename-fails"
+  dispatch
+  expect_eq "$(grep -c '^tab close t9' "$T/herdr.log")" 1
+  expect_eq "$(grep -c 'could\\ not\\ start\\ spec42-owner' "$T/herdr.log")" 1
+  rm "$T/herdr/start-fails" "$T/herdr/rename-fails"; : >"$T/herdr.log"
+  DISPATCH_RETRY_S=0 dispatch
+  expect_eq "$(started)" "spec42 "
+}
+
+test_a_tab_without_a_pane_is_closed() {
+  setup_dispatch; plan 'Do the thing (#42)'
+  sed -i 's/,"root_pane":{"pane_id":"p9"}//' "$T/bin/herdr"
+  dispatch
+  grep -q '^tab close t9' "$T/herdr.log" || fail "tab left open: $(cat "$T/herdr.log")"
 }
 
 ciwatch() { OUT=$(env -u HERDR_PANE_ID T="$T" PATH="$T/bin:$PATH" CI_WATCH_DIR="$T" XDG_STATE_HOME="$T/state" bash "$CIWATCH" "$@" 2>&1); CODE=$?; }

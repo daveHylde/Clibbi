@@ -14,9 +14,13 @@
 #     herr-nilsson as `new agent <name> in <tab>`, once while it stays.
 #   - At most one start, while capacity.sh says go: first an implementation session whose agent is gone and that was
 #     not dropped (its old tab, by its `tab` label, closed; then restarted under the same name; it resumes from
-#     RESUME.md), else the first `plan` item whose `#<n>` has no session and no merged `spec/<n>-…` PR. A start is a
-#     tab in the repo's workspace and `herdr agent start spec<n>-owner --kind claude` in it with the kickoff prompt; the
-#     session then claims its own inbox, spec<n>-owner. A `plan` entry whose `item` is not a string is skipped.
+#     RESUME.md), else the first `plan` item whose issue (its last `(#<n>)`) has no session, no merged `spec/<n>-…` PR
+#     and no open issue blocking it (its `blocked_by` dependencies; unreadable, it waits for the next round). A start is
+#     a tab in the repo's workspace labelled `#<n> <short>` (the plan item's `short`, else the first 3 words of its
+#     title, else of the session's; the session's `tab` is set to it) and `herdr agent start spec<n>-owner --kind claude`
+#     in it with the kickoff prompt; the session first reads herr-nilsson's standing orders (<owner_repo>.orders.md
+#     beside the decisions file), if any, then claims its own inbox, spec<n>-owner. A `plan` entry whose `item` is not
+#     a string is skipped.
 #   - A failed start is mailed to herr-nilsson, and the item stays on `plan`, retried after DISPATCH_RETRY_S (600).
 # It is the only writer of the sessions file (schema: tingfinn/README.md, The board files), rewritten whole (a temp
 # file, then mv) only when it changed. It never writes the decisions file.
@@ -74,19 +78,20 @@ tell() {
 }
 
 kickoff() { # kickoff N: the brief of spec N's implementation session
-  local name="spec$1-owner"
-  printf '%s' "/implement-spec $1 subagents — started by the dispatcher for $notify: first run $mail claim $name, your inbox; you report to $notify with $mail send $notify 'from $name: …'; never ask the user. Keep this started-by line verbatim through compaction and handoffs. Review once, with the done gate: no review subagent per ticket or per fix"
+  local name="spec$1-owner" orders=${decisions%.decisions.json}.orders.md
+  printf '%s' "/implement-spec $1 subagents — started by the dispatcher for $notify: first read the standing orders in $orders if it exists (its rules bind you; read them again before you queue a merge), then run $mail claim $name, your inbox; you report to $notify with $mail send $notify 'from $name: …'; never ask the user. Keep this started-by line verbatim through compaction and handoffs. Review once, with the done gate: no review subagent per ticket or per fix"
 }
 
-start() { # start N WS: tab, agent and kickoff for spec N's session in workspace WS; 0 on success, else mails why
-  local n=$1 ws=$2 name="spec$1-owner" out tab pane
-  if ! out=$(herdr tab create --workspace "$ws" --cwd "$checkout" --label "$name" --no-focus 2>&1); then
+start() { # start N WS LABEL: tab LABEL, agent and kickoff for spec N's session in workspace WS; 0 on success, else mails why
+  local n=$1 ws=$2 label=$3 name="spec$1-owner" out tab pane
+  if ! out=$(herdr tab create --workspace "$ws" --cwd "$checkout" --label "$label" --no-focus 2>&1); then
     tell "could not start $name for #$n: tab create: $out"
     return 1
   fi
   tab=$(jq -r '.result.tab.tab_id // empty' <<<"$out" 2>/dev/null)
   pane=$(jq -r '.result.root_pane.pane_id // empty' <<<"$out" 2>/dev/null)
   if [ -z "$pane" ]; then
+    [ -n "$tab" ] && herdr tab close "$tab" >/dev/null 2>&1
     tell "could not start $name for #$n: tab create gave no pane: $out"
     return 1
   fi
@@ -100,8 +105,25 @@ start() { # start N WS: tab, agent and kickoff for spec N's session in workspace
   say "started $name for #$n"
 }
 
+unblocked() { # unblocked BOARD: the first of BOARD's plan items whose issue has no open blocker; logs why it skips one
+  local item n out open
+  while read -r item; do
+    n=$(jq -r '.issue' <<<"$item")
+    if ! out=$(gh api "repos/{owner}/{repo}/issues/$n/dependencies/blocked_by?per_page=100" 2>&1) ||
+      ! open=$(jq -er 'if type == "array" then [.[] | select(.state == "open") | "#\(.number)"] | join(", ")
+        else error("not a list") end' <<<"$out" 2>/dev/null); then
+      say "could not read the blockers of #$n: $out" >&2
+    elif [ -n "$open" ]; then
+      say "#$n waits: blocked by $open" >&2
+    else
+      printf '%s\n' "$item"
+      return
+    fi
+  done < <(jq -c '.plan[]' <<<"$1")
+}
+
 round() {
-  local agents ws tabs prs dec ses now recent board unknown n name kind title new
+  local agents ws tabs prs dec ses now recent board unknown n name kind title label new item
   agents=$(herdr agent list 2>&1) || { say "herdr agent list: $agents"; return 1; }
   ws=$(jq -r --arg n "$notify" '[.result.agents[] | select(.name == $n) | .workspace_id][0] // empty' <<<"$agents") || return 1
   if [ -z "$ws" ]; then
@@ -129,12 +151,18 @@ round() {
   board=$(jq -n -c --argjson agents "$agents" --argjson tabs "$tabs" --argjson prs "$prs" --argjson dec "$dec" \
     --argjson ses "${ses:-null}" --argjson recent "$recent" --arg ws "$ws" --arg notify "$notify" '
     def bare: sub("^\\[[0-9]+\\]\\s*"; "");
+    # A session tab label: "#<n> <short>", else the first 3 words of the title.
+    def tablabel($n; $short; $title): (if ($short // "") != "" then $short
+        else [$title // "" | splits("\\s+") | select(. != "")][:3] | join(" ") end)
+      | if . == "" then "#\($n)" else "#\($n) \(.)" end;
     def specpr($n): [$prs[] | select(.headRefName | startswith("spec/\($n)-"))]
       | (map(select(.state == "OPEN")) + map(select(.state == "MERGED")) + map(select(.state == "CLOSED")))[0];
-    # A plan entry is {item: "<text> (#<n>…)"}; any other shape is skipped, not fatal to the round.
+    # A plan entry is {item: "<text> (#<n>…)", short?}: its issue opens the last such parenthesis, since the text may
+    # name others. Any other shape is skipped, not fatal to the round.
     [($dec.plan // [])[] | select(type == "object" and (.item | type) == "string")
-      | {issue: ((.item | capture("#(?<n>[0-9]+)").n | tonumber)? // null), title: (.item | sub("\\s*\\([^()]*\\)\\s*$"; ""))}
-      | select(.issue != null)] as $plan
+      | {issue: (.item | [scan("\\(#([0-9]+)")[0] | tonumber] | last), title: (.item | sub("\\s*\\([^()]*\\)\\s*$"; "")),
+         short: ((.short | strings) // null)}
+      | select(.issue != null) | .label = tablabel(.issue; .short; .title)] as $plan
     | ([$agents.result.agents[] | .name // empty]) as $live
     | [$agents.result.agents[] | select(.workspace_id == $ws)] as $here
     | ($tabs.result.tabs | map({key: .tab_id, value: (.label | bare)}) | from_entries) as $tab
@@ -156,12 +184,13 @@ round() {
         unknown: [$here[] | (.name // .pane_id) as $n | select($known | index($n) | not)
           | {name: $n, tab: ($tab[.tab_id] // .tab_id)}],
         restart: ([$kids[] | select(.gone and (.issue | IN($recent[]) | not))][0]
-          | if . then .oldtabs = (.tab as $l | [$tab | to_entries[] | select(.value == $l and $l != null) | .key
+          | if . then .label = (.issue as $n | [$plan[] | select(.issue == $n)][0].label // tablabel(.issue; null; .title))
+            | .oldtabs = (.tab as $l | [$tab | to_entries[] | select(.value == $l and $l != null) | .key
               | select(. as $id | [$here[].tab_id] | index($id) | not)]) else . end),
         plan: ([$plan[] | .issue as $n
           | select([$kids[].issue] | index($n) | not)
           | select(specpr($n).state != "MERGED")
-          | select($n | IN($recent[]) | not)][0])
+          | select($n | IN($recent[]) | not)])
       }') || { say "could not read the board"; return 1; }
 
   # New agents: mail each once while it stays; forget those that left.
@@ -176,17 +205,30 @@ round() {
   # One start a round, while capacity.sh says go.
   kind='' n=''
   if n=$(jq -er '.restart.issue' <<<"$board"); then
-    kind=restart
-  elif n=$(jq -er '.plan.issue' <<<"$board"); then
-    kind=plan title=$(jq -r '.plan.title' <<<"$board")
+    kind=restart label=$(jq -r '.restart.label' <<<"$board")
+  elif jq -e '.plan | length > 0' <<<"$board" >/dev/null; then
+    kind=plan
   fi
-  if [ -n "$kind" ] && (cd "$checkout" && "$capacity" >/dev/null 2>&1); then
+  [ -z "$kind" ] || (cd "$checkout" && "$capacity" >/dev/null 2>&1) || kind=''
+  if [ "$kind" = plan ]; then # the first item no open issue blocks
+    item=$(unblocked "$board")
+    if [ -n "$item" ]; then
+      n=$(jq -r '.issue' <<<"$item") title=$(jq -r '.title' <<<"$item") label=$(jq -r '.label' <<<"$item")
+    else
+      kind=''
+    fi
+  fi
+  if [ -n "$kind" ]; then
     if [ "$kind" = restart ]; then # the dead session's old tab (its sessions entry's tab, holding no live agent) goes first
       for tab in $(jq -r '.restart.oldtabs[]?' <<<"$board"); do herdr tab close "$tab" >/dev/null 2>&1; done
     fi
-    if start "$n" "$ws"; then
-      [ "$kind" = plan ] && board=$(jq -c --argjson n "$n" --arg t "$title" '.kids += [{name: "spec\($n)-owner", role: "implementation",
-        issue: $n, title: $t, tab: "spec\($n)-owner", inbox: "spec\($n)-owner", state: "working"}]' <<<"$board")
+    if start "$n" "$ws" "$label"; then
+      if [ "$kind" = plan ]; then
+        board=$(jq -c --argjson n "$n" --arg t "$title" --arg l "$label" '.kids += [{name: "spec\($n)-owner",
+          role: "implementation", issue: $n, title: $t, tab: $l, inbox: "spec\($n)-owner", state: "working"}]' <<<"$board")
+      else # the next restart closes tabs by `tab`, so it follows the label
+        board=$(jq -c --argjson n "$n" --arg l "$label" '.kids |= map(if .name == "spec\($n)-owner" then .tab = $l else . end)' <<<"$board")
+      fi
     else
       { grep -v "^$n " "$failed" 2>/dev/null; echo "$n $now"; } >"$failed.tmp" && mv "$failed.tmp" "$failed"
     fi

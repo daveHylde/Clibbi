@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.35.0 - 2026-12-23
+
+- herr-nilsson's dispatcher starts a plan item by the last `(#<n>)` in its text, and only once no open issue blocks it;
+  blockers it cannot read make the item wait for the next round, with the reason logged.
+- A plan item may have `short`, which herr-nilsson now writes: the session's tab is labelled `#<n> <short>`, else
+  `#<n>` and the first three words of the title.
+- The dispatcher's kickoff tells the session to read the standing orders first, and again before it queues a merge.
+- A tab created without a pane is closed when the start fails.
+
 ## 0.34.1 - 2026-12-23
 
 - herr-nilsson, merge-train: a repo name with a dot (or any character outside `[a-z0-9_-]`) gets `-` there in
