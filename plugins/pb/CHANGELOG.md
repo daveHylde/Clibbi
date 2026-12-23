@@ -8,6 +8,7 @@
   `#<n>` and the first three words of the title.
 - The dispatcher's kickoff tells the session to read the standing orders first, and again before it queues a merge.
 - A tab created without a pane is closed when the start fails.
+- `catch` launches `agents:Explore`, not the built-in `Explore` (#81).
 
 ## 0.34.1 - 2026-12-23
 
