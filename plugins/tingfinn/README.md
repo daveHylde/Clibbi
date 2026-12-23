@@ -38,6 +38,9 @@ it by hand.
   GitHub refresh and shows it as the dashboard's first card (see What it shows); `snapshot` prints it as its second
   line, `slots: specs 2/5 · agents … · heavy 1/2 · unfinished specs 4/10`. Without the flag there is no slots card or
   line.
+- `--attention <path>/attention` (pb's `bin/attention`): the Claude sessions it says wait for you, those in this repo's
+  herdr workspace, show under **Waiting on you** (see What it shows). Without the flag only the decisions file's items
+  and what herdr's tabs show are there.
 - tingfinn sends no notifications: pb's `attention` pings for who waits on you. `--remind`, from older versions, is
   accepted and ignored.
 
@@ -158,7 +161,7 @@ colour or scrolling, then exits. It is the same board with nothing left out for 
 lines instead of the dashboard; under each issue every session (issue, state, PR, ask and next step) and every open PR
 with its states and owner; every tab under **Off board** that no issue row stands for, with or without an agent; **Upcoming** and **Plan ahead** (the
 plan's steps as written), listed in full as the screen does not; and a **Merge train** section (state, queue, next to land,
-last merged and pulled, PRs queued off the train). Takes `--repo`, `--project`, `--decisions` and `--sessions` like the screen.
+last merged and pulled, PRs queued off the train). Takes `--repo`, `--project`, `--decisions`, `--sessions`, `--slots` and `--attention` like the screen.
 herr-nilsson runs it whenever it needs the overview.
 
 ## What it shows
@@ -202,7 +205,13 @@ Needs triage · herr-nilsson puts these to you
  #80 Crash on open  backlog
 ```
 
-- **Waiting on you**: its heading highlighted with the count while anything waits.
+- **Waiting on you**: its heading highlighted with the count while anything waits. First the decisions file's
+  `waiting` items, in their order; then, with `--attention`, every other session of this repo's workspace that waits
+  for you, the longest wait first, as `▶ [n] <tab> · <agent>: <what about>` over its kind and how long it has waited
+  (`attention`'s rules decide who waits; tingfinn has none of its own); last, blocked tabs and wizard tabs that neither
+  lists. A session in an item's tab is that item's row. herr-nilsson's session has no row of its own while the file's
+  items explain its wait (its queue, or a question card it has open). `attention` is read every 15 seconds. `enter` goes to the tab. When `attention` fails the rest shows as usual and the status line
+  (in `snapshot`, a line under the heading) says why.
 - **The issues**, one row each, grouped **Critical**, **High**, **Medium**, **Low** and **No priority** (an empty group
   is left out) and sorted by status (ready to deploy, review, in progress, todo, backlog), then by plan order, then by
   last update. Below them the number closed as done and as won't do in the last 30 days.

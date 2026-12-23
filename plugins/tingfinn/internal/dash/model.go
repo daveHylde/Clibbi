@@ -60,8 +60,11 @@ type Model struct {
 	ReadyGate string
 	// SlotCommand is herr-nilsson's slots.mts; "" = no slots card or line.
 	SlotCommand string
-	slots       func(ctx context.Context, command string) (SlotStatus, error)
-	now         func() time.Time
+	// AttentionScript is pb's attention, which lists the sessions that wait;
+	// "" = the board lists none it detects.
+	AttentionScript string
+	slots           func(ctx context.Context, command string) (SlotStatus, error)
+	now             func() time.Time
 }
 
 // New returns the dashboard for repo ("owner/name") reading herr-nilsson's
@@ -464,6 +467,12 @@ func (m *Model) statusLine() string {
 		left = warnSt.Render("⟳ " + m.status)
 	default:
 		left = m.status
+	}
+	if m.ov.attnErr != "" {
+		if left != "" {
+			left += " · "
+		}
+		left += errSt.Render("✗ " + m.ov.attnErr)
 	}
 	var hints []string
 	for _, a := range m.actions() {

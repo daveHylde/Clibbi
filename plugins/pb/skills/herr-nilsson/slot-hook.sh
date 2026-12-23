@@ -55,8 +55,8 @@ esac
 
 # While it waits, herdr shows why, and how many are ahead, on this pane. It clears itself if this hook is killed.
 shown=
-pane() { # pane FLAG...
-  timeout 2 herdr pane report-metadata --source pb-slot "$@" "$HERDR_PANE_ID" >/dev/null 2>&1
+pane() { # pane FLAG...: herdr takes the pane id only before the flags
+  timeout 2 herdr pane report-metadata "$HERDR_PANE_ID" --source pb-slot "$@" >/dev/null 2>&1
 }
 show() { # show WHY
   [ -n "${HERDR_PANE_ID:-}" ] || return 0

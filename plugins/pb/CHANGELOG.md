@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.39.0 - 2026-12-23
+## 0.40.0 - 2026-12-23
 
 - A spec holds its spec slot only while its session or a subagent works, and for 2 minutes after. New hooks
   (`herr-nilsson/slot-hook.sh`) record that; a failing slot command leaves the session working.
@@ -15,7 +15,7 @@
   told it is first come, first served. A waiting or running heavy job counts as its spec working.
 - `status --json`: a count that cannot be read is `null`, and `paused` gives why new work is paused.
 - At the unfinished limit a Track spec that blocks a started one now starts.
-- `capacity.sh` is removed: tingfinn (1.3.0) shows the slots, with `--slots`.
+- `capacity.sh` is removed: tingfinn (1.4.0) shows the slots, with `--slots`.
 - Agent slots: every working session and subagent takes one of the machine file's `agent` slots, counted with Pi's
   agents, and waits in line when none is free. A turn you typed and a herr-nilsson's main session never wait. A session
   waiting for its subagents lends its slot to the first of them. A prompt is never refused: one still waiting at the
@@ -24,6 +24,11 @@
   (for instance in `env` in Claude Code's `settings.json`) turns agent slots off.
 - `status` gives the agent slots used.
 - In herdr a waiting agent's pane says what it waits for and how many are ahead.
+
+## 0.39.0 - 2026-12-23
+
+- `herr-nilsson` starts and reads tingfinn with `--attention`, so the board's Waiting on you shows every session of
+  the repo that waits for the user. Needs tingfinn 1.3.0.
 
 ## 0.38.0 - 2026-12-23
 

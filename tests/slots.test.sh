@@ -541,11 +541,11 @@ waits_until_freed() {
 test_a_waiting_agents_pane_shows_how_many_are_ahead_until_the_wait_ends() {
   one_slot; waits_until_freed
   local first; first=$(shown | head -1)
-  expect_contains "$first" "pane report-metadata --source pb-slot"
+  expect_contains "$first" "pane report-metadata p1 --source pb-slot"
   expect_contains "$first" "--state-label working=waits for an agent slot (0 ahead)"
-  expect_contains "$first" "--ttl-ms 10200 p1"
+  expect_contains "$first" "--ttl-ms 10200"
   [ "$(shown | grep -c -- --state-label)" -ge 2 ] || fail "not refreshed: $(shown)"
-  expect_contains "$(shown | tail -1)" "--clear-state-labels p1"
+  expect_contains "$(shown | tail -1)" "p1 --source pb-slot --clear-state-labels"
   expect_eq "$(agents_used)" 1
 }
 
@@ -556,7 +556,7 @@ test_a_stopped_wait_clears_the_pane() {
   SLOTS_WAIT_S=30 SLOTS_POLL_S=0.2 bash "$REPO/plugins/pb/skills/herr-nilsson/slot-hook.sh" <<<"$input" & local waiter=$!
   for _ in $(seq 100); do [ -s "$T/herdr.log" ] && break; sleep 0.1; done
   kill -TERM "$waiter"; wait "$waiter"
-  expect_contains "$(shown | tail -1)" "--clear-state-labels p1"
+  expect_contains "$(shown | tail -1)" "p1 --source pb-slot --clear-state-labels"
 }
 
 test_a_failing_herdr_changes_nothing_about_a_wait_and_a_free_slot_shows_nothing() {
