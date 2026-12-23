@@ -22,6 +22,8 @@
 #     reviewers (once the check passed, or with no check) and must end with `VERDICT: PASS`; anything else is a failing
 #     check: it cannot be dismissed (a new prompt keeps it owed), every Stop asks for it again and counts a round, and
 #     after FAIL_CAP failed rounds in a repo it is over to the user.
+#   A spent review stands until the follow-up, the lines of non-test code changed since the reviewed tree (merges of
+#   the default branch apart), is over `rereviewLines` (default 150): then that follow-up is reviewed again.
 #   A final line may name another worktree after its keyword (`CODE REVIEW <path or branch>`, also `TASK DONE`): a spec
 #     owner sits in the main checkout while the spec branch lives in another worktree. The gate then runs there, and
 #     keeps running there for this session (judging, re-checks, new prompts) until a task ends there.
@@ -30,8 +32,8 @@
 # Config: .claude/done-gate.json (else legacy .claude/verify-gate.json), read as committed at the branch's fork point
 # with origin's default branch (else the task's start snapshot), so a branch cannot weaken its own check:
 #   {"mode": "on|off", "check": "<shell, gets the changed code files as \"$@\">", "checkTimeoutMinutes": 10,
-#    "proveItWorks": "<skill>"}
-#   all optional; checkTimeoutMinutes is over 0, at most 60 (DONE_GATE_CHECK_TIMEOUT, in seconds, wins over it). Legacy: mode light = on, full = on plus forced two reviewers (for code review); `command` and
+#    "rereviewLines": 150, "proveItWorks": "<skill>"}
+#   all optional; checkTimeoutMinutes is over 0, at most 60 (DONE_GATE_CHECK_TIMEOUT, in seconds, wins over it); rereviewLines is a whole number, 0 or more. Legacy: mode light = on, full = on plus forced two reviewers (for code review); `command` and
 #   `quickTest` act as the check, with a deprecation note.
 set -u
 mode=${1:?session|start|stop|verify}
@@ -188,17 +190,57 @@ fork=; [ -n "$default" ] && fork=$(git -C "$root" merge-base HEAD "$default" 2>/
 # so a reused branch name starts fresh. On the default branch, or with no fork point, it is spent for the current task.
 branch=$(git -C "$root" symbolic-ref -q --short HEAD || git -C "$root" rev-parse -q --verify HEAD)
 review_key=; [ -n "$fork" ] && [ "$branch" != "${default#origin/}" ] && review_key=$branch$'\t'$fork
-spent() { # FILE FLAG: whether this branch's entry (else the task's flag) is recorded
-  if [ -n "$review_key" ]; then grep -Fxq -- "$review_key" "$1" 2>/dev/null; else [ -n "$(get ".$2")" ]; fi
+# This branch's entry in FILE, as "<reviewed tree> <its fork point>" (nothing for an entry without them). It stands at
+# its fork point, and past a new one if the branch only gained own commits and merges since (a reused name did not).
+entry() { # FILE
+  local b f t h
+  while IFS=$'\t' read -r b f t h; do
+    [ "$b" = "$branch" ] || continue
+    [ "$f" = "$fork" ] || continued "$h" || continue
+    echo "$t $f"; return
+  done 2>/dev/null <"$1"
+  return 1
 }
-# Records this branch's entry, dropping entries whose branch no longer exists locally (else sets the task's flag).
+continued() { # HEAD-THEN
+  [ -n "$1" ] && git -C "$root" merge-base --is-ancestor "$1" HEAD 2>/dev/null &&
+    [ "$(git -C "$root" rev-list --count --first-parent "$1..HEAD")" = "$(git -C "$root" rev-list --count --first-parent "$1..HEAD" "^$default")" ]
+}
+# The reviewed TREE with what the default branch gained since its FORK merged in: what a follow-up is diffed against.
+# A conflicted merge keeps its markers, so the resolution counts. Nothing without a tree (old entry, or pruned).
+follow_base() { # TREE FORK
+  [ -n "${1-}" ] && git -C "$root" cat-file -e "$1^{tree}" 2>/dev/null || return 1
+  [ "$2" = "$fork" ] && { echo "$1"; return; }
+  local c
+  c=$(GIT_AUTHOR_NAME=done-gate GIT_AUTHOR_EMAIL=done-gate@localhost GIT_COMMITTER_NAME=done-gate \
+    GIT_COMMITTER_EMAIL=done-gate@localhost git -C "$root" commit-tree "$1" -p "$2" -m reviewed) || return 1
+  git -C "$root" merge-tree --write-tree "$c" "$fork" | head -n1
+}
+not_test() {
+  awk '{ f = tolower($0) } f !~ /(^|\/)(tests?|__tests__)\/|\.tests?\/|[._-](test|spec)\.[^.\/]+$|(^|\/)test_[^\/]*\.py$/ && $0 !~ /Tests?\.cs$/'
+}
+follow_lines() { # BASE: changed lines of non-test code from BASE to now
+  local f
+  mapfile -t f < <(git -C "$root" -c core.quotePath=false diff --no-renames --name-only "$1" "$now" | is_code | not_test)
+  ((${#f[@]})) || { echo 0; return; }
+  git -C "$root" --literal-pathspecs diff --no-renames --numstat "$1" "$now" -- "${f[@]}" | awk '{ n += $1 + $2 } END { print n + 0 }'
+}
+spent() { # FILE FLAG: whether this branch's entry (else the task's flag) still stands
+  [ -n "$review_key" ] || { [ -n "$(get ".$2")" ]; return; }
+  local e since
+  e=$(entry "$1") || return 1
+  since=$(follow_base $e) || return 0
+  (($(follow_lines "$since") <= rereview_lines))
+}
+# Records this branch's entry with the reviewed tree and HEAD, dropping entries whose branch no longer exists locally
+# (else sets the task's flag).
 record() { # FILE FLAG
   [ -n "$review_key" ] || { put ".$2 = true"; return; }
-  local b f
-  { [ -f "$1" ] && while IFS=$'\t' read -r b f; do
-      [ -n "$f" ] && git -C "$root" show-ref -q --verify "refs/heads/$b" && printf '%s\t%s\n' "$b" "$f"
+  local line b
+  { [ -f "$1" ] && while IFS= read -r line; do
+      b=${line%%$'\t'*}
+      [ "$b" != "$branch" ] && git -C "$root" show-ref -q --verify "refs/heads/$b" && printf '%s\n' "$line"
     done <"$1"
-    printf '%s\n' "$review_key"; } | sort -u >"$1.$$" && mv "$1.$$" "$1"
+    printf '%s\t%s\t%s\n' "$review_key" "$checked" "$(git -C "$root" rev-parse HEAD)"; } >"$1.$$" && mv "$1.$$" "$1"
 }
 review_spent() { spent "$reviewed_file" reviewSpent; }
 # With proveItWorks set, a branch owes a prove-it-works pass at code review until one passes.
@@ -389,8 +431,9 @@ fi
 if ! jq -e 'type == "object" and ((.check // .command // "x") | type == "string" and length > 0)
   and ((.proveItWorks // "x") | type == "string")
   and ((.checkTimeoutMinutes // 10) | type == "number" and . > 0 and . <= 60)
+  and ((.rereviewLines // 150) | type == "number" and . >= 0 and . == floor)
   and ((.quickTest // "x") | type == "string") and ((.mode // "on") | type == "string")' >/dev/null 2>&1 <<<"$config"; then
-  bad="$root/$config_path is invalid; it needs a JSON object whose optional \"check\" is a non-empty string, optional \"proveItWorks\" a string and optional \"checkTimeoutMinutes\" a number over 0, at most 60."
+  bad="$root/$config_path is invalid; it needs a JSON object whose optional \"check\" is a non-empty string, optional \"proveItWorks\" a string and optional \"checkTimeoutMinutes\" a number over 0, at most 60 and optional \"rereviewLines\" a whole number, 0 or more."
   [ "$mode" = verify ] && not_verified "$bad"
   [ -n "$(get .badconfig)" ] && { now=$(snapshot); not_verified "$bad Check it yourself." "problems found"; }
   put '.badconfig = true'
@@ -409,6 +452,7 @@ if [ "$review_mode" = off ]; then
 fi
 check=$(jq -r '.check // empty' <<<"$config") note=
 prove_skill=$(jq -r '.proveItWorks // empty' <<<"$config")
+rereview_lines=$(jq -r '.rereviewLines // 150' <<<"$config")
 CHECK_TIMEOUT=${DONE_GATE_CHECK_TIMEOUT:-$(jq -r '(.checkTimeoutMinutes // 10) * 60 | ceil' <<<"$config")}
 if [ -z "$check" ]; then # legacy keys
   legacy_command=$(jq -r '.command // empty' <<<"$config")
@@ -493,11 +537,14 @@ review_budget() { # LINES
 
 # A code review round: block and ask the model to launch the reviewers; the next Stop judges their reports.
 start_review() { # LEAD (the check's outcome)
-  local lines nfiles reviewers prompts scope spec findings line budget each who
+  local lines nfiles reviewers prompts scope spec findings line budget each who follow= reviewed
+  # A review that no longer stands: its reviewers get the follow-up only.
+  ! review_spent && reviewed=$(entry "$reviewed_file") && follow=$(follow_base $reviewed) && since=$follow
   mapfile -t rfiles < <(changed)
   read -r lines nfiles < <(git -C "$root" --literal-pathspecs diff --no-renames --numstat "$since" "$now" -- "${rfiles[@]}" \
     | awk '{ n += ($1 == "-" ? 0 : $1) + ($2 == "-" ? 0 : $2); c++ } END { print n + 0, c + 0 }')
   scope="Repo $root. The change is \`git diff $since $now\` (two tree ids: the branch at its fork point with the default branch, or the task's start when there is none, and now with uncommitted work; the working tree matches the second). Review all of it: never narrow it to the commits after a merge commit, which would skip work landed before the merge. Changed code files: ${rfiles[*]}."
+  [ -n "$follow" ] && scope="Repo $root. The change is \`git diff $since $now\` (two tree ids: the branch as last reviewed, plus the default branch merged since, and now with uncommitted work). Over $rereview_lines lines of non-test code changed since that review: review only these changes, and do not report a spec item as missing that they leave untouched. Changed code files: ${rfiles[*]}."
   spec="Spec: quote the user's request, every decision they made in this conversation, and the ticket or spec text when there is one."
   findings="List each finding as \`- <file>:<line> — <short text>\`. End with exactly one line: \`FINDINGS: NONE\` or \`FINDINGS: <count>\`."
   published= unread=

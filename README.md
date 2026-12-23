@@ -45,7 +45,7 @@ Install plugins one by one and add the settings yourself (see the per-plugin sec
 | `context-nudge` | Handoff-shaped compaction at 150k tokens, `/marathon` to opt out, plus the `auto-handoff` skill (in-place `/clear` inside herdr, implementation kickoff when you ask to implement published tickets). |
 | `pb` | `/pb:shippediduda [green\|auto\|draft\|cleanup] [#PR] [guidance]`: ship the task as a PR — `green` (default) ends with checks green and feedback handled, `draft` pushes a draft PR, `auto` squash-merges and keeps the worktree, `cleanup` removes a merged PR's worktree, branch and this session's dev servers; a repo's own `.claude/skills/shippediduda` wins. Also `context7-mcp` (current library docs), `spec-branch` (one squash-merged PR per spec, one `CODE REVIEW` at ship, none per ticket), `spec-owner` (`/implement-spec` in subagents or a herdr window), `merge-train` (land several PRs one at a time in a repo without a merge queue; `enqueue` queues one and starts the train), `/pb:herr-nilsson` (your PA for one repo and your way in: it takes you through every issue not yet ready for an agent, one item at a time, and starts a spec session of your own per topic to grill, spec and ticket it; beside it the `tingfinn` board, whose dispatcher starts ready-for-agent specs in implementation sessions (`/implement-spec <n> subagents`, one subagent per ticket) in every free spec slot of the machine (`~/.config/slots/<hostname>.json`, needs Node 22.6+), and the merge train lands their PRs past a ready gate; herr-nilsson never pings you itself; messages go through inboxes, so nothing types into your input while you write), `spin-up-local`/`stop-local` (run and tear down the current branch locally), `/pb:catch` (catch ideas, then grill and publish specs), `/pb:spec-n-ticket` (`/to-spec` then `/to-tickets`, stopping if you cancel the spec). Plus Matt Pocock's skills (grill-me, implement, tdd, …), forked as Clibbi skills. A hook blocks `gh api` replies to review comments and thread resolves until the branch is pushed. |
 | `style` | Working rules (worktrees, own-process waits, ask-user, sitrep output, subagent use, one slice, ready-for-human steps, smallest change), loaded at session start. `/style:retro`: retro notes (`note`) and the retro you run (bare or `flush` for this repo, `all` for every repo). |
-| `done-gate` | Verification: a `TASK DONE` line, or `/verify` at any time, runs the repo's check on the changed code files. Code review: a `CODE REVIEW` line (or `/code-review`) adds LLM reviewers over the branch, once per branch in a repo. |
+| `done-gate` | Verification: a `TASK DONE` line, or `/verify` at any time, runs the repo's check on the changed code files. Code review: a `CODE REVIEW` line (or `/code-review`) adds LLM reviewers over the branch, once per branch in a repo, and again after a large follow-up. |
 | `usage-stats` | Local usage stats (tools, skills, commands, agents, errors, handoffs, subagent writes, gate verdicts); `/usage-stats:stats [days]` reports them, plus installed features gone unused. |
 | `herdr-names` | Inside herdr, each prompt you type renames the tab and pane to a 1-3 word summary of the work (Haiku, in the background). |
 | `tingfinn` | The repo's work board beside `/pb:herr-nilsson`, a terminal UI: what waits on you, the repo's herdr tabs and sessions, open PRs with their owner (unowned ones marked dangling), the plan, `needs-triage` issues and the merge train, with keys to enqueue, dequeue, answer and message herr-nilsson (no key messages a session directly); with `--dispatch` it fills the free spec slots with `plan` specs; re-pings you about the item in front of you; `tingfinn snapshot` prints it as Markdown; with `--capacity` it shows the machine's slots line. Needs Go; see its [README](plugins/tingfinn/README.md). |
@@ -106,7 +106,8 @@ and prints the result without ending the task or counting a round. Configure per
 `.claude/done-gate.json` (the legacy `.claude/verify-gate.json` is read only when it is absent), all keys optional:
 
 ```json
-{ "mode": "on", "check": "npm test -- \"$@\"", "checkTimeoutMinutes": 10, "proveItWorks": "my-smoke-test" }
+{ "mode": "on", "check": "npm test -- \"$@\"", "checkTimeoutMinutes": 10, "rereviewLines": 150,
+  "proveItWorks": "my-smoke-test" }
 ```
 
 - `check` runs in the repo root with the changed code files as arguments (no deletions, docs or lockfiles); use
@@ -140,6 +141,10 @@ point plus uncommitted work, and judges their final `FINDINGS:` lines at the nex
   issue's title (at least half its words), else nothing is attached. When GitHub cannot be read, the review runs without
   the text and says so.
 - One review per branch in a repo, across sessions: after it, `CODE REVIEW` and `TASK DONE` only re-run the check.
+  The exception is a large follow-up: once more than `rereviewLines` (default 150) lines of non-test code changed since
+  the reviewed tree, the next `CODE REVIEW` reviews again, that follow-up alone (prove it works too), and the count
+  starts over. Test files, docs, lockfiles and merges of the default branch do not count (a conflict's resolution does).
+  On the default branch, or with no fork point, the review stays once per task.
   The review is spent once every reviewer's report has its `FINDINGS:` line within the review budget: 10 minutes plus
   1 per 100 changed code lines, at most 30. A reviewer that times out is asked for once more; after a second timeout
   the gate names it and the round ends not verified. It belongs to the

@@ -915,6 +915,78 @@ test_prove_only_round_without_a_check_says_prove_it_works_passed() {
   [[ "$(said)" != *"code review found"* ]] || fail "claimed a code review: $(said)"
 }
 
+# Re-review: more than rereviewLines (default 150) changed lines of non-test code since the reviewed tree asks for
+# another review, of that follow-up alone.
+# grow N FILE: N more lines.
+grow() { mkdir -p "$(dirname "$2")"; seq "$1" | sed 's/^/: /' >>"$2"; }
+# reviewed [CONFIG]: branch work with one committed change, its code review passed.
+reviewed() {
+  local c=${1-}; forked "${c:-'{"check": "true"}'}"; echo 'echo bye' >app.sh; git commit -qam change
+  start; clean_review; expect_contains "$(said)" "code review passed"
+}
+no_new_review() { review; expect_contains "$(said)" "already spent"; }
+# main_grows N: origin's main gains N lines of code, fetched into $R.
+main_grows() {
+  (cd "$T/seed" && grow "$1" main.sh && git add -A && git commit -qm main && git push -q "$T/origin.git" main) && git fetch -q
+}
+
+test_follow_up_of_150_lines_keeps_the_one_review() {
+  reviewed '{"check": "true"}'; grow 150 app.sh; no_new_review
+}
+
+test_follow_up_of_151_lines_is_reviewed_again_from_the_reviewed_tree() {
+  reviewed '{"check": "true"}'; local was; was=$(git rev-parse 'HEAD^{tree}')
+  grow 151 app.sh; review; blocked
+  expect_contains "$(reason)" "git diff $was "; expect_contains "$(reason)" "standards-reviewer"
+}
+
+test_test_only_follow_up_is_not_reviewed_again() {
+  reviewed '{"check": "true"}'
+  for f in tests/a.sh src/b.test.ts src/c_spec.rb __tests__/d.js Api.Tests/E.cs src/FooTests.cs test_f.py; do grow 100 "$f"; done
+  no_new_review
+}
+
+test_second_review_resets_the_count() {
+  reviewed '{"check": "true"}'; grow 151 app.sh
+  review; blocked; reviewer_report standards-reviewer "FINDINGS: NONE"; reviewer_report spec-reviewer "FINDINGS: NONE"
+  stop "ok"; expect_contains "$(said)" "code review passed"
+  grow 150 app.sh; no_new_review
+  grow 1 app.sh; review; blocked
+}
+
+test_rereview_lines_is_read_at_the_fork_point() {
+  reviewed '{"check": "true", "rereviewLines": 10}'
+  printf '{"check": "true", "rereviewLines": 1000}' >.claude/done-gate.json; git commit -qam loosen
+  grow 8 app.sh; git commit -qam more # 10 lines with the config's own 2
+  review; expect_contains "$(said)" "already spent"
+  grow 1 app.sh; review; blocked
+}
+
+test_invalid_rereview_lines_is_an_invalid_config() {
+  for bad in -1 1.5 '"10"'; do
+    R=$T/r$RANDOM; repo "{\"check\": \"true\", \"rereviewLines\": $bad}"; start; echo 'echo bye' >app.sh
+    stop; blocked; expect_contains "$(reason)" "rereviewLines"
+  done
+}
+
+test_merging_main_alone_is_not_follow_up_work() {
+  reviewed '{"check": "true", "proveItWorks": ""}'; main_grows 300; git merge -q --no-edit origin/main; no_new_review
+  grow 150 app.sh; no_new_review
+  local was; was=$(git rev-parse HEAD); grow 1 app.sh; review; blocked
+  [[ "$(reason)" != *main.sh* ]] || fail "reviews main's work: $(reason)"
+}
+
+test_merging_main_after_reviewing_uncommitted_work_triggers_nothing() {
+  forked '{"check": "true"}'; echo 'echo bye' >app.sh; start; clean_review
+  git commit -qam change; main_grows 300; git merge -q --no-edit origin/main; no_new_review
+}
+
+test_merging_main_does_not_owe_prove_it_works_again() {
+  forked '{"check": "true", "proveItWorks": "smoke"}'; echo 'echo bye' >app.sh; git commit -qam change
+  start; review; blocked; reviewer_report combined-reviewer "FINDINGS: NONE"; prove_report "VERDICT: PASS"; stop "ok"
+  main_grows 300; git merge -q --no-edit origin/main; no_new_review
+}
+
 # Published spec: on a `<n>-<slug>` or `spec/<n>-<slug>` branch the reviewers who judge the spec get issue n, its
 # sub-issues and their comments, in a file their prompt names. A stand-in gh serves $T/issues/<n>.
 gh_issues() {
@@ -1005,4 +1077,11 @@ test_spec_is_carried_to_a_retried_reviewer() {
   ticket; on spec/121-reviewer-context; local f; f=$(spec_file)
   DONE_GATE_REVIEW_TIMEOUT=-1 stop "ok"; blocked; expect_contains "$(reason)" "once more"
   expect_eq "$(spec_file)" "$f"; expect_contains "$(spec_text)" "#131 Reviewers read the ticket"
+}
+
+test_second_review_gets_the_published_spec_too() {
+  ticket; git checkout -qb spec/121-reviewer-context; echo 'echo bye' >app.sh; start; clean_review
+  grow 151 app.sh; review; blocked
+  expect_contains "$(reason)" "since that review"
+  expect_contains "$(grep '^- spec-reviewer:' <<<"$(reason)")" "Published spec: read"
 }

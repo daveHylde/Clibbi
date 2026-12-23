@@ -2,6 +2,7 @@
 
 ## 0.36.0 - 2026-12-23
 
+- `code-review` and `shippediduda` say that a large follow-up is reviewed again (done-gate's `rereviewLines`).
 - herr-nilsson's dispatcher starts a plan item by the last `(#<n>)` in its text, and only once no open issue blocks it;
   blockers it cannot read make the item wait for the next round, with the reason logged.
 - A plan item may have `short`, which herr-nilsson now writes: the session's tab is labelled `#<n> <short>`, else

@@ -1,6 +1,6 @@
 ---
 name: code-review
-description: "Start the done gate's code review of the branch: the repo's check, then LLM reviewers over the diff since the branch's fork point (plus uncommitted work), along two axes: Standards and Spec. Ends the reply with `CODE REVIEW`; the gate picks the reviewers by diff size. One review per branch, shared with the ship. Use when the user wants to review a branch, a PR or work-in-progress changes."
+description: "Start the done gate's code review of the branch: the repo's check, then LLM reviewers over the diff since the branch's fork point (plus uncommitted work), along two axes: Standards and Spec. Ends the reply with `CODE REVIEW`; the gate picks the reviewers by diff size. One review per branch (again after a large follow-up), shared with the ship. Use when the user wants to review a branch, a PR or work-in-progress changes."
 ---
 
 Code review is the done gate's job. This skill gathers what the reviewers need, then hands over with a final `CODE REVIEW` line. The gate:
@@ -42,4 +42,4 @@ Then follow the gate's instructions. When it names reviewers, give each the prom
 
 ### 4. Act on the findings
 
-Review findings are advisory. Fix each real problem, or dismiss it with a one-line reason. Then end with `TASK DONE`: that re-runs only the check, since this branch's code review is spent. A second `CODE REVIEW` on the branch, or the ship's, also only re-runs the check.
+Review findings are advisory. Fix each real problem, or dismiss it with a one-line reason. Then end with `TASK DONE`: that re-runs only the check, since this branch's code review is spent. A second `CODE REVIEW` on the branch, or the ship's, also only re-runs the check. The exception: once more than `rereviewLines` (default 150) lines of non-test code changed since the reviewed tree, the gate reviews that follow-up again.
