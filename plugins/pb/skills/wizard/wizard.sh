@@ -1,8 +1,10 @@
 #!/bin/bash
 # wizard.sh: a wizard in its own herdr tab, driven by an agent, whose steps run only from a plan the user approved.
 #
-#   wizard.sh start <brief.md> <plan.json>   keep the state and open the tab wizard:<slug>: a Claude session on Sonnet
-#                                            (session.md) left, the plan view top right, the I/O shell bottom right
+#   wizard.sh start <brief.md> <plan.json> [<caller>]
+#                                            keep the state and open the tab wizard:<slug>: a Claude session on Sonnet
+#                                            (session.md) left, the plan view top right, the I/O shell bottom right.
+#                                            <caller> is the mail inbox told how the wizard ends
 #   wizard.sh question [fix | skip <step id>]  the text the wizard session asks the user to approve, word for word:
 #                                            the plan, the fix step in fix.json, or the skipping of a step
 #   wizard.sh run <step id>                  type the step into the shell pane and wait for its end: the session starts
@@ -10,10 +12,12 @@
 #   wizard.sh verify <step id>               as run, but only the verify of a failed step whose fix step is done
 #   wizard.sh skip <step id>                 pass over the next step, or the failed one, once the user approved that
 #   wizard.sh abort <reason>                 end the wizard: nothing runs after this
+#   wizard.sh finish <outcome>               end the wizard once every step is done or skipped: nothing runs after this
 #   wizard.sh step <dir> <step id> [verify]  what run and verify type into the shell pane: the command, then the verify
 #   wizard.sh view [--watch] [<dir>]         the plan with x done, - skipped, ! failed, > current, the rest remaining
+#   wizard.sh stopped <dir>                  what the plan view calls when its pane closes: tells the caller
 #
-# All but start and step work on the wizard in $CLIBBI_WIZARD_DIR, which start sets for the tab.
+# All but start, step and stopped work on the wizard in $CLIBBI_WIZARD_DIR, which start sets for the tab.
 #
 # Steps run in the plan's order, one at a time, each once. A command step runs its command; a human step shows its
 # instruction and ends when the user types done or failed; a secret step reads a value with echo off and pipes it to
@@ -29,20 +33,25 @@
 # keepassxc-cli, kdbx and a master password are refused in the plan and in every script a step refers to, when the
 # wizard starts and again before a step and its verify.
 #
+# Mail (herr-nilsson/mail.sh): the wizard's inbox is wizard-<slug>, held while a step runs. The caller gets one of
+# "done: wizard <slug>: <outcome>", "aborted: wizard <slug> at step <id>: <reason>", or, each time the tab closes before
+# either, "stopped: wizard <slug>: ...". Mail is information: it never approves anything.
+#
 # State, one directory per wizard under ${XDG_STATE_HOME:-~/.local/state}/clibbi-wizard/<slug>/, nothing else is needed
 # to go on: brief.md, plan.json, panes.json ({tab, agent, plan, io}), cwd, log, steps/<id>.done (a marker per completed
 # step: the step as it ran), steps/<id>.skipped (the same, of a skipped one), steps/<id>.failed (why it failed),
 # steps/<id>.fixed (why it had failed; its fix step is done), steps/<id>.received (a secret's name, length and sink
 # exit), fix.json (the proposed fix step), fixes/<id>.{done,failed,received} (the same markers, of fix steps), aborted
-# ({step, reason}), running (the id of the step running now), runner (the pid running it), approval, approval.fix and
+# ({step, reason}), finished (the outcome), caller (the inbox to tell, if any), running (the id of the step running now), runner (the pid running it), approval, approval.fix and
 # approval.skip (the question the user approved, written by hook.sh alone).
 #
 # Exit: 1 failed (no herdr, a bad or refused plan, a step the shell pane did not take up), 2 usage, 3 the plan is not
-# approved, 4 the step may not run now (not its turn, a failed step, one is running, aborted), 5 the step ran and failed.
+# approved, 4 the step may not run now (not its turn, a failed step, one is running, aborted, finished), 5 the step ran and failed.
 set -o pipefail
 set +xva # no trace or echo of a secret, and nothing exported unasked
 export LC_ALL=C.UTF-8
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+mail=$here/../herr-nilsson/mail.sh
 refused_words='keepassxc-cli|kdbx|master[[:space:]_-]*password'
 refused_advice="A wizard never opens the password manager or asks for its master password: name the entry and field, and use a secret step for that one value."
 
@@ -203,6 +212,7 @@ approved() {
 }
 
 not_aborted() {
+  [ ! -e "$dir/finished" ] || die "the wizard is finished. Nothing runs." 4
   [ ! -e "$dir/aborted" ] ||
     die "the wizard was aborted at step $(jq -r '"\(.step): \(.reason)"' "$dir/aborted"). Nothing runs." 4
 }
@@ -290,16 +300,56 @@ skip_step() { # skip_step ID
 
 abort() { # abort REASON
   local at reason
-  [ ! -e "$dir/aborted" ] || not_aborted
+  not_aborted
   plan=$(cat "$dir/plan.json")
   at=$(cat "$dir/running" 2>/dev/null)
   [ -n "$at" ] || at=$(failed_step)
   [ -n "$at" ] || at=$(next_step)
   [ -n "$at" ] || at=$(jq -r '.steps[-1].id' <<<"$plan")
   reason=$(tr '\n' ' ' <<<"$1" | sed 's/ *$//')
-  jq -n --arg step "$at" --arg reason "$reason" '{step: $step, reason: $reason}' >"$dir/aborted"
+  # Created once, so that only one abort mails.
+  (set -C; jq -n --arg step "$at" --arg reason "$reason" '{step: $step, reason: $reason}' >"$dir/aborted") 2>/dev/null ||
+    not_aborted
   echo "$(date -u +%FT%TZ) aborted at step $at: $reason" >>"$dir/log"
   echo "wizard aborted at step $at"
+  tell_caller "aborted: wizard $(basename "$dir") at step $at: $reason" || true
+}
+
+# Mails the inbox that started the wizard, if one did.
+tell_caller() { # tell_caller MESSAGE
+  local caller
+  caller=$(cat "$dir/caller" 2>/dev/null)
+  [ -n "$caller" ] || return 0
+  bash "$mail" send "$caller" "$1" >/dev/null 2>&1 || { echo "wizard: could not mail $caller: $1" >&2; return 1; }
+}
+
+# Gives pane PANE the wizard's inbox, its mail held while a step runs.
+open_inbox() { # open_inbox PANE
+  HERDR_PANE_ID=$1 bash "$mail" claim "wizard-$(basename "$dir")" "$dir/running"
+}
+
+finish() { # finish OUTCOME
+  local outcome left
+  outcome=$(tr '\n' ' ' <<<"$1" | sed 's/ *$//')
+  [ -n "$outcome" ] || die "usage: wizard.sh finish <outcome>" 2
+  ready
+  claim "$dir/running" finish || die "step $(cat "$dir/running" 2>/dev/null) is running: finish when it has ended" 4
+  trap release EXIT
+  not_aborted
+  left=$(failed_step)
+  [ -n "$left" ] || left=$(next_step)
+  [ -z "$left" ] || die "not finished: step $left is neither done nor skipped" 4
+  # Mailed first: an outcome that did not reach the caller can be given again.
+  tell_caller "done: wizard $(basename "$dir"): $outcome" || die "not finished: run finish again"
+  echo "$outcome" >"$dir/finished"
+  echo "$(date -u +%FT%TZ) finished: $outcome" >>"$dir/log"
+  echo "wizard finished"
+}
+
+# The tab closed: unless the wizard had ended, the caller hears that it stopped.
+stopped() {
+  [ ! -e "$dir/finished" ] && [ ! -e "$dir/aborted" ] || return 0
+  tell_caller "stopped: wizard $(basename "$dir"): its tab closed before it was finished. It can be resumed."
 }
 
 # Creates FILE holding TEXT, or fails when it is there already: the lock of one step at a time.
@@ -526,6 +576,7 @@ render() {
   as_ran=""
   ! approved || { state=approved; as_ran=1; }
   [ ! -e "$dir/aborted" ] || state=$(jq -r '"aborted at step \(.step): \(.reason)"' "$dir/aborted")
+  [ ! -e "$dir/finished" ] || state="finished: $(cat "$dir/finished")"
   printf '%s  [%s]\n\n' "$(jq -r .goal <<<"$plan")" "$state"
   current=$(cat "$dir/running" 2>/dev/null)
   [ -n "$current" ] || current=$(next_step)
@@ -542,9 +593,10 @@ render() {
   [ -z "$current" ] || in_plan "$current" || echo "> fix step $current"
 }
 
-start() { # start BRIEF PLAN
-  local brief=$1 slug base root n=1 workspace out tab agent view io name kickoff
+start() { # start BRIEF PLAN [CALLER]
+  local caller=${3:-} brief=$1 slug base root n=1 workspace out tab agent view io name kickoff
   [ -f "$brief" ] || die "no brief $brief" 2
+  [[ -z $caller || $caller =~ ^[A-Za-z0-9][A-Za-z0-9_-]*$ ]] || die "not a mail inbox name: $caller" 2
   load_plan "$2"
   scripts_clean "$PWD" "$(jq '.steps[]' <<<"$plan" | step_texts)" || die "$(refusal)"
   [ "${HERDR_ENV:-}" = 1 ] && command -v herdr >/dev/null ||
@@ -562,12 +614,14 @@ start() { # start BRIEF PLAN
   dir=$root/$slug
   tab=""
   abandon() {
+    rm -f "$dir/caller" # closing the tab of a wizard that never started stops nothing
     [ -z "$tab" ] || herdr tab close "$tab" >/dev/null 2>&1
     rm -rf "$dir"
     die "$1"
   }
   cp -- "$brief" "$dir/brief.md" && printf '%s' "$plan" >"$dir/plan.json" && pwd >"$dir/cwd" &&
-    : >"$dir/log" && mkdir "$dir/steps" || abandon "cannot write the state in $dir"
+    : >"$dir/log" && mkdir "$dir/steps" &&
+    { [ -z "$caller" ] || echo "$caller" >"$dir/caller"; } || abandon "cannot write the state in $dir"
 
   workspace=${HERDR_WORKSPACE_ID:-$(herdr pane current | jq -r '.result.pane.workspace_id // empty')}
   out=$(herdr tab create --workspace "$workspace" --cwd "$PWD" --label "wizard:$slug" --env "CLIBBI_WIZARD_DIR=$dir" --no-focus) ||
@@ -584,6 +638,8 @@ start() { # start BRIEF PLAN
     abandon "could not start the plan view"
 
   name=wizard-$slug
+  # Claimed before the session starts, and emptied of what an earlier wizard of this name left.
+  open_inbox "$agent" && bash "$mail" take "$name" >/dev/null || abandon "could not make the wizard's mail inbox"
   kickoff="You are the wizard session of this tab. Read $here/session.md and $dir/brief.md first, then follow session.md."
   # Start often times out yet starts the agent unnamed: the rename decides whether it started.
   out=$(herdr agent start "$name" --kind claude --pane "$agent" -- --model sonnet "$kickoff" 2>&1)
@@ -592,7 +648,8 @@ start() { # start BRIEF PLAN
 }
 
 case "${1:-}" in
-  start) [ $# -eq 3 ] || die "usage: wizard.sh start <brief.md> <plan.json>" 2; start "$2" "$3" ;;
+  start) [ $# -eq 3 ] || [ $# -eq 4 ] || die "usage: wizard.sh start <brief.md> <plan.json> [<caller>]" 2
+    start "$2" "$3" "${4:-}" ;;
   question) wizard_dir; load_plan "$dir/plan.json"; question "${@:2}" ;;
   run)
     [ $# -eq 2 ] || die "usage: wizard.sh run <step id>" 2
@@ -606,6 +663,12 @@ case "${1:-}" in
   abort)
     [ $# -eq 2 ] || die "usage: wizard.sh abort <reason>" 2
     wizard_dir; abort "$2" ;;
+  finish)
+    [ $# -eq 2 ] || die "usage: wizard.sh finish <outcome>" 2
+    wizard_dir; finish "$2" ;;
+  stopped)
+    [ $# -eq 2 ] || die "usage: wizard.sh stopped <dir>" 2
+    wizard_dir "$2"; stopped ;;
   step)
     [ $# -eq 3 ] || { [ $# -eq 4 ] && [ "$4" = verify ]; } || die "usage: wizard.sh step <dir> <step id> [verify]" 2
     wizard_dir "$2"; step_in_pane "$3" "${4:-}" ;;
@@ -615,11 +678,14 @@ case "${1:-}" in
     [ "${1:-}" != --watch ] || { watch=1; shift; }
     wizard_dir "${1:-}"
     [ -n "$watch" ] || { render; exit; }
+    # Its pane closing is how a closed tab shows. setsid: the mail outlives the pane.
+    [ "${HERDR_PANE_ID:-}" != "$(jq -r .plan "$dir/panes.json" 2>/dev/null)" ] ||
+      trap 'setsid -f bash "$here/wizard.sh" stopped "$dir" </dev/null >/dev/null 2>&1; exit 0' HUP TERM
     last=""
     while [ -d "$dir" ]; do
       now=$(render 2>&1)
       [ "$now" = "$last" ] || { printf '\033[H\033[2J%s\n' "$now"; last=$now; }
       sleep 0.5
     done ;;
-  *) die "usage: wizard.sh start|question|run|verify|skip|abort|step|view" 2 ;;
+  *) die "usage: wizard.sh start|question|run|verify|skip|abort|finish|step|view|stopped" 2 ;;
 esac

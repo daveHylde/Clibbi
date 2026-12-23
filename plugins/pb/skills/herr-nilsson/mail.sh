@@ -4,8 +4,8 @@
 # would be sent along with their half-written text. The reader picks mail up without touching the editor: pb's
 # Stop hook (stop-hook) or a background `wait`.
 #
-#   mail.sh claim <name>         make <name>'s mailbox (any herdr agent name) and record this pane ($HERDR_PANE_ID)
-#                                as its reader
+#   mail.sh claim <name> [hold]  make <name>'s mailbox (any herdr agent name) and record this pane ($HERDR_PANE_ID)
+#                                as its reader; while the file <hold> exists, take, wait and stop-hook leave its mail
 #   mail.sh send <to> <text...>  deliver to <to>'s mailbox; without one, `herdr agent prompt <to> <text>` (exit 3,
 #                                `agent_blocked`, when <to> shows an open selection dialog: never answered)
 #   mail.sh take <name>          print and remove every waiting message, oldest first, a blank line between
@@ -17,7 +17,7 @@
 #                                this pane claimed, tell the session to re-read its skill and the ledger, since the
 #                                summary may have dropped them
 #
-# A mailbox is ${XDG_STATE_HOME:-~/.local/state}/herr-nilsson/mail/<name>/ with `pane`, `tmp/`, `new/`, `cur/`.
+# A mailbox is ${XDG_STATE_HOME:-~/.local/state}/herr-nilsson/mail/<name>/ with `pane`, `hold`, `tmp/`, `new/`, `cur/`.
 # A message is written to tmp/ and moved into new/; take moves it to cur/ before reading it, so two readers never
 # deliver the same message.
 set -uo pipefail
@@ -31,7 +31,7 @@ usage() {
 
 take() { # take <name>
   local box="$root/$1" f first=1
-  [ -d "$box/new" ] || return 0
+  [ -d "$box/new" ] && ! held "$1" || return 0
   for f in $(ls "$box/new" 2>/dev/null | sort); do
     mv "$box/new/$f" "$box/cur/$f" 2>/dev/null || continue
     [ $first -eq 1 ] || printf '\n'
@@ -43,17 +43,19 @@ take() { # take <name>
   return 0
 }
 
-has_mail() { [ -n "$(ls -A "$root/$1/new" 2>/dev/null)" ]; }
+held() { [ -f "$root/$1/hold" ] && [ -e "$(cat "$root/$1/hold")" ]; }
+has_mail() { ! held "$1" && [ -n "$(ls -A "$root/$1/new" 2>/dev/null)" ]; }
 
 cmd=${1-}
 [ $# -gt 0 ] && shift
 case "$cmd" in
   claim)
-    [ $# -eq 1 ] || usage
+    [ $# -eq 1 ] || [ $# -eq 2 ] || usage
     [ -n "${HERDR_PANE_ID-}" ] || { echo "mail.sh claim: HERDR_PANE_ID is not set (run inside herdr)" >&2; exit 1; }
     # A herdr agent name, or a ci-watch box (ci-<pane ID>, its upper case kept): one plain folder.
     [[ $1 =~ ^[A-Za-z0-9][A-Za-z0-9_-]*$ ]] || { echo "mail.sh claim: '$1' is not a valid mailbox name" >&2; exit 2; }
     mkdir -p "$root/$1/tmp" "$root/$1/new" "$root/$1/cur" || exit 1
+    if [ $# -eq 2 ]; then printf '%s\n' "$2" >"$root/$1/hold"; else rm -f "$root/$1/hold"; fi || exit 1
     printf '%s\n' "$HERDR_PANE_ID" >"$root/$1/pane"
     ;;
   send)

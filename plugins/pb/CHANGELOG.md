@@ -8,6 +8,9 @@
 - wizard: command steps run in the shell pane, one at a time in the plan's order, while the session waits in the
   background. A step is ticked only when its command and its verify pass; a failure stops the run. The wizard skill and
   its template work as before.
+- wizard: the session that asks for a wizard names its mail inbox, and hears once how it ended (`wizard.sh finish
+  <outcome>`, or abort) or that its tab closed; mail to the wizard is held while a step runs (`mail.sh claim <name>
+  <hold file>`).
 
 ## 0.35.0 - 2026-12-23
 

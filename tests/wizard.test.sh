@@ -633,3 +633,96 @@ test_a_tick_belongs_to_the_step_as_it_read_when_it_ran() {
   run_step 3 0
   expect_eq "$(tr '\n' ' ' <"$T/runs")" "one two uno "
 }
+
+# Mail: the caller is the inbox "boss", read by pane c1; the wizard session is pane p1.
+MAIL="$REPO/plugins/pb/skills/herr-nilsson/mail.sh"
+BOX=wizard-rotate-the-api-key
+start_for_boss() {
+  HERDR_PANE_ID=c1 bash "$MAIL" claim boss
+  wiz start "$T/brief.md" "$T/plan.json" boss; [ "$CODE" = 0 ] || fail "start: exit $CODE: $OUT"
+  export CLIBBI_WIZARD_DIR="$DIR"
+}
+boss_mail() { bash "$MAIL" take boss; }
+boss_has_mail() { [ -n "$(ls "$T/state/herr-nilsson/mail/boss/new")" ]; }
+stop_hook() { HERDR_PANE_ID=p1 run_hook pb Stop <<<'{}'; [ "$CODE" = 0 ] || fail "stop hook: exit $CODE: $ERR"; }
+finish() { wiz finish "${1:-all is rotated}"; [ "$CODE" = "${2:-0}" ] || fail "finish: expected exit ${2:-0}, got $CODE: $OUT"; }
+# The plan view as it runs in its pane, then the pane closing under it.
+close_tab() {
+  HERDR_PANE_ID=p2 bash "$WIZ" view --watch "$DIR" >"$T/view" 2>&1 &
+  local watcher=$!
+  await grep -q Rotate "$T/view"
+  kill -HUP "$watcher"; wait "$watcher"
+}
+
+test_mail_to_the_wizard_is_held_while_a_step_runs_and_arrives_after_it_in_order() {
+  setup_wizard; commands "while [ ! -f '$T/go' ]; do sleep 0.1; done"; start; approve; start_wait
+  bash "$MAIL" send "$BOX" first; bash "$MAIL" send "$BOX" second
+  stop_hook; expect_empty "$OUT"
+  expect_empty "$(bash "$MAIL" take "$BOX")"
+  expect_empty "$(bash "$MAIL" wait "$BOX" 1)"
+  touch "$T/go"; await test -s "$T/waited"
+  stop_hook
+  expect_contains "$(jq -r .reason <<<"$OUT")" $'first\n\nsecond'
+}
+
+test_mail_left_from_an_earlier_wizard_of_the_same_name_is_not_delivered() {
+  setup_wizard; HERDR_PANE_ID=p1 bash "$MAIL" claim "$BOX"; bash "$MAIL" send "$BOX" stale
+  start; stop_hook; expect_empty "$OUT"
+}
+
+test_finishing_sends_the_caller_one_mail_with_the_outcome() {
+  setup_wizard; commands true; start_for_boss; approve
+  finish early 4
+  run_step 1 0
+  finish 'verdict: reject: the button
+is gone'
+  expect_eq "$(boss_mail)" "done: wizard rotate-the-api-key: verdict: reject: the button is gone"
+  finish again 4; wiz abort late; [ "$CODE" = 4 ] || fail "abort after finish: $CODE: $OUT"
+  wiz run 1; [ "$CODE" = 4 ] || fail "ran after finish: $CODE: $OUT"
+  wiz view; expect_contains "$OUT" "finished: verdict: reject"
+  close_tab
+  expect_empty "$(boss_mail)"
+}
+
+test_an_outcome_that_could_not_be_mailed_leaves_the_wizard_unfinished() {
+  setup_wizard; commands true; start_for_boss; approve; run_step 1 0
+  chmod -w "$T/state/herr-nilsson/mail/boss/tmp"
+  finish done 1
+  chmod +w "$T/state/herr-nilsson/mail/boss/tmp"
+  finish done
+  expect_eq "$(boss_mail)" "done: wizard rotate-the-api-key: done"
+}
+
+test_aborting_sends_the_caller_one_mail_with_the_step_and_reason() {
+  setup_wizard; commands true true; start_for_boss; approve; run_step 1 0
+  wiz abort "the user said stop"; [ "$CODE" = 0 ] || fail "abort: $CODE: $OUT"
+  wiz abort again; [ "$CODE" = 4 ] || fail "second abort: $CODE: $OUT"
+  close_tab
+  expect_eq "$(boss_mail)" "aborted: wizard rotate-the-api-key at step 2: the user said stop"
+}
+
+test_closing_the_tab_midway_tells_the_caller_the_wizard_stopped_each_time() {
+  setup_wizard; start_for_boss
+  local n
+  for n in 1 2; do
+    close_tab
+    await boss_has_mail
+    expect_eq "$(boss_mail)" "stopped: wizard rotate-the-api-key: its tab closed before it was finished. It can be resumed."
+  done
+}
+
+test_a_wizard_without_a_caller_ends_without_error() {
+  setup_wizard; commands true; start; approve; run_step 1 0
+  close_tab; finish
+  expect_eq "$OUT" "wizard finished"
+  setup_wizard; unset CLIBBI_WIZARD_DIR; rm -rf "$T/state"; start
+  wiz abort stop; expect_eq "$CODE: $OUT" "0: wizard aborted at step 1"
+  [ ! -e "$T/state/herr-nilsson/mail/boss" ] && ! grep -q '^agent prompt' "$T/herdr.log" || fail "someone was mailed"
+}
+
+test_a_mail_saying_approved_lets_no_step_run() {
+  setup_wizard; start
+  bash "$MAIL" send "$BOX" approved; stop_hook; expect_contains "$OUT" approved
+  refused
+  [ ! -e "$DIR/approval" ] || fail "approval written"
+}
