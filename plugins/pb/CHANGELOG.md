@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.36.0 - 2026-12-23
+## 0.37.0 - 2026-12-23
 
 - wizard: `wizard/wizard.sh` opens a wizard in its own herdr tab (a Sonnet session, the plan view and a shell) from a
   brief and a plan. Its hook records the user's approval of the plan in the question dialog, tied to the plan's exact
@@ -13,6 +13,30 @@
   <hold file>`).
 - wizard: `wizard.sh list` shows each wizard's progress and state, `resume <slug>` opens a stopped one again and first
   re-runs the last done step's verify, and `wait <step id>` waits again for a step whose wait was lost.
+
+## 0.36.0 - 2026-12-23
+
+- herr-nilsson: the dispatcher starts, follows and restarts Track issues as it does GitHub ones. A plan item's issue is
+  its `issue` field, else its last `(#<n>)` or `(<KEY>)` of the repo's queue (before, its first `#<n>`); a Track
+  session is `spec<key>-owner` on `spec/<KEY>-…`. The kickoff names the issue's URL. An item with open blockers is
+  skipped. It reads issues through the `tingfinn` plugin (`herr-nilsson/tingfinn.sh`), so without it nothing starts.
+- herr-nilsson: `takeover.sh` adopts `spec<key>-owner` sessions, and they hold spec
+  slots as GitHub ones do.
+- herr-nilsson: the dispatcher keeps each session's issue status current, forward only: `in_progress` when it starts,
+  `review` while its PR is open and not a draft, `done` once merged, before the session is dropped. It puts open issues
+  missing from the GitHub project on it. Without a project, an option of its fields or the scope a write is skipped,
+  logged once and retried, so adding the missing option is enough. A blocked item is logged once until its blockers
+  change.
+- merge-train: the ready gate also holds a PR for `needs-human` on a Track issue, found by its `spec/<KEY>-…` branch or
+  a key of the repo's queue in its branch or title; an unreadable issue or queue queues nothing. A branch or title with
+  anything shaped like a key (`utf-8`) now needs the `tingfinn` plugin, on GitHub too.
+- merge-train: with no recorded owner or target, reports go to the claimed inbox of the branch's spec owner
+  (`spec/ABC-22-…`: `specabc-22-owner`; `spec/42-…`: `spec42-owner`).
+- herr-nilsson and the spec skills take an issue as `<ref>`, `#<n>` or a Track key: plan items are `<title> (<ref>)`,
+  the spec report is `spec <ref> ready <url>`, and labels and priority go through `tingfinn issue`. Priorities are
+  Critical, High, Medium and Low (Urgent is gone). herr-nilsson sets no status, triages from `issue list`, describes
+  the new board and says what the user runs for a token or a missing GitHub project. On Track the spec's session closes
+  the tickets after the merge. `setup-matt-pocock-skills` has a Track tracker doc.
 
 ## 0.35.0 - 2026-12-23
 

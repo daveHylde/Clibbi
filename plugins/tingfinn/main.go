@@ -1,34 +1,48 @@
-// Command tingfinn is a repo's work board: its agent sessions and subagents,
-// open PRs and who owns them, merge train and what waits on you, live in one
+// Command tingfinn is a repo's work board: its open issues by priority with
+// their agent sessions and PRs, merge train and what waits on you, live in one
 // terminal screen; `tingfinn snapshot` prints it once.
 package main
 
 import (
+	"bufio"
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/x/term"
 
 	"github.com/daveHylde/Clibbi/plugins/tingfinn/internal/dash"
 	"github.com/daveHylde/Clibbi/plugins/tingfinn/internal/gh"
+	"github.com/daveHylde/Clibbi/plugins/tingfinn/internal/issue"
 	"github.com/daveHylde/Clibbi/plugins/tingfinn/internal/nilsson"
+	"github.com/daveHylde/Clibbi/plugins/tingfinn/internal/track"
+	"github.com/daveHylde/Clibbi/plugins/tingfinn/internal/tracker"
 	"github.com/daveHylde/Clibbi/plugins/tingfinn/internal/train"
 )
 
 func main() {
 	args := os.Args[1:]
+	if len(args) > 0 && args[0] == "issue" {
+		os.Exit(runIssue(args[1:])) // coverage-ignore: main has no test; issue.Run is tested
+	}
+	if len(args) > 0 && args[0] == "token" {
+		os.Exit(runToken(args[1:])) // coverage-ignore: main has no test; track.Login is tested
+	}
 	snapshot := len(args) > 0 && args[0] == "snapshot"
 	if snapshot {
 		args = args[1:]
 	}
 	fs := flag.NewFlagSet("tingfinn", flag.ExitOnError)
 	fs.Usage = func() {
-		fmt.Fprintln(fs.Output(), "usage: tingfinn [snapshot] [flags]\n\nsnapshot prints the board once as Markdown and exits.")
+		fmt.Fprintln(fs.Output(), "usage: tingfinn [snapshot] [flags]\n       tingfinn issue <command> [flags]\n       tingfinn token\n\nsnapshot prints the board once as Markdown and exits; issue reads and changes the repo's issues; token saves your Track token.")
 		fs.PrintDefaults()
 	}
 	repo := fs.String("repo", "", "repository as owner/name (default: the current directory's)")
@@ -37,6 +51,7 @@ func main() {
 	script := fs.String("train", "", "merge-train.sh to run as this board's child, reporting each PR to its owning session, else herr-nilsson (run from the repo's checkout)")                  // coverage-ignore: main has no test
 	dispatch := fs.String("dispatch", "", "herr-nilsson's dispatch.sh to run as this board's child, starting the plan's work (needs --decisions and --sessions; run from the repo's checkout)") // coverage-ignore: main has no test
 	capacity := fs.String("capacity", "", "herr-nilsson's capacity.sh: show the machine's capacity line on the board")                                                                          // coverage-ignore: main has no test
+	project := fs.Int("project", 0, "GitHub project Status and Priority are read from (default: the repo's lowest-numbered open one)")
 	remind := fs.Duration("remind", dash.DefaultRemind, "re-ping the user about the top waiting item this often; 0 = never")
 	_ = fs.Parse(args)
 
@@ -50,8 +65,14 @@ func main() {
 		fmt.Fprintf(os.Stderr, "tingfinn: cannot resolve repository: %v\n(run inside a GitHub repo or pass --repo owner/name)\n", err)
 		os.Exit(1)
 	}
-	m := dash.New(gh.New(gh.ExecRunner{}, name), name, *decisions, *sessions) // coverage-ignore: main has no test; dash tests drive both paths through New
+	client := gh.New(gh.ExecRunner{}, name)
+	client.Project = *project
+	m := dash.New(client, name, *decisions, *sessions)
 	m.CapacityScript = *capacity
+	if err := onBoard(m); err != nil { // coverage-ignore: main has no test; dash tests set the Track source
+		fmt.Fprintln(os.Stderr, "tingfinn:", err)
+		os.Exit(1)
+	}
 	if snapshot {
 		fmt.Print(m.Snapshot())
 		return
@@ -79,6 +100,101 @@ func main() {
 		fmt.Fprintln(os.Stderr, "tingfinn:", err)
 		os.Exit(1)
 	}
+}
+
+// onBoard fills m's board from Track when the checkout's tracker doc puts the
+// repo's issues there. A missing token is the board's to say, not an error here.
+func onBoard(m *dash.Model) error { // coverage-ignore: main has no test; track.Find and track.Source are tested
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	b, onTrack, err := track.Find(repoRoot(ctx))
+	if err != nil || !onTrack {
+		return err
+	}
+	store, err := track.DefaultStore()
+	if err != nil {
+		return err
+	}
+	m.SetSource(&track.Source{Board: b, Store: store})
+	return nil
+}
+
+// runIssue runs `tingfinn issue args` against the repo's tracker.
+func runIssue(args []string) int { // coverage-ignore: main has no test; issue.Run is tested
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	return issue.Run(ctx, args, func(project int) (tracker.Tracker, error) {
+		store, err := track.DefaultStore()
+		if err != nil {
+			return nil, err
+		}
+		if t, onTrack, err := track.Open(repoRoot(ctx), store, nil); onTrack || err != nil {
+			return t, err
+		}
+		name, err := gh.New(gh.ExecRunner{}, issue.Repo(args)).ResolveRepo(ctx)
+		if err == nil && name == "" {
+			err = fmt.Errorf("empty repository name")
+		}
+		if err != nil {
+			return nil, fmt.Errorf("cannot resolve repository (run inside a GitHub repo or pass --repo owner/name): %w", err)
+		}
+		c := gh.New(gh.ExecRunner{}, name)
+		c.Project, c.ReadyLabel = project, gh.ReadyLabel(repoRoot(ctx))
+		return c, nil
+	}, os.Stdout, os.Stderr)
+}
+
+// repoRoot is the checkout's top directory, else the current one.
+func repoRoot(ctx context.Context) string { // coverage-ignore: main has no test
+	out, err := exec.CommandContext(ctx, "git", "rev-parse", "--show-toplevel").Output()
+	if err != nil {
+		return "."
+	}
+	return strings.TrimSuffix(string(out), "\n")
+}
+
+// runToken runs `tingfinn token`: it saves the user's token for the Track host
+// the repo names, read from a hidden prompt.
+func runToken(args []string) int { // coverage-ignore: main has no test; track.Login is tested
+	// The arguments are not echoed: one of them may be the token.
+	if len(args) > 0 {
+		fmt.Fprintln(os.Stderr, "usage: tingfinn token\nIt takes no arguments: the token is typed at the prompt.")
+		return 2
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+	defer cancel()
+	err := func() error {
+		b, onTrack, err := track.Find(repoRoot(ctx))
+		if err != nil {
+			return err
+		}
+		if !onTrack {
+			return errors.New("this repo's tracker doc has no https://<host>/board/<QUEUE> link; run it in a repo whose issues are on Track")
+		}
+		store, err := track.DefaultStore()
+		if err != nil {
+			return err
+		}
+		if !term.IsTerminal(os.Stdin.Fd()) {
+			return errors.New("the token is typed at a prompt; run this in a terminal")
+		}
+		lines := bufio.NewReader(os.Stdin)
+		ask := func(prompt string, hidden bool) (string, error) {
+			fmt.Fprint(os.Stderr, prompt)
+			if hidden {
+				b, err := term.ReadPassword(os.Stdin.Fd())
+				fmt.Fprintln(os.Stderr)
+				return string(b), err
+			}
+			return lines.ReadString('\n')
+		}
+		return track.Login{Board: b, Store: store, Ask: ask, Out: os.Stdout, Now: time.Now()}.Run(ctx)
+	}()
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "tingfinn token:", err)
+		return 1
+	}
+	return 0
 }
 
 // runTrain starts the merge train under supervision, its notes going to p's

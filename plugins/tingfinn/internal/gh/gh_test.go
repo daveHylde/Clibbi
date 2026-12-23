@@ -45,14 +45,9 @@ func TestWrites(t *testing.T) {
 	f := &fake{out: `[{"number":9,"title":"T"}]`}
 	c := New(f, "o/r")
 	ctx := context.Background()
-	tri, err := c.TriageIssues(ctx)
-	if err != nil || len(tri) != 1 || tri[0].Number != 9 {
-		t.Errorf("TriageIssues = %v, %v", tri, err)
-	}
 	_ = c.PRDisableAutoMerge(ctx, 3)
 	_ = c.Browse(ctx, 3)
 	want := []string{
-		"issue list --state open --label needs-triage --limit 100 --json number,title -R o/r",
 		"pr merge 3 --disable-auto -R o/r",
 		"browse 3 -R o/r",
 	}

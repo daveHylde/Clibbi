@@ -10,7 +10,7 @@
 //
 // Exit 1: the slots cannot be read. Exit 2: bad arguments. --repo defaults to the origin remote here.
 //
-// A spec holds a spec slot while herdr shows its session, spec<n>-owner, as working, and for 2 minutes after a claim.
+// A spec holds a spec slot while herdr shows its session, spec<n>-owner or spec<key>-owner, as working, and for 2 minutes after a claim.
 // The numbers come from ${XDG_CONFIG_HOME:-~/.config}/slots/<hostname>.json, read at every use. The records are in
 // ${XDG_STATE_HOME:-~/.local/state}/slots, shared with Pibbi on the same machine, changed under one flock: specs.json is
 // [{"repo": "<owner/name>", "spec": <number or Track key>, "at": <epoch ms>}], and its format cannot change alone.
@@ -41,6 +41,8 @@ const store = join(env.XDG_STATE_HOME || join(homedir(), ".local", "state"), "sl
 
 const specOf = (text: string): Spec => (/^\d+$/.test(text) ? Number(text) : text.toUpperCase());
 const keyOf = (repo: string, spec: Spec) => `${repo}#${spec}`.toLowerCase();
+/** A spec key as it is read: `o/r#42`, `o/r ABC-22`. */
+const named = (key: string) => key.replace(/#([a-z].*)$/, (_, track: string) => ` ${track.toUpperCase()}`);
 
 function machine(): typeof DEFAULTS {
 	const file = join(env.XDG_CONFIG_HOME || join(homedir(), ".config"), "slots", `${hostname()}.json`);
@@ -146,7 +148,7 @@ function claim(repo: string, spec: Spec): string | undefined {
 	const total = machine().spec;
 	const key = keyOf(repo, spec);
 	return withRecords((held, records, renewed) => {
-		if (!held.has(key) && held.size >= total) return `no free spec slot: ${held.size}/${total} held${held.size ? ` by ${[...held].join(", ")}` : ""}`;
+		if (!held.has(key) && held.size >= total) return `no free spec slot: ${held.size}/${total} held${held.size ? ` by ${[...held].map(named).join(", ")}` : ""}`;
 		records.set(key, { repo, spec, at: now });
 		delete renewed[key];
 		return undefined;
@@ -243,7 +245,7 @@ function main([command, ...args]: string[]): number {
 		return 0;
 	}
 	const why = claim(repo, specOf(spec!));
-	if (why) console.error(`slots: ${repo}#${specOf(spec!)} waits: ${why}`);
+	if (why) console.error(`slots: ${repo}${typeof specOf(spec!) === "number" ? "#" : " "}${specOf(spec!)} waits: ${why}`);
 	return why ? 3 : 0;
 }
 
