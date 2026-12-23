@@ -41,6 +41,16 @@ test_a_dotted_repo_kicks_off_with_the_dashed_herr_nilsson_name() {
   grep -q 'started\\ by\\ the\\ dispatcher\\ for\\ herr-nilsson-itf-tollservice' "$T/herdr.log" || fail "kickoff: $OUT $(cat "$T/herdr.log")"
 }
 
+test_a_branch_labelled_workspace_is_not_taken_for_the_repos() {
+  setup_dispatch; plan 'Do the thing (#42)'
+  echo '{"result":{"agents":[]}}' >"$T/herdr/agents.json"
+  echo '{"result":{"workspaces":[{"workspace_id":"w1","label":"feature/r"}]}}' >"$T/herdr/workspaces.json"
+  dispatch
+  [ "$CODE" = 0 ] || fail "exit $CODE: $OUT"
+  grep -q '^tab create' "$T/herdr.log" && fail "started in the branch's workspace: $(cat "$T/herdr.log")"
+  expect_contains "$OUT" "no herdr workspace for herr-nilsson-r yet"
+}
+
 test_starts_the_first_plan_item_as_a_claude_spec_owner_with_its_kickoff() {
   setup_dispatch; plan 'Do the thing (#42)'
   dispatch

@@ -4,7 +4,7 @@
 
 - herr-nilsson, merge-train: a repo name with a dot (or any character outside `[a-z0-9_-]`) gets `-` there in
   `herr-nilsson-<repo>`, so the train's, the ready gate's and the dispatcher's mail arrives. `herr-nilsson/name.sh`
-  prints the name.
+  prints the name. The train also sends a dotted `--notify`, or a saved dotted receiver, to that name.
 
 ## 0.34.0 - 2026-12-22
 

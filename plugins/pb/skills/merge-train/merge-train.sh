@@ -130,6 +130,8 @@ flush_outbox() {
   local to msg rest=()
   while IFS=$'\t' read -r to msg; do
     [ -n "$msg" ] || { msg=$to to=${notify:-$nilsson}; } # a line an older train queued, without its receiver
+    # --notify and saved targets and lines may carry a dotted repo name (older tingfinn or train).
+    [[ $to != herr-nilsson-* ]] || to=$("$(dirname "$mail")/name.sh" "${to#herr-nilsson-}")
     "$mail" send "$to" "$msg" >/dev/null 2>&1 || rest+=("$to"$'\t'"$msg")
   done <"$state/outbox"
   if [ ${#rest[@]} -gt 0 ]; then printf '%s\n' "${rest[@]}" >"$state/outbox"; else : >"$state/outbox"; fi

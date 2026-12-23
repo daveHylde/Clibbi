@@ -296,3 +296,20 @@ test_a_dotted_repo_reports_to_the_dashed_herr_nilsson_name() {
   OUT=$(HOME="$T" T="$T" PATH="$T/bin:$PATH" XDG_STATE_HOME="$T/state" bash "$TRAIN" --once 2>&1)
   grep -q '^agent prompt herr-nilsson-itf-tollservice .*pulled #9' "$T/herdr.log" || fail "report not sent: $OUT $(cat "$T/herdr.log" 2>/dev/null)"
 }
+
+test_a_dotted_notify_from_an_older_board_reaches_the_dashed_name() {
+  setup_train
+  echo "[$(pr 9 DIRTY)]" >"$T/gh/prs.json"
+  run_owned --notify herr-nilsson-itf.tollservice
+  grep -q '^agent prompt herr-nilsson-itf-tollservice .*pulled #9' "$T/herdr.log" || fail "report not sent: $OUT $(cat "$T/herdr.log" 2>/dev/null)"
+}
+
+test_a_saved_dotted_outbox_line_reaches_the_dashed_name_and_other_receivers_stay() {
+  setup_train
+  mkdir -p "$T/state/merge-train/o_r"
+  printf '%s\t%s\n' herr-nilsson-itf.tollservice 'old news' Kid.9 'other news' >"$T/state/merge-train/o_r/outbox"
+  echo '[]' >"$T/gh/prs.json"
+  run_owned
+  grep -q '^agent prompt herr-nilsson-itf-tollservice old news' "$T/herdr.log" || fail "saved line not delivered: $OUT $(cat "$T/herdr.log" 2>/dev/null)"
+  grep -q '^agent prompt Kid.9 other news' "$T/herdr.log" || fail "other receiver changed: $(cat "$T/herdr.log")"
+}
