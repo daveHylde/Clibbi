@@ -1,5 +1,47 @@
 # Changelog
 
+## 0.38.0 - 2026-12-23
+
+- `code-review` and `shippediduda` say that a large follow-up is reviewed again (done-gate's `rereviewLines`).
+- A plan item may have `short`, which herr-nilsson now writes: the session's tab is labelled `<ref> <short>`, else
+  the ref and the first three words of the title.
+- The dispatcher's kickoff tells the session to read the standing orders first, and again before it queues a merge.
+- A tab created without a pane is closed when the start fails.
+- `catch` launches `agents:Explore`, not the built-in `Explore` (#81).
+- CI verdict (`ci-green.sh`, the ready gate, the merge train): skipped and neutral pass, but at least one success is
+  required; a pending run is never green, and gh's usage hint shows only when the call fails.
+- `ci-watch.sh` reports for the PR's current head: it names it in `ci-<owner_repo>-<pr>.head`, starts over when the head moves,
+  is green only when every check and run has finished, and the newest watch of a PR owns the result.
+  `--wait` exits 3 with the reason when the result cannot be used.
+- The ready gate queues the merge with `--match-head-commit`: a head that moved while it judged queues nothing.
+  CI, the change id and the merge all concern that one head.
+- CI green also counts the checks that are not Actions runs (commit statuses, third-party apps) on that head.
+- A push to a queued, approved PR no longer merges on the old approval: the train recomputes the change id, and on a
+  differing or unreadable change takes the PR out (differing: `needs-human` back). Merging `main` alone does nothing.
+- A `needs-human` label you put back yourself ends the stored approval; one the gate or train put back still comes off
+  when the PR is the approved change again.
+- `ci-watch.sh` result, pid and lock files are named per repo and PR; `--wait` exits 3 at once on a result for an
+  older head when no watch is alive.
+- The push guard reads shell words, not regex: it also catches `if`/`while`/`timeout`/`env` prefixes, mutations held
+  in a variable and a second call after another `cd`, and no longer blocks on a `grep` on the next line.
+- `spec-owner` says what to do with a `held` PR.
+- Path holds: a `- hold: <path globs> <reason>` line in herr-nilsson's standing orders makes the ready gate exit 5
+  with `held #N` for a PR touching those paths (every PR without a path, or when its files cannot all be listed).
+  `--yes` lifts it.
+- Approval per change: the ready gate's `verify` line gives the PR's 12-hex change id, and `--approved <id>` keeps the
+  user's approval in the merge train's state directory, so later runs need no flag. It passes `needs-human` and the
+  merge mode, not a hold. A changed diff, or a wrong id, puts `needs-human` back; merging `main` alone does not.
+  The verify round approves with `--approved`, no longer `--yes`.
+- The merge train always knows whom to tell: the dispatcher records each session's PR in the sessions file's
+  `owners`, which the train reads first; a PR with no recorded owner goes to its spec branch's claimed owner inbox; and a PR the ready gate queued is reported once even when it merges before the train's
+  next poll.
+- `/pb:shippediduda cleanup [#PR]` removes a merged PR's worktree, branch and the dev servers the session started, and
+  keeps anything unmerged, uncommitted or not its own, with the reason. `auto` no longer removes the worktree.
+- The ship skill's failure handling moved to `FAILURES.md`, read only when a step fails.
+- A `gh api` call that replies to a review comment or resolves a review thread is blocked while its branch (that of
+  the last `cd` before it, else the working directory) was never pushed or is ahead of its push target. Push first,
+  then reply. Reading comments is not touched.
+
 ## 0.37.0 - 2026-12-23
 
 - A grilling (`grill-me`, `grill-with-docs`) ends by itself: `spec-n-ticket` for a change to a repo with an issue

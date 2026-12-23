@@ -13,7 +13,7 @@ A session in three phases: **catch** everything the user throws, **cluster** it 
 Each message the user sends is one or more **items** (an idea, bug, wish, complaint, half-thought). Number them in order across the session and reply to each with a one-line **ack**: `#3 caught: <the item in your own words>`. The ack is the whole reply, so the user keeps throwing; analysis, opinions and design questions wait for the grill.
 
 - **Ambiguous item** (you could plausibly read it two ways): one `AskUserQuestion` with your best reading as the recommended option, then ack it as settled.
-- **Item touching code or docs**: dispatch a background `Explore` agent (`Agent` tool, `run_in_background: true`) for the facts the grill will need (where it lives, current behaviour). Keep its findings out of the acks; they feed the grill.
+- **Item touching code or docs**: dispatch a background `agents:Explore` agent (`Agent` tool, `run_in_background: true`) for the facts the grill will need (where it lives, current behaviour). Keep its findings out of the acks; they feed the grill.
 - **Correction or addition to an earlier item**: fold it into that item and ack with its number.
 
 Stay in this phase until the user gives the **trigger**: "grill", "done", "that's all" or a similar clear signal to move on. Ending the catch is the user's call alone.
