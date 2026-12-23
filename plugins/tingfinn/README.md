@@ -27,7 +27,7 @@ it by hand.
   output goes to `train.log` in its state dir. Quitting the dashboard stops it. `e` runs `ready-gate.sh` from beside the same script; without
   `--train`, `e` says so and does nothing.
 - `--dispatch <path>/dispatch.sh` (herr-nilsson's, beside its skill; needs `--decisions` and `--sessions`) makes the
-  dashboard run the repo's dispatcher, which starts the `plan`'s work while capacity.sh says go, restarts dead
+  dashboard run the repo's dispatcher, which starts the `plan`'s work in the machine's free spec slots, restarts dead
   implementation sessions and mails herr-nilsson (`herr-nilsson-<repo>`) failed starts and agents on neither board
   file (see The board files). Start it from the repo's checkout: new tabs open there. It is supervised like the train
   (restarted 30 s after an early exit, waiting while another dispatcher for the repo runs, stopped on quit); its output
@@ -64,9 +64,8 @@ board files: the goal (`snapshot` only), the merge mode, what waits on you, the 
 At the top, a dashboard of cards side by side, as many to a row as the pane holds (four at about 100 columns, two at
 60, one when narrower):
 
-- **Capacity** (with `--capacity`): the verdict, `● go` green or `▲ hold` red with its reasons, and bars for heavy
-  slots busy (`+n` waiting), CPU pressure, memory in use with the GB free, and implementation sessions against their
-  ceiling (`specs k/max`); green, yellow when close, red past capacity.sh's limits. A line it cannot parse shows as is.
+- **Capacity** (with `--capacity`): the verdict, `● go` green or `▲ hold` red, and capacity.sh's line: the spec and
+  heavy slots in use, and why it holds (the repo is paused, or no spec slot is free).
 - **Merge mode** (with the board files): `all` green, `safe-only` yellow, `none` red, what it means and when it was set.
 - **Merge train**: `● running` with its start-to-stop window as a bar, `■ stopped` or `○ never run`; how many are queued and
   the next to land, the last merged and pulled, and a yellow `⚠` for each PR with auto-merge on that the train's

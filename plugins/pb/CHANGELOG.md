@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.35.0 - 2026-12-23
+## 0.36.0 - 2026-12-23
 
 - herr-nilsson's dispatcher starts a plan item by the last `(#<n>)` in its text, and only once no open issue blocks it;
   blockers it cannot read make the item wait for the next round, with the reason logged.
@@ -25,6 +25,17 @@
   `owners`, which the train reads first; a PR with no recorded owner goes to a `spec/<n>-…` branch's claimed
   `spec<n>-owner` inbox; and a PR the ready gate queued is reported once even when it merges before the train's
   next poll.
+
+## 0.35.0 - 2026-12-23
+
+- The dispatcher fills every free spec slot each round, not one start a round, and only slots and the pause line hold
+  it. The session ceiling, the heavy line and waits, the CPU, memory and usage checks and their `CAPACITY_*` settings are
+  gone.
+- New `herr-nilsson/slots.mts`: the slot command (`status`, `claim spec`, `release spec`, `pause`). A machine's numbers
+  are in `~/.config/slots/<hostname>.json` (`{"spec": 10, "agent": 24, "heavy": 2, "unfinishedSpecs": 20}`; without it
+  5, 12, 2, 10). It needs Node 22.6 or newer and `flock`.
+- `herr-nilsson/capacity.sh` only prints the slots line for tingfinn's board; `--ticket` is gone.
+- `spec-owner`: a session starts every ticket whose blockers are done, side by side.
 
 ## 0.34.1 - 2026-12-23
 

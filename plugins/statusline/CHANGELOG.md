@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.0 - 2026-12-23
+
+- No longer writes the five-hour window to `~/.claude/usage-window.json`: nothing decides on AI usage any more.
+
 ## 0.3.0 - 2026-12-21
 
 - Writes the five-hour window (`used_percentage`, `resets_at`) to `~/.claude/usage-window.json` (`CAPACITY_USAGE`
