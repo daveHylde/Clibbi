@@ -19,7 +19,8 @@ import (
 
 // Source is the tracker the board reads its issues from.
 type Source interface {
-	// List is tracker.Tracker's.
+	// List is tracker.Tracker's, with each issue's Parent, Blockers and
+	// Progress filled as far as the tracker has them.
 	List(ctx context.Context, label string) (issues []tracker.Issue, warning string, err error)
 	// Closed is the issues closed since then, each done or wont_do.
 	Closed(ctx context.Context, since time.Time) ([]tracker.Issue, error)
@@ -57,6 +58,9 @@ type entry struct {
 	is   tracker.Issue
 	kids []nilsson.Kid
 	prs  []gh.OpenPR
+	own  bool     // one of prs is not also its parent's
+	next int      // its place on the plan, from 1; 0 when not on it
+	wait []string // what its upcoming items wait for
 }
 
 // join ties the sessions and open PRs to the listed issues. A session is an
@@ -73,15 +77,15 @@ func (m *Model) join() map[tracker.Ref]*entry {
 		kids, owners = d.Kids, d.Owners
 	}
 	for _, k := range kids {
-		if e := at[numRef(k.Issue)]; e != nil {
+		if e := at[k.Issue]; e != nil {
 			e.kids = append(e.kids, k)
 		}
 	}
 	for _, p := range m.ov.prs {
 		var refs []tracker.Ref
 		for _, k := range kids {
-			if k.Issue != 0 && (k.PR == p.Number || k.Name != "" && k.Name == owners[p.Number]) {
-				refs = append(refs, numRef(k.Issue))
+			if k.Issue != "" && (k.PR == p.Number || k.Name != "" && k.Name == owners[p.Number]) {
+				refs = append(refs, k.Issue)
 			}
 		}
 		for _, n := range p.Closes {
@@ -93,6 +97,19 @@ func (m *Model) join() map[tracker.Ref]*entry {
 		for i, r := range refs {
 			if e := at[r]; e != nil && !slices.Contains(refs[:i], r) {
 				e.prs = append(e.prs, p)
+				e.own = e.own || !slices.Contains(refs, e.is.Parent)
+			}
+		}
+	}
+	if d := m.ov.doc; d != nil {
+		for i, p := range d.Plan {
+			if e := at[p.Ref()]; e != nil && e.next == 0 {
+				e.next = i + 1
+			}
+		}
+		for _, u := range d.Upcoming {
+			if e := at[u.Ref()]; e != nil && u.WaitsFor != "" {
+				e.wait = append(e.wait, u.WaitsFor)
 			}
 		}
 	}
@@ -141,8 +158,10 @@ func tabPlace(t nilsson.Tab) string {
 type boardLine struct {
 	r                  ovRow
 	group              string
+	depth              int // how far under its parent
 	ref, title, status string
-	sess, pr           string
+	sess, pr, note     string // note: its place on the plan and what it waits for
+	progress           tracker.Progress
 	sessSt, prSt       lipgloss.Style
 	notes              []string // the snapshot's
 }
@@ -152,7 +171,25 @@ type boardLine struct {
 func (m *Model) line(e *entry) boardLine {
 	ref := e.is.Ref
 	l := boardLine{ref: refText(ref), title: clean1(e.is.Title),
-		r: ovRow{sel: true, key: "issue:" + string(ref), issue: ref}}
+		r: ovRow{sel: true, key: "issue:" + string(ref), issue: ref}, progress: e.is.Progress}
+	var notes []string
+	if e.next > 0 {
+		notes = append(notes, fmt.Sprintf("next %d", e.next))
+	}
+	wait := e.wait
+	if len(wait) == 0 {
+		var on []string
+		for _, b := range e.is.Blockers {
+			on = append(on, refText(b))
+		}
+		if len(on) > 0 {
+			wait = []string{strings.Join(on, ", ")}
+		}
+	}
+	if len(wait) > 0 {
+		notes = append(notes, "waits for "+strings.Join(wait, ", "))
+	}
+	l.note = clean1(strings.Join(notes, " · "))
 	if m.ov.warning == "" {
 		l.status = statusNames[e.is.Status]
 	}
@@ -229,39 +266,90 @@ func (m *Model) line(e *entry) boardLine {
 	return l
 }
 
+// placed is an issue with how far under its parent its row is.
+type placed struct {
+	e     *entry
+	depth int
+}
+
+// rowed are the issues that have a row: every one that is no sub-issue or waits
+// for triage, and a sub-issue only while it has a session, a PR of its own or a
+// waiting item.
+func (m *Model) rowed(at map[tracker.Ref]*entry) map[tracker.Ref]bool {
+	waiting := map[tracker.Ref]bool{}
+	if d := m.ov.doc; d != nil {
+		for _, w := range d.Waiting {
+			waiting[w.Ref()] = true
+		}
+	}
+	out := map[tracker.Ref]bool{}
+	for ref, e := range at {
+		out[ref] = e.is.Parent == "" || triaged(e.is) || len(e.kids) > 0 || e.own || waiting[ref]
+	}
+	return out
+}
+
+func triaged(is tracker.Issue) bool {
+	return slices.ContainsFunc(is.Labels, func(l string) bool { return strings.EqualFold(l, needsTriage) })
+}
+
+// before is a group's order: the furthest status first, then plan order, then
+// the last updated.
+func before(a, b *entry) bool {
+	if a.is.Status != b.is.Status {
+		return slices.Index(tracker.Statuses, a.is.Status) > slices.Index(tracker.Statuses, b.is.Status)
+	}
+	if a.next != b.next {
+		return b.next == 0 || a.next != 0 && a.next < b.next
+	}
+	return a.is.Updated.After(b.is.Updated)
+}
+
 // groups are the board's headings with their issues: one for each priority that
-// has any, then the needs-triage issues, which are in no priority's group.
-func (m *Model) groups(at map[tracker.Ref]*entry) (heads []string, in [][]*entry) {
+// has any, then the needs-triage issues, which are in no priority's group. A
+// sub-issue goes under its parent's row, else in its own group.
+func (m *Model) groups(at map[tracker.Ref]*entry) (heads []string, in [][]placed) {
+	has := m.rowed(at)
 	byHead := map[tracker.Priority][]*entry{}
+	under := map[tracker.Ref][]*entry{}
 	var triage []*entry
 	for _, is := range m.ov.issues {
-		if slices.ContainsFunc(is.Labels, func(l string) bool { return strings.EqualFold(l, needsTriage) }) {
+		switch {
+		case !has[is.Ref]:
+		case triaged(is):
 			triage = append(triage, at[is.Ref])
-			continue
+		case has[is.Parent]:
+			under[is.Parent] = append(under[is.Parent], at[is.Ref])
+		default:
+			byHead[is.Priority] = append(byHead[is.Priority], at[is.Ref])
 		}
-		byHead[is.Priority] = append(byHead[is.Priority], at[is.Ref])
 	}
-	add := func(head string, es []*entry) {
+	var nest func(out []placed, es []*entry, depth int) []placed
+	nest = func(out []placed, es []*entry, depth int) []placed {
+		sort.SliceStable(es, func(i, j int) bool { return before(es[i], es[j]) })
+		for _, e := range es {
+			out = nest(append(out, placed{e, depth}), under[e.is.Ref], depth+1)
+		}
+		return out
+	}
+	add := func(name string, es []*entry, count bool) {
 		if len(es) == 0 {
 			return
 		}
-		sort.SliceStable(es, func(i, j int) bool {
-			a, b := es[i].is, es[j].is
-			if a.Status != b.Status {
-				return slices.Index(tracker.Statuses, a.Status) > slices.Index(tracker.Statuses, b.Status)
-			}
-			return a.Updated.After(b.Updated)
-		})
-		heads, in = append(heads, head), append(in, es)
+		rows := nest(nil, es, 0)
+		if count {
+			name = fmt.Sprintf("%s · %d", name, len(rows))
+		}
+		heads, in = append(heads, name), append(in, rows)
 	}
 	for _, p := range append(slices.Clone(tracker.Priorities), "") {
 		name := strings.ToUpper(string(p))
 		if p == "" {
 			name = "NO PRIORITY"
 		}
-		add(fmt.Sprintf("%s · %d", name, len(byHead[p])), byHead[p])
+		add(name, byHead[p], true)
 	}
-	add("Needs triage · herr-nilsson puts these to you", triage)
+	add("Needs triage · herr-nilsson puts these to you", triage, false)
 	return heads, in
 }
 
@@ -275,9 +363,10 @@ func (m *Model) boardRows(b *ovBuilder, snap bool) {
 	shown := map[int]bool{}
 	kidShown := map[string]bool{}
 	for i, es := range in {
-		for _, e := range es {
+		for _, p := range es {
+			e := p.e
 			l := m.line(e)
-			l.group = heads[i]
+			l.group, l.depth = heads[i], p.depth
 			lines = append(lines, l)
 			for _, p := range e.prs {
 				shown[p.Number] = true
@@ -311,7 +400,11 @@ func (m *Model) boardRows(b *ovBuilder, snap bool) {
 		}
 		b.line("closed", fmt.Sprintf("Done %d · won't do %d (last 30 days)", done, wontDo), dim)
 	}
-	m.offRows(b, shown, kidShown, snap)
+	onBoard := map[tracker.Ref]bool{}
+	for _, l := range lines {
+		onBoard[l.r.issue] = true
+	}
+	m.offRows(b, shown, kidShown, onBoard, snap)
 	layout.add(b, lines[n:], snap)
 }
 
@@ -340,25 +433,67 @@ func (m *Model) errorRows(b *ovBuilder) {
 	}
 }
 
-// boardColumns are the widths of the issue, status, session and PR columns.
-type boardColumns struct{ issue, status, sess, pr, avail int }
+// boardColumns are the widths of the issue, status, progress, session and PR
+// columns; dots is whether progress has room for them.
+type boardColumns struct {
+	issue, status, progress, sess, pr, avail int
+	dots                                     bool
+}
+
+const (
+	minTitle = 12 // the issue column is cut to this before the dots go
+	maxNote  = 24 // what titles make room for of the last column
+)
+
+// progressText is p as dots and a count, or the count alone.
+func progressText(p tracker.Progress, dots bool) string {
+	if p.Total == 0 {
+		return ""
+	}
+	count := fmt.Sprintf("%d/%d", p.Done, p.Total)
+	if !dots {
+		return count
+	}
+	return strings.Repeat("●", p.Done) + strings.Repeat("○", p.Total-p.Done) + " " + count
+}
+
+// leftCell is what goes before l's title: its indent and reference.
+func (l boardLine) leftCell() string { return strings.Repeat("  ", l.depth) + l.ref }
 
 func columns(lines []boardLine, w int) boardColumns {
-	c := boardColumns{avail: max(4, w-1)}
+	c := boardColumns{avail: max(4, w-1), dots: true}
+	var note int
 	for _, l := range lines {
-		c.issue = max(c.issue, ansi.StringWidth(l.ref+" "+l.title)+1)
+		c.issue = max(c.issue, ansi.StringWidth(l.leftCell()+" "+l.title)+1)
 		c.status = max(c.status, ansi.StringWidth(l.status))
 		c.sess = max(c.sess, ansi.StringWidth(l.sess))
 		c.pr = max(c.pr, ansi.StringWidth(l.pr))
+		note = max(note, ansi.StringWidth(l.note))
 	}
 	c.sess = min(c.sess, maxSession)
-	fixed := 0
-	for _, x := range []int{c.status, c.sess, c.pr} {
-		if x > 0 {
-			fixed += x + 2
+	note = min(note, maxNote)
+	fixed := func() int {
+		c.progress = 0
+		for _, l := range lines {
+			c.progress = max(c.progress, ansi.StringWidth(progressText(l.progress, c.dots)))
 		}
+		if c.dots && c.progress > 0 {
+			c.progress = max(c.progress, len("progress"))
+		}
+		n := 0
+		for _, x := range []int{c.status, c.progress, c.sess, c.pr, note} {
+			if x > 0 {
+				n += x + 2
+			}
+		}
+		return n
 	}
-	c.issue = min(c.issue, maxTitle, max(12, c.avail-fixed))
+	f := fixed()
+	if f+min(c.issue, minTitle) > c.avail {
+		c.dots = false
+		f = fixed()
+	}
+	c.issue = min(c.issue, maxTitle, max(minTitle, c.avail-f))
 	return c
 }
 
@@ -380,25 +515,36 @@ func (c boardColumns) add(b *ovBuilder, lines []boardLine, snap bool) {
 				c.name(&b.rows[len(b.rows)-1])
 			}
 		}
+		indent := strings.Repeat("  ", l.depth)
 		if snap {
 			text := l.ref + " " + l.title
-			if l.status != "" {
-				text += " · " + l.status
+			for _, part := range []string{l.status, progressText(l.progress, true), l.note} {
+				if part != "" {
+					text += " · " + part
+				}
 			}
 			b.item(l.r, text, l.notes...)
+			row := b.rows[len(b.rows)-1]
+			for i := range row.lines {
+				row.lines[i] = indent + row.lines[i]
+			}
 			continue
 		}
-		title := ansi.Truncate(l.title, max(1, c.issue-ansi.StringWidth(l.ref)-2), "…")
-		s := " " + titleSt.Render(l.ref) + " " + bold.Render(title) +
-			strings.Repeat(" ", max(0, c.issue-ansi.StringWidth(" "+l.ref+" "+title)))
+		title := ansi.Truncate(l.title, max(1, c.issue-ansi.StringWidth(l.leftCell())-2), "…")
+		s := " " + indent + titleSt.Render(l.ref) + " " + bold.Render(title) +
+			strings.Repeat(" ", max(0, c.issue-ansi.StringWidth(" "+l.leftCell()+" "+title)))
 		for _, x := range []struct {
 			text string
 			w    int
 			st   lipgloss.Style
-		}{{l.status, c.status, plain}, {l.sess, c.sess, l.sessSt}, {l.pr, c.pr, l.prSt}} {
+		}{{l.status, c.status, plain}, {progressText(l.progress, c.dots), c.progress, plain},
+			{l.sess, c.sess, l.sessSt}, {l.pr, c.pr, l.prSt}} {
 			if x.w > 0 {
 				s += "  " + cell(x.text, x.w, x.st)
 			}
+		}
+		if l.note != "" {
+			s += "  " + dim.Render(l.note)
 		}
 		l.r.lines = []string{ansi.Truncate(strings.TrimRight(s, " "), c.avail, "…")}
 		b.rows = append(b.rows, l.r)
@@ -411,18 +557,43 @@ func (c boardColumns) name(h *ovRow) {
 	for _, x := range []struct {
 		name string
 		w    int
-	}{{"status", c.status}, {"session", c.sess}, {"PR", c.pr}} {
+	}{{"status", c.status}, {"progress", c.progress}, {"session", c.sess}, {"PR", c.pr}} {
 		if x.w > 0 {
+			if x.name == "progress" && !c.dots {
+				x.name = "" // no room beside the count alone
+			}
 			s += "  " + cell(x.name, x.w, dim)
 		}
 	}
 	h.lines[0] = ansi.Truncate(strings.TrimRight(s, " "), c.avail, "…")
 }
 
+// offItems lists the plan and upcoming items of no issue shown.
+func (m *Model) offItems(b *ovBuilder, onBoard map[tracker.Ref]bool) {
+	d := m.ov.doc
+	if d == nil || m.ov.issues == nil {
+		return
+	}
+	for i, p := range d.Plan {
+		if !onBoard[p.Ref()] {
+			b.oneLine(ovRow{key: fmt.Sprintf("off-plan:%d", i)}, glyph{}, fmt.Sprintf("next %d · %s", i+1, p.Item))
+		}
+	}
+	for i, u := range d.Upcoming {
+		if !onBoard[u.Ref()] {
+			s := u.What
+			if u.WaitsFor != "" {
+				s += " · waits for " + u.WaitsFor
+			}
+			b.oneLine(ovRow{key: fmt.Sprintf("off-upcoming:%d", i)}, glyph{}, s)
+		}
+	}
+}
+
 // offRows lists the sessions and open PRs tied to no issue shown: each tab that
 // runs an agent (the snapshot: every tab), each session with no tab, then the
 // PRs, a dangling one marked.
-func (m *Model) offRows(b *ovBuilder, shownPR map[int]bool, shownKid map[string]bool, snap bool) {
+func (m *Model) offRows(b *ovBuilder, shownPR map[int]bool, shownKid map[string]bool, onBoard map[tracker.Ref]bool, snap bool) {
 	sub := &ovBuilder{w: b.w}
 	kidByAgent := map[string]nilsson.Kid{}
 	var kids []nilsson.Kid
@@ -521,6 +692,7 @@ func (m *Model) offRows(b *ovBuilder, shownPR map[int]bool, shownKid map[string]
 		queued, g, states, _ := m.prView(p)
 		sub.oneLine(ovRow{key: fmt.Sprintf("pr:%d", p.Number), pr: p.Number, queued: queued}, g, m.prText(p, states))
 	}
+	m.offItems(sub, onBoard)
 	if len(sub.rows) > 0 {
 		b.head("Off board")
 		b.rows = append(b.rows, sub.rows...)

@@ -29,7 +29,7 @@ const fieldValues = `status:fieldValueByName(name:$status){... on ProjectV2ItemF
 	`priority:fieldValueByName(name:$priority){... on ProjectV2ItemFieldSingleSelectValue{name}}`
 
 const issueFields = `id number title url state stateReason updatedAt labels(first:100){nodes{name}} ` +
-	`parent{number repository{nameWithOwner}} blockedBy(first:50){nodes{number state repository{nameWithOwner}}}`
+	`parent{number repository{nameWithOwner}} subIssues(first:100){nodes{state}} blockedBy(first:50){nodes{number state repository{nameWithOwner}}}`
 
 const issuesQuery = `query($owner:String!,$name:String!,$after:String){repository(owner:$owner,name:$name){` +
 	`issues(first:100,after:$after,states:[OPEN],orderBy:{field:CREATED_AT,direction:DESC}){` +
@@ -140,6 +140,11 @@ type ghIssue struct {
 		Nodes []optionValue `json:"nodes"`
 	} `json:"labels"`
 	Parent    *linked `json:"parent"`
+	SubIssues struct {
+		Nodes []struct {
+			State string `json:"state"`
+		} `json:"nodes"`
+	} `json:"subIssues"`
 	BlockedBy struct {
 		Nodes []linked `json:"nodes"`
 	} `json:"blockedBy"`
@@ -175,6 +180,12 @@ func (c *Client) issue(g ghIssue) tracker.Issue {
 	}
 	if p := g.Parent; p != nil && c.here(p.Repository) {
 		i.Parent = ref(p.Number)
+	}
+	for _, s := range g.SubIssues.Nodes {
+		i.Progress.Total++
+		if s.State != "OPEN" {
+			i.Progress.Done++
+		}
 	}
 	for _, b := range g.BlockedBy.Nodes {
 		if b.State != "OPEN" {

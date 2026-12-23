@@ -25,6 +25,9 @@ type boardIssue struct {
 	status, priority string
 	day              int
 	label            string
+	parent           int
+	subs             string // its sub-issues' states, "cco": two closed, one open
+	blockers         []int
 }
 
 // fakeBoard cans GitHub's answers for a repo with a project holding issues.
@@ -36,8 +39,19 @@ func fakeBoard(f *fakeRunner, issues ...boardIssue) {
 		if i.label != "" {
 			labels = fmt.Sprintf(`{"name":%q}`, i.label)
 		}
-		nodes = append(nodes, fmt.Sprintf(`{"number":%d,"title":%s,"state":"OPEN","updatedAt":"2026-12-%02dT10:00:00Z","labels":{"nodes":[%s]}}`,
-			i.n, title, max(i.day, 1), labels))
+		var subs, blockers []string
+		for _, c := range i.subs {
+			subs = append(subs, map[rune]string{'c': `{"state":"CLOSED"}`, 'o': `{"state":"OPEN"}`}[c])
+		}
+		for _, b := range i.blockers {
+			blockers = append(blockers, fmt.Sprintf(`{"number":%d,"state":"OPEN","repository":{"nameWithOwner":"o/r"}}`, b))
+		}
+		parent := "null"
+		if i.parent != 0 {
+			parent = fmt.Sprintf(`{"number":%d,"repository":{"nameWithOwner":"o/r"}}`, i.parent)
+		}
+		nodes = append(nodes, fmt.Sprintf(`{"number":%d,"title":%s,"state":"OPEN","updatedAt":"2026-12-%02dT10:00:00Z","labels":{"nodes":[%s]},"parent":%s,"subIssues":{"nodes":[%s]},"blockedBy":{"nodes":[%s]}}`,
+			i.n, title, max(i.day, 1), labels, parent, strings.Join(subs, ","), strings.Join(blockers, ",")))
 		value := func(v string) string {
 			if v == "" {
 				return "null"
@@ -160,7 +174,7 @@ func TestBoardRowsCarrySessionAndPR(t *testing.T) {
 		}
 		if ref == "#6" {
 			want = "#6 Hotfix todo ? no tab" // stray-fix, adopted
-			m.ov.doc.Kids[2].Issue = 6
+			m.ov.doc.Kids[2].Issue = "6"
 			m.ovRebuild()
 			got = strings.TrimRight(rowOf(t, screenText(m), ref), " │")
 		}
@@ -170,6 +184,11 @@ func TestBoardRowsCarrySessionAndPR(t *testing.T) {
 	}
 	// What has a row is not off the board; the rest is, the dangling PR marked.
 	off := screenText(m)[strings.Index(screenText(m), "Off board"):]
+	// An upcoming item without an issue is off board too.
+	if !strings.Contains(off, "wizard: stripe keys · waits for kid-a PR #43 merged") {
+		t.Errorf("Off board lacks the upcoming item:\n%s", off)
+	}
+	off = strings.ReplaceAll(off, "wizard: stripe keys · waits for kid-a PR #43 merged", "")
 	for _, want := range []string{"! #52 Another repo's issue (erin) · dangling: no owner, ready", "herr-nilsson-r", "grill-search (no tab)"} {
 		if !strings.Contains(off, want) {
 			t.Errorf("Off board lacks %q:\n%s", want, off)

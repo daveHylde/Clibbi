@@ -25,6 +25,18 @@ func ParseRef(s string) (Ref, error) {
 	return Ref(s), nil
 }
 
+// UnmarshalJSON reads r from a number or a string; 0 and "" are no issue.
+func (r *Ref) UnmarshalJSON(b []byte) error {
+	s := strings.Trim(string(b), `"`)
+	if s == "" || s == "0" || s == "null" {
+		*r = ""
+		return nil
+	}
+	ref, err := ParseRef(s)
+	*r = ref
+	return err
+}
+
 // Number is r's GitHub issue number; false when r is a Track key.
 func (r Ref) Number() (int, bool) {
 	n, err := strconv.Atoi(string(r))
@@ -94,7 +106,13 @@ type Issue struct {
 	Parent   Ref       `json:"parent"`   // "" for none
 	Blockers []Ref     `json:"blockers"` // open ones; another repository's is "owner/repo#n", not a Ref ParseRef takes
 	Updated  time.Time `json:"updated"`
+	// Progress is List's, for the board: how many of the issue's sub-issues are
+	// done or wont_do, whoever has them.
+	Progress Progress `json:"-"`
 }
+
+// Progress is how much of an issue's sub-issues is finished.
+type Progress struct{ Done, Total int }
 
 // Tracker reads and changes a repo's issues. A read that works but is missing
 // something says what in its warning.

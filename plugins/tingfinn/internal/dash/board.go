@@ -345,8 +345,8 @@ func kidDesc(k *nilsson.Kid) string {
 		return ""
 	}
 	t := k.Title
-	if t == "" && k.Issue != 0 {
-		t = fmt.Sprintf("#%d", k.Issue)
+	if t == "" && k.Issue != "" {
+		t = refText(k.Issue)
 	}
 	if k.Role == "spec" {
 		t = strings.TrimSpace("spec: " + t)

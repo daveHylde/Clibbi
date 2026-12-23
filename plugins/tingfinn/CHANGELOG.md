@@ -10,6 +10,9 @@
 - The board shows the open issues grouped by priority and sorted by status, each with its session and PR, and counts
   those closed in the last 30 days; what belongs to no issue is under Off board. The Tabs, Open PRs, Upcoming and
   Plan ahead sections and the Work card are gone from the screen; `snapshot` keeps the upcoming items and the plan.
+- A board row shows its issue's sub-issue progress, its place on the plan and what it waits for. A sub-issue has a row
+  only while it has a session, a PR of its own or a waiting item. `issue` in the board files takes a number or a Track
+  key, on `waiting`, `upcoming` and `plan` items too.
 
 ## 1.0.1 - 2026-12-22
 

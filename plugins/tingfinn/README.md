@@ -120,7 +120,7 @@ Loads the board once (files, herdr, GitHub, capacity) and prints it as Markdown,
 colour or scrolling, then exits. It is the same board with nothing left out for agents: the capacity and `merge mode:`
 lines instead of the dashboard; under each issue every session (issue, state, PR, ask and next step) and every open PR
 with its states and owner; every tab under **Off board** that no issue row stands for, with or without an agent; **Upcoming** and **Plan ahead** (the
-plan's steps as written), which the screen does not show; and a **Merge train** section (state, queue, next to land,
+plan's steps as written), listed in full as the screen does not; and a **Merge train** section (state, queue, next to land,
 last merged and pulled, PRs queued off the train). Takes `--repo`, `--decisions` and `--sessions` like the screen.
 herr-nilsson runs it whenever it needs the overview.
 
@@ -129,8 +129,8 @@ herr-nilsson runs it whenever it needs the overview.
 Read live: the repo's herdr tabs on every `herdr machine list` machine, the open issues and those closed in the last 30
 days, every open PR with its checks, review and merge state, and the merge train's `status.json` (from
 `/pb:merge-train`). From the board files: the merge mode, what waits on you and the adopted sessions (decisions file);
-each session's issue and next step and who owns each PR (sessions file); in `snapshot` only, the goal, the upcoming
-items and the plan.
+each session's issue and next step and who owns each PR (sessions file), the plan and the upcoming items; in
+`snapshot` only, the goal and those two lists in full.
 
 At the top, a dashboard of cards side by side, as many to a row as the pane holds (four at about 100 columns, two at
 60, one when narrower):
@@ -149,11 +149,13 @@ Under the cards, the board:
 ▶ Waiting on you · 1
  ▶ [2] approve-palette: approve the palette
 
-CRITICAL · 1      status       session         PR
- #74 Theme        review       ○ idle [2]      #61 ✔
-HIGH · 2
- #72 Popover      in progress  ● working [3]   #62 ◐
- #75 Grid         todo
+CRITICAL · 1         status       progress  session       PR
+ #74 Theme           review       ●●○ 2/3   ○ idle [2]    #61 ✔
+HIGH · 3
+ #72 Popover         in progress  ●○○ 1/3   ● working [3] #62 ◐
+   #78 Popover keys  in progress            ● working [4]
+ #75 Grid            todo                                         next 1
+ #76 Table           todo                                         next 2 · waits for #75
 Done 4 · won't do 1 (last 30 days)
 
 Off board
@@ -165,8 +167,17 @@ Needs triage · herr-nilsson puts these to you
 
 - **Waiting on you**: its heading highlighted with the count while anything waits.
 - **The issues**, one row each, grouped **Critical**, **High**, **Medium**, **Low** and **No priority** (an empty group
-  is left out) and sorted by status (ready to deploy, review, in progress, todo, backlog), then by last update. Below
-  them the number closed as done and as won't do in the last 30 days.
+  is left out) and sorted by status (ready to deploy, review, in progress, todo, backlog), then by plan order, then by
+  last update. Below them the number closed as done and as won't do in the last 30 days.
+- **Progress** is an issue's sub-issues: a filled dot for each done or won't do, an open one for each other, and the
+  count. Every sub-issue counts, whoever has it and however long ago it closed.
+- A **sub-issue** has a row only while it has a session, a waiting item or a PR that is not also its parent's (a spec
+  PR closing every ticket gives none a row). The row is indented under its parent's; when the parent has no row, it
+  stands in its own priority group. A `needs-triage` one is always listed, under Needs triage.
+- A row ends in `next <n>`, the issue's place on the decisions file's `plan`, and `waits for …`: what its `upcoming`
+  item waits for, else its open blockers.
+- In a narrow pane titles are cut first, then progress shows as the count alone. A row never wraps; what still does not
+  fit is cut off at the right.
 - A row's **session** is the one the board files put on the issue: its agent's herdr state as a coloured mark, in
   herdr's colours (`●` working, yellow; `▲` blocked, red; `✔` done, cyan; `○` idle, green; `?` unknown, grey), and `[n]`,
   its tab. `finished` when the session is `done` or `gone`, `agent gone` when its tab runs no agent, `? no tab` when it
@@ -180,7 +191,7 @@ Needs triage · herr-nilsson puts these to you
   wherever it shows, and it comes before the row's other PRs. Nothing should dangle; herr-nilsson raises every one with
   you.
 - **Off board**: what is tied to no issue shown: tabs running an agent, sessions with no tab, and open PRs, one line
-  each, cut to fit. A tab whose session is `done` or `gone` reads `finished, close the tab`; one named for a session but
+  each, cut to fit, then the `plan` and `upcoming` items whose issue has no row. A tab whose session is `done` or `gone` reads `finished, close the tab`; one named for a session but
   running no agent reads `agent gone`.
 - **Needs triage · herr-nilsson puts these to you** (herr-nilsson's input): the `needs-triage` issues, listed only here.
   Issues that are not ready for an agent are herr-nilsson's to take you through; `ready-for-agent` ones go on the `plan`.
@@ -233,8 +244,8 @@ herr-nilsson.
     { "machine": "", "tab": "herr-nilsson-name", "what": "approve the schema", "unblocks": "spec7-owner on #7",
       "since": "2026-12-18T09:00:00Z", "pr": 43, "mail": "spec7-owner 2026-12-18 schema question" }
   ],
-  "upcoming": [ { "what": "wizard: stripe keys", "waits_for": "spec7-owner PR #44 merged" } ],
-  "plan": [ { "item": "work not yet started", "parallel_with": ["what can run beside it"] } ],
+  "upcoming": [ { "what": "wizard: stripe keys", "waits_for": "spec7-owner PR #44 merged", "issue": 9 } ],
+  "plan": [ { "item": "work not yet started (#12)", "parallel_with": ["what can run beside it"], "issue": 12 } ],
   "adopted": [
     { "name": "kid-a", "machine": "", "issue": 5, "title": "Dashboard", "state": "working", "pr": 43,
       "tab": "kid-a", "inbox": "kid-a", "asks": "what the issue asks", "next": "what the kid does next" }
@@ -259,13 +270,16 @@ herr-nilsson.
 ```
 
 - `version` is 1 in each; tingfinn refuses any other. Times are RFC 3339 (`date -u +%FT%TZ`).
+- `issue`, on a session and optionally on a `waiting`, `upcoming` or `plan` item: a GitHub number (`12`) or a Track
+  key (`"ABC-22"`). Without it, an item's issue is the last `(#<n>)` or `(<KEY>)` in its `plan` `item`, `upcoming`
+  `what` or `waiting` `what`.
 - `machine`: the herdr machine label, `""` on this machine.
 - `goal`: the run's end goal, shown as `snapshot`'s `goal:` line.
 - `waiting`: in priority order, top first: herr-nilsson puts the top one to you, one at a time, and the reminder
   names only it. `pr`: the PR the item holds, if any (it then owns that PR). `tab` is the place to act (a row whose tab is not live reads `(no live tab)`): its label without herdr's `[N] ` prefix, or the name of an agent running in it, which still finds the tab after the harness renames it after the session title (`herr-nilsson-<repo>`
   for a decision asked in herr-nilsson's tab, the kid's tab, the `you: <task>` wizard tab). `since` shows as the row's age
   (`waited …`) and the optional `mail` (sender, date, subject of the mail that raised the item) as `from mail: …`, so a stale row stands out.
-- `upcoming`: what will wait on you but cannot be acted on yet (session not built, wizard gated on other work), shown in `snapshot`'s **Upcoming** section; `waits_for` is what it needs first. It moves to `waiting` when ready.
+- `upcoming`: what will wait on you but cannot be acted on yet (session not built, wizard gated on other work), shown on its issue's row or under Off board, and in `snapshot`'s **Upcoming** section; `waits_for` is what it needs first. It moves to `waiting` when ready.
 - `plan`: specs or standalone tickets in the order they will run, each `item` in plain language for the user with its
   references (issues, tickets) in parentheses at the end. The dispatcher starts an item by the
   first `#<n>` in it, the spec or ticket, once no session in the sessions file has that `issue` and no `spec/<n>-…`

@@ -435,7 +435,7 @@ func (m *Model) ovRows(w int, snap bool) []ovRow {
 	// 3. The issues, grouped by priority, then what belongs to none of them
 	m.boardRows(b, snap)
 
-	// Plan and upcoming items are the snapshot's until the board shows them.
+	// The snapshot also lists the plan and upcoming items in full.
 	if snap {
 		m.aheadRows(b)
 		m.trainRows(b)
@@ -609,8 +609,8 @@ func kidLine(k nilsson.Kid) string {
 	case k.Adopted:
 		parts = append(parts, "adopted")
 	}
-	if k.Issue != 0 {
-		parts = append(parts, strings.TrimSpace(fmt.Sprintf("#%d %s", k.Issue, k.Title)))
+	if k.Issue != "" {
+		parts = append(parts, strings.TrimSpace(refText(k.Issue)+" "+k.Title))
 	} else if k.Title != "" {
 		parts = append(parts, k.Title)
 	}

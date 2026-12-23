@@ -184,8 +184,8 @@ func TestKidDesc(t *testing.T) {
 		want string
 	}{
 		{nil, ""},
-		{&nilsson.Kid{Issue: 5}, "#5"},
-		{&nilsson.Kid{Issue: 5, Title: "Search"}, "Search"},
+		{&nilsson.Kid{Issue: "5"}, "#5"},
+		{&nilsson.Kid{Issue: "5", Title: "Search"}, "Search"},
 		{&nilsson.Kid{Role: "spec"}, "spec:"},
 	} {
 		if got := kidDesc(c.k); got != c.want {

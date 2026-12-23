@@ -9,9 +9,12 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"syscall"
 	"time"
+
+	"github.com/daveHylde/Clibbi/plugins/tingfinn/internal/tracker"
 )
 
 // Version is the schema version of the board files this build reads.
@@ -78,7 +81,12 @@ type Waiting struct {
 	Unblocks string    `json:"unblocks"`
 	Since    time.Time `json:"since"`
 	Mail     string    `json:"mail,omitempty"` // the mail that raised it (sender, date, subject), so a stale row is traceable
+	// Issue is the issue it is about, if the writer says.
+	Issue tracker.Ref `json:"issue,omitempty"`
 }
+
+// Ref is the issue w is about; "" when it names none.
+func (w Waiting) Ref() tracker.Ref { return itemRef(w.Issue, w.What) }
 
 // Kid is one herdr agent session working in the repo: in the sessions file, an
 // implementation or spec session the dispatcher started; in the decisions
@@ -89,7 +97,7 @@ type Kid struct {
 	Role    string `json:"role,omitempty"`    // "implementation" or "spec"; "" for an adopted session
 	Branch  string `json:"branch,omitempty"`  // its branch
 	Machine string `json:"machine,omitempty"` // "" = this machine
-	Issue   int    `json:"issue,omitempty"`
+	Issue   tracker.Ref `json:"issue,omitempty"`
 	Title   string `json:"title,omitempty"`
 	State   string `json:"state"` // working, draft, ready, queued, blocked, …
 	PR      int    `json:"pr,omitempty"`
@@ -103,14 +111,38 @@ type Kid struct {
 // Upcoming is an item that becomes a Waiting row once it is ready: a session
 // not built yet, a wizard gated on other work.
 type Upcoming struct {
-	What     string `json:"what"`
-	WaitsFor string `json:"waits_for"`
+	What     string      `json:"what"`
+	WaitsFor string      `json:"waits_for"`
+	Issue    tracker.Ref `json:"issue,omitempty"`
 }
+
+// Ref is the issue u is about; "" when it names none.
+func (u Upcoming) Ref() tracker.Ref { return itemRef(u.Issue, u.What) }
 
 // Plan is work not yet started, in run order.
 type Plan struct {
 	Item         string   `json:"item"`
-	ParallelWith []string `json:"parallel_with,omitempty"`
+	ParallelWith []string    `json:"parallel_with,omitempty"`
+	Issue        tracker.Ref `json:"issue,omitempty"`
+}
+
+// Ref is the issue p is about; "" when it names none.
+func (p Plan) Ref() tracker.Ref { return itemRef(p.Issue, p.Item) }
+
+var textRef = regexp.MustCompile(`\((?:#([1-9][0-9]*)|([A-Z]+-[0-9]+))\)`)
+
+// itemRef is a board item's issue: its issue field, else the last (#<n>) or
+// (<KEY>) in its text.
+func itemRef(issue tracker.Ref, text string) tracker.Ref {
+	if issue != "" {
+		return issue
+	}
+	all := textRef.FindAllStringSubmatch(text, -1)
+	if len(all) == 0 {
+		return ""
+	}
+	last := all[len(all)-1]
+	return tracker.Ref(last[1] + last[2])
 }
 
 // LoadBoard reads the decisions and sessions files and merges them into one
