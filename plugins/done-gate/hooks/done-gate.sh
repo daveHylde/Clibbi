@@ -15,7 +15,7 @@
 #     standards-reviewer and spec-reviewer), then judges their final lines at the next Stop. Reviewers get 10 minutes
 #     plus 1 per 100 changed code lines, at most 30; one that times out is asked for once more. One review per branch at
 #     its fork point (across sessions; on the default branch, or with no fork point, per task): later `CODE REVIEW` and
-#     `TASK DONE` lines only re-run the check. A round past the review cap spends nothing. Files edited during a round
+#     `TASK DONE` lines only re-run the check (but see below on a large follow-up). A round past the review cap spends nothing. Files edited during a round
 #     are checked when it is judged, before it can end the task. Rounds whose reviewers found problems log the
 #     findings to the usage-stats file. On a `<n>-<slug>` or `spec/<n>-<slug>` branch the spec reviewers also get issue n,
 #     its sub-issues and their comments, read with `gh`. With `proveItWorks` set, the prove-it-works agent follows that skill beside the
@@ -23,7 +23,8 @@
 #     check: it cannot be dismissed (a new prompt keeps it owed), every Stop asks for it again and counts a round, and
 #     after FAIL_CAP failed rounds in a repo it is over to the user.
 #   A spent review stands until the follow-up, the lines of non-test code changed since the reviewed tree (merges of
-#   the default branch apart), is over `rereviewLines` (default 150): then that follow-up is reviewed again.
+#   the default branch apart), is over `rereviewLines` (default 150): then that follow-up is reviewed again, at
+#   `CODE REVIEW`; a passing `TASK DONE` then asks for one, once per tree.
 #   A final line may name another worktree after its keyword (`CODE REVIEW <path or branch>`, also `TASK DONE`): a spec
 #     owner sits in the main checkout while the spec branch lives in another worktree. The gate then runs there, and
 #     keeps running there for this session (judging, re-checks, new prompts) until a task ends there.
@@ -228,6 +229,7 @@ spent() { # FILE FLAG: whether this branch's entry (else the task's flag) still 
   [ -n "$review_key" ] || { [ -n "$(get ".$2")" ]; return; }
   local e since
   e=$(entry "$1") || return 1
+  [[ $e != " "* ]] || return 0 # an older entry, without the reviewed tree: still spent
   since=$(follow_base $e) || return 0
   (($(follow_lines "$since") <= rereview_lines))
 }
@@ -408,7 +410,8 @@ $prompts"
   if [ -n "$problems" ]; then
     spent_note=" (this branch's code review is spent)"; [ -n "$timed_out" ] && spent_note=
     conclude "problems found"
-    block "done-gate code review: problems found"$'\n'"$summary"$'\n\n'"Review findings are advisory. Fix each real problem the reports above name, or dismiss it with a reason. Then end with TASK DONE; it re-runs only the check$spent_note."
+    local more=; [ -n "$spent_note" ] && [ -n "$review_key" ] && more=" Should your fixes be large (over rereviewLines of non-test code), it then asks for CODE REVIEW."
+    block "done-gate code review: problems found"$'\n'"$summary"$'\n\n'"Review findings are advisory. Fix each real problem the reports above name, or dismiss it with a reason. Then end with TASK DONE; it re-runs only the check$spent_note.$more"
   fi
   [ -n "$missing" ] && { settle "not verified" "$unverified$missing."$'\n'"$summary"; return; }
   if [ -n "$nocheck" ]; then
@@ -597,6 +600,12 @@ if [ "$code" = 0 ]; then
   [ "$mode" = verify ] && { echo "done-gate: verified — the check passed in $root.$note"; exit 0; }
   [ -n "$want_review" ] && { ! review_spent || prove_owed; } && start_review "the check passed in $root.$note"
   [ -n "$want_review" ] && note="$note (This branch's code review is already spent; only the check ran.)"
+  # A follow-up too large for the review on record is reviewed only at CODE REVIEW: ask for one, once per tree.
+  if [ -z "$want_review" ] && [ -n "$review_key" ] && entry "$reviewed_file" >/dev/null && ! review_spent &&
+    [ "$(get .askedReview)" != "$now" ]; then
+    put --arg t "$now" '.askedReview = $t | del(.failing)'
+    block "done-gate: the check passed in $root, but over $rereview_lines lines of non-test code changed since this branch's code review. End with CODE REVIEW so the follow-up is reviewed.${round_msg:+$'\n'The code review round ended: ${round_msg#done-gate: }}"
+  fi
   [ -n "$round_msg" ] && { conclude "$round_verdict"; tell "$round_msg"$'\n'"The check also passed on the files edited during the round."; end_task; }
   conclude passed; tell "done-gate: verified — the check passed in $root.$note"; end_task
 fi

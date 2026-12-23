@@ -1085,3 +1085,23 @@ test_second_review_gets_the_published_spec_too() {
   expect_contains "$(reason)" "since that review"
   expect_contains "$(grep '^- spec-reviewer:' <<<"$(reason)")" "Published spec: read"
 }
+
+test_an_older_entry_without_a_tree_stays_spent() {
+  reviewed '{"check": "true"}'; local f; f=$(echo "$T"/data/done-gate/gate/reviewed-*)
+  cut -f1,2 "$f" >"$f.old" && mv "$f.old" "$f"
+  grow 400 app.sh; review; expect_contains "$(said)" "already spent"; expect_empty "$ERR"
+}
+
+test_task_done_after_a_large_follow_up_asks_for_code_review_once_per_tree() {
+  reviewed '{"check": "true"}'; grow 151 app.sh
+  stop; blocked; expect_contains "$(reason)" "CODE REVIEW"
+  stop; expect_contains "$(said)" "verified"
+  grow 1 app.sh; stop; blocked; expect_contains "$(reason)" "CODE REVIEW"
+  review; blocked; expect_contains "$(reason)" "since that review"
+}
+
+test_task_done_after_a_small_follow_up_or_on_a_branch_never_reviewed_ends_the_task() {
+  reviewed '{"check": "true"}'; grow 150 app.sh; stop; expect_contains "$(said)" "verified"
+  git checkout -qb ticket; grow 400 app.sh; stop; expect_contains "$(said)" "verified"
+  [ "$(jq -r '.decision // "none"' <<<"$OUT")" = none ] || fail "asked: $OUT"
+}
