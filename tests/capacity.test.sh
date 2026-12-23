@@ -21,6 +21,13 @@ test_capacity_prints_the_slots_in_use_and_says_go() {
   expect_eq "$OUT" "spec slots 1/2 · heavy slots 1/2 · verdict: go"
 }
 
+test_capacity_leaves_out_a_heavy_count_it_cannot_read() {
+  fake_machine 2; touch "$T/heavy/slot.1"; chmod 000 "$T/heavy"
+  OUT=$("$CAP"); CODE=$?
+  chmod 700 "$T/heavy"
+  expect_eq "$CODE $OUT" "0 spec slots 0/2 · heavy slots 2 in all · verdict: go"
+}
+
 test_capacity_holds_when_no_spec_slot_is_free() {
   fake_machine 1; working
   OUT=$("$CAP") && fail "exit 0 with no free slot"

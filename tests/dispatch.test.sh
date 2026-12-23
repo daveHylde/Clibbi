@@ -4,7 +4,7 @@ DISPATCH="$REPO/plugins/pb/skills/herr-nilsson/dispatch.sh"
 CIWATCH="$REPO/plugins/pb/skills/herr-nilsson/ci-watch.sh"
 
 # A fake herdr answering list calls from $T/herdr/<verb>.json and logging every call to $T/herdr.log;
-# `agent rename` fails when $T/herdr/rename-fails exists. A fake gh lists $T/gh-prs.json. The slot command is the
+# `agent rename` fails when $T/herdr/rename-fails exists, and `agent start` sources $T/herdr/on-start. A fake gh lists $T/gh-prs.json. The slot command is the
 # real one, on an empty machine file and records under $T, in a checkout of o/r.
 setup_dispatch() {
   mkdir -p "$T/bin" "$T/herdr" "$T/board"
@@ -20,6 +20,7 @@ case "$1 $2" in
   "workspace list") cat "$T/herdr/workspaces.json" 2>/dev/null || echo '{"result":{"workspaces":[]}}' ;;
   "tab create") echo '{"result":{"tab":{"tab_id":"t9"},"root_pane":{"pane_id":"p9"}}}' ;;
   "agent rename") [ ! -f "$T/herdr/rename-fails" ] ;;
+  "agent start") [ ! -f "$T/herdr/on-start" ] || . "$T/herdr/on-start" ;;
 esac
 EOF2
   printf '#!/bin/bash\ncat "$T/gh-prs.json"\n' >"$T/bin/gh"
@@ -119,6 +120,41 @@ test_a_dead_session_takes_the_last_free_slot_before_a_new_plan_item() {
   expect_eq "$(started)" "spec2-owner"
 }
 
+test_a_restart_as_the_last_candidate_still_writes_the_sessions_file() {
+  setup_dispatch; echo '{"version":1,"plan":[]}' >"$T/board/decisions.json"
+  echo '[{"number":5,"headRefName":"spec/2-b","state":"OPEN"}]' >"$T/gh-prs.json"
+  echo '{"version":1,"repo":"o/r","kids":[{"name":"spec2-owner","role":"implementation","issue":2,"title":"b","tab":"spec2-owner"}]}' >"$T/board/sessions.json"
+  dispatch
+  expect_eq "$(started)" "spec2-owner"
+  [ "$CODE" = 0 ] || fail "exit $CODE: $OUT"
+  expect_eq "$(jq -c '[.kids[].pr]' "$T/board/sessions.json")" "[5]"
+}
+
+test_each_start_is_in_the_sessions_file_before_the_next_one() {
+  setup_dispatch; plans 1 2
+  echo '[ ! -f "$T/board/sessions.json" ] || cp "$T/board/sessions.json" "$T/at-second-start"' >"$T/herdr/on-start"
+  dispatch
+  expect_eq "$(started)" "spec1-owner spec2-owner"
+  expect_eq "$(jq -c '[.kids[].issue]' "$T/at-second-start")" "[1]"
+}
+
+live_agent() { # live_agent NAME WS: one more agent in herdr's list
+  jq --arg n "$1" --arg w "$2" '.result.agents += [{name: $n, workspace_id: $w, tab_id: "t2", pane_id: "p2"}]' \
+    "$T/herdr/agents.json" >"$T/a" && mv "$T/a" "$T/herdr/agents.json"
+}
+
+test_a_plan_item_whose_session_already_lives_in_the_workspace_is_skipped() {
+  setup_dispatch; plans 1 2; live_agent spec1-owner w1
+  dispatch
+  expect_eq "$(started)" "spec2-owner"
+}
+
+test_a_same_named_agent_in_another_repos_workspace_does_not_hold_an_item() {
+  setup_dispatch; plans 1; live_agent spec1-owner w2
+  dispatch
+  expect_eq "$(started)" "spec1-owner"
+}
+
 test_cpu_memory_usage_and_a_waiting_heavy_job_hold_nothing() {
   setup_dispatch; machine 2; plans 1 2
   # Every heavy slot busy with a job in line, a full usage window; the capacity script's old signals hold nothing.
@@ -139,6 +175,15 @@ test_a_pause_line_starts_nothing() {
   echo '- pause: release freeze' >"$T/home/.claude/herr-nilsson/o_r.orders.md"
   dispatch
   expect_eq "$(started)" ""
+  expect_contains "$OUT" "paused: release freeze"
+}
+
+test_a_pause_added_during_a_start_stops_the_rest() {
+  setup_dispatch; plans 1 2
+  mkdir -p "$T/home/.claude/herr-nilsson"
+  echo 'echo "- pause: release freeze" >"$T/home/.claude/herr-nilsson/o_r.orders.md"' >"$T/herdr/on-start"
+  dispatch
+  expect_eq "$(started)" "spec1-owner"
   expect_contains "$OUT" "paused: release freeze"
 }
 

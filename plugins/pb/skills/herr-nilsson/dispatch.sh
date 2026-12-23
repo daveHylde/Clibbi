@@ -14,14 +14,15 @@
 #     herr-nilsson as `new agent <name> in <tab>`, once while it stays.
 #   - Every free spec slot is filled: first the implementation sessions whose agent is gone and that were not dropped
 #     (each old tab, by its `tab` label, closed; then restarted under the same name; it resumes from RESUME.md), then
-#     the `plan` items from the top whose `#<n>` has no session and no merged `spec/<n>-…` PR. A spec slot is claimed
+#     the `plan` items from the top whose `#<n>` has no session, no live `spec<n>-owner` in the workspace and no merged
+#     `spec/<n>-…` PR. A spec slot is claimed
 #     from slots.mts, which holds the slot rules, before each start and released when the start fails. A `- pause:`
-#     line in the standing orders stops all starts; slots that cannot be read stop them for the round. A start is a
+#     line in the standing orders, read before each claim, stops all starts; slots that cannot be read stop them for the round. A start is a
 #     tab in the repo's workspace and `herdr agent start spec<n>-owner --kind claude` in it with the kickoff prompt; the
 #     session then claims its own inbox, spec<n>-owner. A `plan` entry whose `item` is not a string is skipped.
 #   - A failed start is mailed to herr-nilsson, and the item stays on `plan`, retried after DISPATCH_RETRY_S (600).
 # It is the only writer of the sessions file (schema: tingfinn/README.md, The board files), rewritten whole (a temp
-# file, then mv) only when it changed. It never writes the decisions file.
+# file, then mv) only when it changed, after each start and at the end of the round. It never writes the decisions file.
 #
 # The repo's workspace is the one <herr-nilsson agent> runs in, else the first whose label (no "/" in it) name.sh maps
 # to that agent name, as the repo's name does. State (the lock, reported agents, failed starts) is in
@@ -109,9 +110,10 @@ fill() { # fill WS: claim a spec slot and start, for each restart and then each 
   candidates=$(jq -r '(.restart[] | ["restart", .issue, (.oldtabs // [] | join(" ")), ""]),
     (.plan[] | ["plan", .issue, "", .title]) | map(tostring) | join("\u001f")' <<<"$board") || return 1
   [ -n "$candidates" ] || return 0
-  why=$(slot pause 2>&1) || { say "slots cannot be read, nothing starts: $why"; return 0; }
-  [ -z "$why" ] || { say "$why"; return 0; }
   while IFS=$'\x1f' read -r kind n oldtabs title <&3; do
+    # Read before each claim: a pause added during slow starts stops the rest.
+    why=$(slot pause 2>&1) || { say "slots cannot be read, nothing starts: $why"; return 0; }
+    [ -z "$why" ] || { say "$why"; return 0; }
     why=$(slot claim spec --spec "$n" 2>&1)
     code=$?
     [ "$code" != 3 ] || return 0 # no free spec slot
@@ -119,17 +121,35 @@ fill() { # fill WS: claim a spec slot and start, for each restart and then each 
     # The dead session's old tab (its sessions entry's tab, holding no live agent) goes first.
     for tab in $oldtabs; do herdr tab close "$tab" >/dev/null 2>&1; done
     if start "$n" "$ws"; then
-      [ "$kind" = plan ] && board=$(jq -c --argjson n "$n" --arg t "$title" '.kids += [{name: "spec\($n)-owner", role: "implementation",
-        issue: $n, title: $t, tab: "spec\($n)-owner", inbox: "spec\($n)-owner", state: "working"}]' <<<"$board")
+      if [ "$kind" = plan ]; then
+        board=$(jq -c --argjson n "$n" --arg t "$title" '.kids += [{name: "spec\($n)-owner", role: "implementation",
+          issue: $n, title: $t, tab: "spec\($n)-owner", inbox: "spec\($n)-owner", state: "working"}]' <<<"$board")
+      fi
+      save # a stop mid-round must not lose a started session
     else
       why=$(slot release spec --spec "$n" 2>&1) || say "could not release the spec slot of #$n: $why"
       { grep -v "^$n " "$failed" 2>/dev/null; echo "$n $now"; } >"$failed.tmp" && mv "$failed.tmp" "$failed"
     fi
   done 3<<<"$candidates"
+  return 0
+}
+
+save() { # the sessions file from round's $board, $ses and $dec: rewritten whole and only when it changed
+  local new
+  new=$(jq -c --argjson ses "${ses:-null}" --argjson dec "$dec" --arg at "$(date -u +%FT%TZ)" '
+    ($ses // {version: 1, repo: ($dec.repo // "")}) as $s
+    | $s + {version: 1, updated_at: $at, kids: [.kids[] | del(.gone, .closed, .oldtabs)]}' <<<"$board") || return 1
+  if [ -z "$ses" ] && [ "$(jq -c '.kids' <<<"$new")" = "[]" ]; then
+    return 0
+  fi
+  if [ "$(jq -c 'del(.updated_at)' <<<"$new")" != "$(jq -c 'del(.updated_at)' <<<"${ses:-null}")" ]; then
+    jq . <<<"$new" >"$sessions.tmp.$$" && mv "$sessions.tmp.$$" "$sessions" || { say "could not write $sessions"; return 1; }
+    ses=$new
+  fi
 }
 
 round() {
-  local agents ws tabs prs dec ses now recent board unknown name new
+  local agents ws tabs prs dec ses now recent board unknown name
   agents=$(herdr agent list 2>&1) || { say "herdr agent list: $agents"; return 1; }
   ws=$(jq -r --arg n "$notify" '[.result.agents[] | select(.name == $n) | .workspace_id][0] // empty' <<<"$agents") || return 1
   if [ -z "$ws" ]; then
@@ -189,6 +209,7 @@ round() {
         plan: (reduce ($plan[] | .issue as $n
           | select([$kids[].issue] | index($n) | not)
           | select(specpr($n).state != "MERGED")
+          | select("spec\($n)-owner" as $o | [$here[].name] | index($o) | not)
           | select($n | IN($recent[]) | not)) as $p ([]; if any(.[]; .issue == $p.issue) then . else . + [$p] end))
       }') || { say "could not read the board"; return 1; }
 
@@ -203,16 +224,7 @@ round() {
 
   fill "$ws" || return 1
 
-  # The sessions file, rewritten whole and only when it changed.
-  new=$(jq -c --argjson ses "${ses:-null}" --argjson dec "$dec" --arg at "$(date -u +%FT%TZ)" '
-    ($ses // {version: 1, repo: ($dec.repo // "")}) as $s
-    | $s + {version: 1, updated_at: $at, kids: [.kids[] | del(.gone, .closed, .oldtabs)]}' <<<"$board") || return 1
-  if [ -z "$ses" ] && [ "$(jq -c '.kids' <<<"$new")" = "[]" ]; then
-    return 0
-  fi
-  if [ "$(jq -c 'del(.updated_at)' <<<"$new")" != "$(jq -c 'del(.updated_at)' <<<"${ses:-null}")" ]; then
-    jq . <<<"$new" >"$sessions.tmp.$$" && mv "$sessions.tmp.$$" "$sessions" || { say "could not write $sessions"; return 1; }
-  fi
+  save
 }
 
 if [ "$once" = 1 ]; then

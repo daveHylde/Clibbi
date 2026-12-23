@@ -48,6 +48,16 @@ test_a_broken_machine_file_gives_the_defaults_and_a_warning() {
   done
 }
 
+test_an_unreadable_heavy_directory_leaves_the_heavy_count_out() {
+  fake_slots; touch "$T/heavy/slot.1"; chmod 000 "$T/heavy"
+  slots status --json
+  JSON="$CODE $(jq -c .heavy <<<"$OUT" 2>/dev/null)"
+  slots status
+  chmod 700 "$T/heavy"
+  expect_eq "$JSON" '0 {"total":2}'
+  expect_eq "$CODE $OUT" "0 spec slots 0/5 · agent slots 12 in all · heavy slots 2 in all · unfinished specs limit 10"
+}
+
 test_heavy_slots_in_use_are_read_from_heavys_locks() {
   fake_slots; touch "$T/heavy/slot.1" "$T/heavy/slot.2"
   exec 8<"$T/heavy/slot.2"; flock 8

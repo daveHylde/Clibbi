@@ -161,8 +161,11 @@ function release(repo: string, spec: Spec): void {
 	});
 }
 
-/** The heavy lock files a job holds. The lock tried is shared, so two counts never take each other for a job. */
-function busyHeavy(total: number): number {
+/**
+ * The heavy lock files a job holds, or undefined when they may not be read. The lock tried is shared, so two counts
+ * never take each other for a job.
+ */
+function busyHeavy(total: number): number | undefined {
 	const runtime = join(env.XDG_RUNTIME_DIR || `/run/user/${process.getuid!()}`, "heavy");
 	const dir = env.SLOTS_HEAVY_DIR || (existsSync("/run/heavy") ? "/run/heavy" : runtime);
 	let busy = 0;
@@ -171,7 +174,9 @@ function busyHeavy(total: number): number {
 		try {
 			file = openSync(join(dir, `slot.${n}`), "r");
 		} catch (error) {
-			if ((error as NodeJS.ErrnoException).code === "ENOENT") continue; // no job ever had this slot
+			const { code } = error as NodeJS.ErrnoException;
+			if (code === "ENOENT") continue; // no job ever had this slot
+			if (code === "EACCES") return undefined;
 			throw error;
 		}
 		try {
@@ -204,7 +209,7 @@ function status(json: boolean): void {
 	console.log(
 		json
 			? JSON.stringify(all)
-			: `spec slots ${spec.used}/${spec.total} · agent slots ${numbers.agent} in all · heavy slots ${heavy.used}/${heavy.total} · unfinished specs limit ${numbers.unfinishedSpecs}`,
+			: `spec slots ${spec.used}/${spec.total} · agent slots ${numbers.agent} in all · heavy slots ${heavy.used === undefined ? `${heavy.total} in all` : `${heavy.used}/${heavy.total}`} · unfinished specs limit ${numbers.unfinishedSpecs}`,
 	);
 }
 

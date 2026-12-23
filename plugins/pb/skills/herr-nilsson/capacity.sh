@@ -6,7 +6,8 @@
 # Exit 2, saying so, when the slots cannot be read. It goes with tingfinn's card (#154).
 slots=$(dirname "$0")/slots.mts
 status=$("$slots" status --json) && paused=$("$slots" pause) || { echo "slots cannot be read"; exit 2; }
-line=$(jq -r '"spec slots \(.spec.used)/\(.spec.total) · heavy slots \(.heavy.used)/\(.heavy.total)"' <<<"$status")
+line=$(jq -r '"spec slots \(.spec.used)/\(.spec.total) · heavy slots " +
+  (if .heavy.used == null then "\(.heavy.total) in all" else "\(.heavy.used)/\(.heavy.total)" end)' <<<"$status")
 why=$paused
 [ -n "$why" ] || { jq -e '.spec.used >= .spec.total' <<<"$status" >/dev/null && why="no free spec slot"; }
 if [ -z "$why" ]; then
