@@ -5,6 +5,8 @@
 - `tingfinn issue show|list|status|priority|label` reads and changes the repo's GitHub issues and prints JSON.
   Status and Priority are single-select fields on a GitHub project linked to the repo (the lowest-numbered open one,
   or `--project <n>`); without one, or without the `read:project` scope, reads warn and writes fail.
+- In a repo whose tracker doc links `https://<host>/board/<QUEUE>`, `tingfinn issue` reads and changes that Track
+  queue instead. `tingfinn token` saves the personal token it needs, read from a hidden prompt, per host with mode 600.
 
 ## 1.0.1 - 2026-12-22
 

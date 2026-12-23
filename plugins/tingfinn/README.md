@@ -56,11 +56,12 @@ One command to read and change the repo's issues, for scripts and agents. Every 
 `--repo owner/name` and `--project <n>`. It prints JSON on stdout; errors go to stderr with a non-zero exit (2 for
 bad arguments, which call nothing).
 
-- `<ref>` is an issue number (`143`, no `#`). A Track key (`ABC-22`) is a reference too, but no tracker reads it yet.
+- `<ref>` is an issue number (`143`, no `#`) on GitHub and a key (`ABC-22`) on Track.
 - Statuses, lowest to highest: `backlog`, `todo`, `in_progress`, `review`, `ready_deploy`, `done`; and `wont_do`.
   Priorities: `critical`, `high`, `medium`, `low`, or none (`""` in output).
 - `show` prints `ref`, `title`, `url`, `open`, `status`, `priority`, `labels`, `parent` (`""` for none), `blockers`
-  (open ones) and `updated`. `list` prints `{"issues": [...]}`, the open issues with the same fields, newest first.
+  (open ones) and `updated`. `list` prints `{"issues": [...]}`, the open issues with the same fields, newest first
+  (on Track: most recently updated first).
   An open blocker in another repository is listed as `owner/repo#n` (not a `<ref>` the command takes); a parent
   there is left out.
 - `status`, `priority` and `label` print `ref` and `changed`, with the `status` or `priority` set. `--forward`
@@ -76,6 +77,37 @@ whatever the project says; setting a status does not close or reopen it.
 Reading a project needs the token's `read:project` scope, writing needs `project`. Without the scope or a project,
 reads still work (open issues are `backlog` with no priority) and say why in a `warning` field; writing a status or
 priority fails, naming `setup-project.sh` and `gh auth refresh -s project`.
+
+### Which tracker
+
+tingfinn reads the repo's tracker doc: the one its `AGENTS.md` or `CLAUDE.md` names (under an "Issue tracker"
+heading, or called `issue-tracker`), else `docs/agents/issue-tracker.md`. A link of this form in it puts the issues
+on [Track](#track), on that host and queue:
+
+```
+https://<host>/board/<QUEUE>
+```
+
+No doc or no such link means GitHub. On Track the checkout's doc decides, whatever `--repo` says, and `--project`
+does nothing. The board itself (`tingfinn`, `tingfinn snapshot`) still shows GitHub issues only.
+
+### Track
+
+Track needs a personal token, valid for at most 90 days. Create it on Track's own token page, then in the repo's
+checkout run:
+
+```bash
+"$tingfinn" token
+```
+
+It reads the token from a hidden prompt (never from an argument), checks it against Track and stores it for that
+host alone, with mode 600, under `tingfinn/tokens/` in your config folder (`${XDG_CONFIG_HOME:-~/.config}` on
+Linux). When Track does not tell when the token expires, it asks you. The token is never printed, and is sent only
+to its own host, over https; redirects are not followed. A missing or rejected token gives an error naming
+`tingfinn token`. The token carries your full Track rights; tingfinn changes only status, priority and labels.
+
+A blocker is an open issue with a `blocks` link to this one. An open issue whose status tingfinn does not know
+counts as `backlog`.
 
 ## Snapshot
 

@@ -4,20 +4,26 @@
 package main
 
 import (
+	"bufio"
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/x/term"
 
 	"github.com/daveHylde/Clibbi/plugins/tingfinn/internal/dash"
 	"github.com/daveHylde/Clibbi/plugins/tingfinn/internal/gh"
 	"github.com/daveHylde/Clibbi/plugins/tingfinn/internal/issue"
 	"github.com/daveHylde/Clibbi/plugins/tingfinn/internal/nilsson"
+	"github.com/daveHylde/Clibbi/plugins/tingfinn/internal/track"
 	"github.com/daveHylde/Clibbi/plugins/tingfinn/internal/tracker"
 	"github.com/daveHylde/Clibbi/plugins/tingfinn/internal/train"
 )
@@ -27,13 +33,16 @@ func main() {
 	if len(args) > 0 && args[0] == "issue" {
 		os.Exit(runIssue(args[1:])) // coverage-ignore: main has no test; issue.Run is tested
 	}
+	if len(args) > 0 && args[0] == "token" {
+		os.Exit(runToken(args[1:])) // coverage-ignore: main has no test; track.Login is tested
+	}
 	snapshot := len(args) > 0 && args[0] == "snapshot"
 	if snapshot {
 		args = args[1:]
 	}
 	fs := flag.NewFlagSet("tingfinn", flag.ExitOnError)
 	fs.Usage = func() {
-		fmt.Fprintln(fs.Output(), "usage: tingfinn [snapshot] [flags]\n       tingfinn issue <command> [flags]\n\nsnapshot prints the board once as Markdown and exits; issue reads and changes the repo's issues.")
+		fmt.Fprintln(fs.Output(), "usage: tingfinn [snapshot] [flags]\n       tingfinn issue <command> [flags]\n       tingfinn token\n\nsnapshot prints the board once as Markdown and exits; issue reads and changes the repo's issues; token saves your Track token.")
 		fs.PrintDefaults()
 	}
 	repo := fs.String("repo", "", "repository as owner/name (default: the current directory's)")
@@ -91,6 +100,13 @@ func runIssue(args []string) int { // coverage-ignore: main has no test; issue.R
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
 	return issue.Run(ctx, args, func(project int) (tracker.Tracker, error) {
+		store, err := track.DefaultStore()
+		if err != nil {
+			return nil, err
+		}
+		if t, onTrack, err := track.Open(repoRoot(ctx), store, nil); onTrack || err != nil {
+			return t, err
+		}
 		name, err := gh.New(gh.ExecRunner{}, issue.Repo(args)).ResolveRepo(ctx)
 		if err == nil && name == "" {
 			err = fmt.Errorf("empty repository name")
@@ -102,6 +118,59 @@ func runIssue(args []string) int { // coverage-ignore: main has no test; issue.R
 		c.Project = project
 		return c, nil
 	}, os.Stdout, os.Stderr)
+}
+
+// repoRoot is the checkout's top directory, else the current one.
+func repoRoot(ctx context.Context) string { // coverage-ignore: main has no test
+	out, err := exec.CommandContext(ctx, "git", "rev-parse", "--show-toplevel").Output()
+	if err != nil {
+		return "."
+	}
+	return strings.TrimSuffix(string(out), "\n")
+}
+
+// runToken runs `tingfinn token`: it saves the user's token for the Track host
+// the repo names, read from a hidden prompt.
+func runToken(args []string) int { // coverage-ignore: main has no test; track.Login is tested
+	// The arguments are not echoed: one of them may be the token.
+	if len(args) > 0 {
+		fmt.Fprintln(os.Stderr, "usage: tingfinn token\nIt takes no arguments: the token is typed at the prompt.")
+		return 2
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+	defer cancel()
+	err := func() error {
+		b, onTrack, err := track.Find(repoRoot(ctx))
+		if err != nil {
+			return err
+		}
+		if !onTrack {
+			return errors.New("this repo's tracker doc has no https://<host>/board/<QUEUE> link; run it in a repo whose issues are on Track")
+		}
+		store, err := track.DefaultStore()
+		if err != nil {
+			return err
+		}
+		if !term.IsTerminal(os.Stdin.Fd()) {
+			return errors.New("the token is typed at a prompt; run this in a terminal")
+		}
+		lines := bufio.NewReader(os.Stdin)
+		ask := func(prompt string, hidden bool) (string, error) {
+			fmt.Fprint(os.Stderr, prompt)
+			if hidden {
+				b, err := term.ReadPassword(os.Stdin.Fd())
+				fmt.Fprintln(os.Stderr)
+				return string(b), err
+			}
+			return lines.ReadString('\n')
+		}
+		return track.Login{Board: b, Store: store, Ask: ask, Out: os.Stdout, Now: time.Now()}.Run(ctx)
+	}()
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "tingfinn token:", err)
+		return 1
+	}
+	return 0
 }
 
 // runTrain starts the merge train under supervision, its notes going to p's
