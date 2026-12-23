@@ -929,84 +929,65 @@ func TestQuitStopsTheTrainOnlyAfterAConfirmWhenPRsAreQueued(t *testing.T) {
 	}
 }
 
-// The dashboard's first card is herr-nilsson's capacity.sh, its loads as bars,
-// red on hold; the snapshot leads with its line. Without --capacity there is none.
-func TestDashCapacityLine(t *testing.T) {
+// The dashboard's first card is the slots, and the snapshot leads with their
+// line. Without --slots there is neither.
+func TestDashSlots(t *testing.T) {
 	m, _, _ := overviewTest(t)
-	if strings.Contains(screenText(m), "CAPACITY") {
-		t.Errorf("capacity card without --capacity:\n%s", screenText(m))
+	if strings.Contains(screenText(m), "SLOTS") || strings.Contains(m.Snapshot(), "slots:") {
+		t.Errorf("slots without --slots:\n%s", screenText(m))
 	}
-	m.CapacityScript = "cap.sh"
-	hold := false
-	m.capacity = func(_ context.Context, script string) (string, bool, error) {
-		if hold {
-			return "heavy 2/2 busy, 1 waiting · verdict: hold (heavy line)", true, nil
-		}
-		return "heavy 0/2 busy, 0 waiting · verdict: go", false, nil
-	}
+	m.SlotCommand = "slots.mts"
+	m.slots = func(context.Context, string) (SlotStatus, error) { return someSlots(), nil }
 	m.ovRebuild()
-	if s := screenText(m); !strings.Contains(s, "CAPACITY  checking…") {
-		t.Errorf("no checking capacity card:\n%s", s)
+	if s := screenText(m); !strings.Contains(s, "SLOTS  checking…") {
+		t.Errorf("no checking card:\n%s", s)
 	}
 	drive(t, m, m.ovLoad(false, true))
-	if s := screenText(m); !strings.Contains(s, "CAPACITY  ● go") || !strings.Contains(s, "heavy ░░░░░░░ 0/2") {
-		t.Errorf("no capacity card:\n%s", s)
-	}
-	hold = true
-	drive(t, m, m.ovLoad(false, true))
-	if r := ansi.Strip(strings.Join(m.rows[0].lines, "\n")); m.rows[0].key != "dash" ||
-		!strings.Contains(r, "CAPACITY  ▲ hold") || !strings.Contains(r, "heavy ███████ 2/2 +1") || !strings.Contains(r, "hold (heavy line)") {
-		t.Errorf("first row = %s, want the hold card", r)
+	if r := ansi.Strip(strings.Join(m.rows[0].lines, "\n")); m.rows[0].key != "dash" || !strings.Contains(r, "specs      ███░░░░ 2/5") {
+		t.Errorf("first row = %s, want the slots card", r)
 	}
 	m2 := New(m.c, "o/r", m.ov.decisions, m.ov.sessions)
-	m2.herdr, m2.CapacityScript, m2.capacity = m.herdr, "cap.sh", m.capacity
-	if s := m2.Snapshot(); !strings.HasPrefix(s, "# tingfinn · o/r · herr-nilsson-r\ncapacity: heavy 2/2 busy, 1 waiting · verdict: hold (heavy line)\n") {
-		t.Errorf("snapshot does not lead with the capacity line:\n%s", s)
+	m2.herdr, m2.SlotCommand, m2.slots = m.herdr, "slots.mts", m.slots
+	const line = "slots: specs 2/5 · agents not counted/12 · heavy 1/2 · unfinished specs 4/10"
+	if s := m2.Snapshot(); !strings.HasPrefix(s, "# tingfinn · o/r · herr-nilsson-r\n"+line+"\n") {
+		t.Errorf("snapshot does not lead with the slots:\n%s", s)
 	}
-	m.capacity = func(context.Context, string) (string, bool, error) { return "", false, errors.New("boom") }
-	drive(t, m, m.ovLoad(false, true))
-	if s := screenText(m); !strings.Contains(s, "capacity: boom") {
-		t.Errorf("capacity error not shown:\n%s", s)
+	m2.slots = func(context.Context, string) (SlotStatus, error) {
+		return slotStatus(`{"spec":{"used":0,"total":5},"agent":{"total":12},"heavy":{"used":null,"total":2},"unfinishedSpecs":{"used":null,"limit":10},"paused":"freeze"}`), nil
 	}
-}
-
-// capacity.sh's slots line has none of the parts the card draws bars for, so
-// it shows as is.
-func TestDashShowsTheSlotsLine(t *testing.T) {
-	m, _, _ := overviewTest(t)
-	m.CapacityScript = "cap.sh"
-	m.capacity = func(context.Context, string) (string, bool, error) {
-		return "spec slots 5/5 · heavy slots 1/2 · verdict: hold (no free spec slot)", true, nil
+	const paused = "slots: specs 0/5 · agents not counted/12 · heavy unreadable/2 · unfinished specs unreadable/10 · paused: freeze"
+	if s := m2.Snapshot(); !strings.Contains(s, paused) {
+		t.Errorf("paused snapshot:\n%s", s)
 	}
-	drive(t, m, m.ovLoad(false, true))
-	got := strings.Join(strings.Fields(ansi.Strip(strings.Join(m.rows[0].lines, " "))), " ")
-	for _, want := range []string{"▲ hold", "spec slots 5/5", "(no free", "slot)"} {
-		if !strings.Contains(got, want) {
-			t.Errorf("card lacks %q: %s", want, got)
-		}
+	m2.slots = func(context.Context, string) (SlotStatus, error) { return SlotStatus{}, errors.New("boom") }
+	if s := m2.Snapshot(); !strings.Contains(s, "slots: boom") {
+		t.Errorf("snapshot error:\n%s", s)
 	}
 }
 
-// Capacity reads capacity.sh's line and maps exit 1 to hold, any other
-// failure to an error.
-func TestCapacityRunsTheScript(t *testing.T) {
+// Slots asks the slot command for its status, and gives its last error line when it fails.
+func TestSlotsRunsTheSlotCommand(t *testing.T) {
 	dir := t.TempDir()
-	script := func(body string) string {
-		p := filepath.Join(dir, fmt.Sprintf("c%d.sh", len(body)))
+	script := func(name, body string) string {
+		p := filepath.Join(dir, name)
 		if err := os.WriteFile(p, []byte("#!/bin/sh\n"+body+"\n"), 0o755); err != nil {
 			t.Fatal(err)
 		}
 		return p
 	}
 	cx := context.Background()
-	if line, hold, err := Capacity(cx, script("echo 'x · verdict: go'")); line != "x · verdict: go" || hold || err != nil {
-		t.Errorf("go: %q %v %v", line, hold, err)
+	got, err := Slots(cx, script("ok", `[ "$*" = "status --json" ] || exit 2; echo warned >&2; echo '{"spec":{"used":1,"total":5}}'`))
+	if err != nil || got.Spec.String() != "1/5" || got.Agent.String() != "not counted/0" {
+		t.Errorf("status: %+v, %v", got, err)
 	}
-	if line, hold, err := Capacity(cx, script("echo 'x · verdict: hold (mem 5G)'; exit 1")); line != "x · verdict: hold (mem 5G)" || !hold || err != nil {
-		t.Errorf("hold: %q %v %v", line, hold, err)
+	if _, err := Slots(cx, script("bad", "echo warned >&2; echo 'slots: no lock' >&2; exit 1")); err == nil || err.Error() != "slots: no lock" {
+		t.Errorf("failure: %v", err)
 	}
-	if _, _, err := Capacity(cx, script("exit 3")); err == nil {
-		t.Error("exit 3 is no error")
+	if _, err := Slots(cx, script("junk", "echo junk")); err == nil {
+		t.Error("junk is no error")
+	}
+	if _, err := Slots(cx, filepath.Join(dir, "missing")); err == nil {
+		t.Error("a missing command is no error")
 	}
 }
 

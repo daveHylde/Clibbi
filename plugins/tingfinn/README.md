@@ -34,9 +34,10 @@ it by hand.
   (restarted 30 s after an early exit, waiting while another dispatcher for the repo runs, stopped on quit); its output
   goes to `${XDG_STATE_HOME:-~/.local/state}/herr-nilsson/dispatch/herr-nilsson-<repo>.log`. The rules are in the
   script's header.
-- `--capacity <path>/capacity.sh` (herr-nilsson's, beside its skill): runs it with the GitHub refresh and shows it as
-  the dashboard's first card (see What it shows); `snapshot` prints its line as its second line, `capacity: <line>`.
-  Without the flag there is no capacity card or line.
+- `--slots <path>/slots.mts` (herr-nilsson's slot command, beside its skill): asks it for `status --json` with the
+  GitHub refresh and shows it as the dashboard's first card (see What it shows); `snapshot` prints it as its second
+  line, `slots: specs 2/5 · agents … · heavy 1/2 · unfinished specs 4/10`. Without the flag there is no slots card or
+  line.
 - `--attention <path>/attention` (pb's `bin/attention`): the Claude sessions it says wait for you, those in this repo's
   herdr workspace, show under **Waiting on you** (see What it shows). Without the flag only the decisions file's items
   and what herdr's tabs show are there.
@@ -155,12 +156,12 @@ when the session starts, `review` while its PR is open and not a draft, and `don
   --sessions ~/.claude/herr-nilsson/<owner_repo>.sessions.json
 ```
 
-Loads the board once (files, herdr, GitHub, capacity) and prints it as Markdown, one `##` heading per section, without
-colour or scrolling, then exits. It is the same board with nothing left out for agents: the capacity and `merge mode:`
+Loads the board once (files, herdr, GitHub, slots) and prints it as Markdown, one `##` heading per section, without
+colour or scrolling, then exits. It is the same board with nothing left out for agents: the slots and `merge mode:`
 lines instead of the dashboard; under each issue every session (issue, state, PR, ask and next step) and every open PR
 with its states and owner; every tab under **Off board** that no issue row stands for, with or without an agent; **Upcoming** and **Plan ahead** (the
 plan's steps as written), listed in full as the screen does not; and a **Merge train** section (state, queue, next to land,
-last merged and pulled, PRs queued off the train). Takes `--repo`, `--project`, `--decisions`, `--sessions`, `--capacity` and `--attention` like the screen.
+last merged and pulled, PRs queued off the train). Takes `--repo`, `--project`, `--decisions`, `--sessions`, `--slots` and `--attention` like the screen.
 herr-nilsson runs it whenever it needs the overview.
 
 ## What it shows
@@ -174,8 +175,9 @@ each session's issue and next step and who owns each PR (sessions file), the pla
 At the top, a dashboard of cards side by side, as many to a row as the pane holds (four at about 100 columns, two at
 60, one when narrower):
 
-- **Capacity** (with `--capacity`): the verdict, `● go` green or `▲ hold` red, and capacity.sh's line: the spec and
-  heavy slots in use, and why it holds (the repo is paused, or no spec slot is free).
+- **Slots** (with `--slots`): used and total for spec slots, agent slots and heavy slots, and the unfinished specs
+  against their limit. A number the slot command does not count yet reads `not counted`, one it cannot read
+  `unreadable`; `▲ paused` and the reason when new work is paused; `✘ error` and the error when the slots cannot be read.
 - **Merge mode** (with the board files): `all` green, `safe-only` yellow, `none` red, what it means and when it was set.
 - **Merge train**: `● running` with its start-to-stop window as a bar, `■ stopped` or `○ never run`; how many are queued and
   the next to land, the last merged and pulled, and a yellow `⚠` for each PR with auto-merge on that the train's

@@ -115,7 +115,7 @@ kickoff() { # kickoff ISSUE URL: the brief of its implementation session
 start() { # start ISSUE WS LABEL URL: tab LABEL, agent and kickoff for its session in workspace WS; 0 on success, else mails why
   local n=$1 ws=$2 label=$3 url=$4 name shown out tab pane
   name=$(owner "$n") shown=$(ref "$n")
-  if ! out=$(herdr tab create --workspace "$ws" --cwd "$checkout" --label "$label" --no-focus 2>&1); then
+  if ! out=$(herdr tab create --workspace "$ws" --cwd "$checkout" --label "$label" --env "PB_SPEC=$n" --no-focus 2>&1); then
     tell "could not start $name for $shown: tab create: $out"
     return 1
   fi
@@ -247,10 +247,16 @@ fill() { # fill WS: claim a spec slot and start, for each restart and then each 
     url=''
     # A blocked item takes no slot; the items below it still start.
     [ "$kind" != plan ] || url=$(unblocked "$n") || continue
-    why=$(slot claim spec --spec "$n" 2>&1)
+    # A restart is a spec that has started: the limit on unfinished specs does not hold it.
+    why=$(slot claim spec --spec "$n" $([ "$kind" = restart ] && echo --started) 2>&1)
     code=$?
-    [ "$code" != 3 ] || return 0 # no free spec slot
-    [ "$code" = 0 ] || { say "slots cannot be read, nothing starts: $why"; return 0; }
+    case $code in
+      0) ;;
+      3) return 0 ;; # no free spec slot
+      4) say "$why"; continue ;; # at the limit: a later item may block a started spec
+      5) say "no new spec starts this round: $why"; return 0 ;;
+      *) say "slots cannot be read, nothing starts: $why"; return 0 ;;
+    esac
     # The dead session's old tab (its sessions entry's tab, holding no live agent) goes first.
     for tab in $oldtabs; do herdr tab close "$tab" >/dev/null 2>&1; done
     # A restart resumes from RESUME.md: without its URL it still starts.

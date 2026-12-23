@@ -58,12 +58,12 @@ type Model struct {
 	RunsTrain bool
 	// ReadyGate is the merge-train skill's ready-gate.sh, which e runs; "" = none.
 	ReadyGate string
-	// CapacityScript is herr-nilsson's capacity.sh; "" = no capacity card or line.
-	CapacityScript string
+	// SlotCommand is herr-nilsson's slots.mts; "" = no slots card or line.
+	SlotCommand string
 	// AttentionScript is pb's attention, which lists the sessions that wait;
 	// "" = the board lists none it detects.
 	AttentionScript string
-	capacity        func(ctx context.Context, script string) (string, bool, error)
+	slots           func(ctx context.Context, command string) (SlotStatus, error)
 	now             func() time.Time
 }
 
@@ -71,7 +71,7 @@ type Model struct {
 // decisions file and the dispatcher's sessions file at those paths ("" = none).
 func New(c *gh.Client, repo, decisions, sessions string) *Model {
 	return &Model{c: c, src: c, repo: repo, herdr: nilsson.Herdr{Run: nilsson.ExecHerdr}, ov: ovState{decisions: decisions, sessions: sessions}, w: 80, h: 24, cur: -1,
-		now: time.Now, capacity: Capacity, open: openURL}
+		now: time.Now, slots: Slots, open: openURL}
 }
 
 // openURL hands url to the desktop's browser, not waiting for it to close.

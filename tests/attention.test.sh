@@ -191,7 +191,7 @@ test_a_subagent_changes_nothing_and_outside_herdr_nothing_is_written() {
   waits "ended: Main?"
   rm -rf "$T/state"
   HERDR_PANE_ID="" prompt; HERDR_PANE_ID="" stop; HERDR_PANE_ID="" ask
-  [ ! -e "$T/state" ] || fail "wrote outside herdr: $(find "$T/state")"
+  [ ! -e "$T/state/pb" ] || fail "wrote outside herdr: $(find "$T/state/pb")"
   HERDR_PANE_ID="" "$ATTENTION" declare user x 2>/dev/null && fail "declared outside herdr"
   true
 }

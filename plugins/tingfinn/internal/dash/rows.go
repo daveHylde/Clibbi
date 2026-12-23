@@ -43,8 +43,9 @@ type ovState struct {
 	trainErr   string
 	trainStamp string
 
-	capLine, capErr  string // capacity.sh's line, or why it failed
-	capHold, busyCap bool
+	slotStatus *SlotStatus // the slot command's last answer
+	slotErr    string      // or why it failed
+	busySlots  bool
 
 	waiters  []nilsson.Session // who attention last listed
 	attnErr  string
@@ -178,7 +179,7 @@ func (m *Model) ovLoad(local, slow bool) tea.Cmd {
 		})
 	}
 	if slow {
-		cmds = append(cmds, m.capacityLoad())
+		cmds = append(cmds, m.slotsLoad())
 	}
 	if slow && !m.ov.busyGH {
 		m.ov.busyGH = true
@@ -368,15 +369,15 @@ func wrapLines(s string, w int, first, rest string, st lipgloss.Style) []string 
 }
 
 // ovRows builds the board at width w: for the screen, or with snap for the
-// snapshot's Markdown, which keeps the capacity and merge mode lines, each
+// snapshot's Markdown, which keeps the slots and merge mode lines, each
 // kid's state, PR and next step, and the merge train section that the screen
 // shows as its dashboard.
 func (m *Model) ovRows(w int, snap bool) []ovRow {
 	b := &ovBuilder{w: w}
 	d := m.ov.doc
-	// 0. Capacity; on the screen, the dashboard
+	// 0. Slots; on the screen, the dashboard
 	if snap {
-		m.capacityRows(b)
+		m.slotsRows(b)
 	} else {
 		m.dashRows(b)
 	}

@@ -7,7 +7,7 @@ and the AI usage window. Work stopped on a machine with plenty of room, and the 
 Each machine now has fixed numbers of spec, agent and heavy slots in its machine file, and only free slots and the
 user's pause line decide what starts. CPU, memory and AI usage are never read for a decision.
 
-The slot records are shared with Pibbi: `specs.json` in `${XDG_STATE_HOME:-~/.local/state}/slots`, changed under the
+The slot records are shared with Pibbi: `specs.json`, `slots.json` (working agents) and `line.json` (who waits) in `${XDG_STATE_HOME:-~/.local/state}/slots`, changed under the
 `lock` file's flock, so a machine running both has one count.
 
 ## Considered options

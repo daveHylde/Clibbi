@@ -351,7 +351,7 @@ test_herr_nilsson_holds_tab_one_with_tingfinn_beside_it() {
   grep -qF 'The tab holds two panes and nothing else: you on the left and **tingfinn**' <<<"$flat" || fail "herr-nilsson's tab is not two panes"
   grep -qF 'tf=$(herdr pane split "$HERDR_PANE_ID" --direction right --ratio 0.5' "$f" || fail "tingfinn is not split off herr-nilsson"
   grep -qF 'herdr pane rename "$tf" tingfinn' "$f" || fail "the board pane is not labelled tingfinn"
-  grep -qF '<dash> --decisions ~/.claude/herr-nilsson/<owner_repo>.decisions.json --sessions ~/.claude/herr-nilsson/<owner_repo>.sessions.json --train <merge-train skill dir>/merge-train.sh --capacity <skill dir>/capacity.sh --dispatch <skill dir>/dispatch.sh' "$f" || fail "tingfinn does not run the train and dispatcher on the board files"
+  grep -qF '<dash> --decisions ~/.claude/herr-nilsson/<owner_repo>.decisions.json --sessions ~/.claude/herr-nilsson/<owner_repo>.sessions.json --train <merge-train skill dir>/merge-train.sh --slots <skill dir>/slots.mts --dispatch <skill dir>/dispatch.sh' "$f" || fail "tingfinn does not run the train and dispatcher on the board files"
   grep -qF 'A pane labelled `dashboard` or `lille-gubben`, one running `nilsson-dash` (the old layout), or a tingfinn without `--dispatch`' <<<"$flat" || fail "the old layout is not replaced"
   grep -qF 'Leave tingfinn running' <<<"$flat" || fail "Finish closes tingfinn"
   grep -qF '/tingfinn/plugin/build.sh' "$f" || fail "herr-nilsson does not build tingfinn through its cache link"

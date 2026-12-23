@@ -37,7 +37,9 @@ run_hook() {
     [ "$code" -ne 0 ] && CODE=$code
   done < <(jq -r --arg e "$event" '
     .hooks[$e][]? | (.matcher // "") as $m | .hooks[] | select(.type == "command")
-    | [$m, (.timeout // 60 | tostring), .command] | join("\u001f")' "$REPO/plugins/$plugin/hooks/hooks.json")
+    | (if .args then ([.command] + .args | map(gsub("\\$\\{CLAUDE_PLUGIN_ROOT}"; env.CLAUDE_PLUGIN_ROOT) | @sh) | join(" "))
+       else .command end) as $cmd
+    | [$m, (.timeout // 60 | tostring), $cmd] | join("\u001f")' "$REPO/plugins/$plugin/hooks/hooks.json")
 }
 
 # The additionalContext a hook printed, or "".

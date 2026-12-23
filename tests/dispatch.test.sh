@@ -29,7 +29,15 @@ case "$1 $2" in
     [ ! -f "$T/herdr/start-fails" ] ;;
 esac
 EOF2
-  printf '#!/bin/bash\ncat "$T/gh-prs.json"\n' >"$T/bin/gh"
+  cat >"$T/bin/gh" <<'EOF2'
+#!/bin/bash
+case "$*" in
+  *graphql*)
+    [ ! -f "$T/count-fails" ] || exit 1
+    cat "$T/gh-refs.json" 2>/dev/null || echo '{"data":{"repository":{"refs":{"pageInfo":{"hasNextPage":false,"endCursor":null},"nodes":[]}}}}' ;;
+  *) cat "$T/gh-prs.json" ;;
+esac
+EOF2
   mkdir -p "$T/issues"
   cat >"$T/bin/tingfinn" <<'EOF2'
 #!/bin/bash
@@ -61,9 +69,9 @@ specs_recorded() { jq -c '[.[].spec]' "$T/state/slots/specs.json" 2>/dev/null; }
 plan() { jq -n --arg i "$1" '{version: 1, repo: "o/r", plan: [{item: $i}]}' >"$T/board/o_r.decisions.json"; }
 # plan_items JSON: a plan of those entries, as herr-nilsson writes them
 plan_items() { jq -n --argjson p "$1" '{version: 1, repo: "o/r", plan: $p}' >"$T/board/o_r.decisions.json"; }
-label() { grep '^tab create' "$T/herdr.log" | sed 's/.*--label \(.*\) --no-focus.*/\1/; s/\\//g'; }
+label() { grep '^tab create' "$T/herdr.log" | sed 's/.*--label \(.*\) --env .*/\1/; s/\\//g'; }
 dispatch() {
-  OUT=$(cd "$T" && T="$T" PATH="$T/bin:$PATH" HOME="$T/home" XDG_STATE_HOME="$T/state" XDG_CONFIG_HOME="$T/config" \
+  OUT=$(cd "$T" && unset PB_SPEC HERDR_PANE_ID && T="$T" PATH="$T/bin:$PATH" HOME="$T/home" XDG_STATE_HOME="$T/state" XDG_CONFIG_HOME="$T/config" \
     SLOTS_HEAVY_DIR="$T/heavy" SLOTS_NOW="${NOW:-1800000000}" TINGFINN="$T/bin/tingfinn" \
     bash "$DISPATCH" --notify "${NOTIFY:-herr-nilsson-r}" --decisions "$T/board/o_r.decisions.json" --sessions "$T/board/sessions.json" --once 2>&1)
   CODE=$?
@@ -95,6 +103,7 @@ test_starts_the_first_plan_item_as_a_claude_spec_owner_with_its_kickoff() {
   grep -q '^agent start spec42-owner --kind claude --pane p9 -- .*/implement-spec\\ 42\\ subagents' "$T/herdr.log" ||
     fail "no claude start with the kickoff: $(cat "$T/herdr.log")"
   grep -q 'started\\ by\\ the\\ dispatcher\\ for\\ herr-nilsson-r' "$T/herdr.log" || fail "kickoff lacks the started-by line"
+  grep -q '^tab create .*--env PB_SPEC=42 ' "$T/herdr.log" || fail "the tab does not say whose it is: $(cat "$T/herdr.log")"
   grep -q '^agent rename p9 spec42-owner' "$T/herdr.log" || fail "not renamed"
   jq -e '.kids[0] | .name == "spec42-owner" and .issue == 42 and .role == "implementation"' "$T/board/sessions.json" >/dev/null ||
     fail "sessions file: $(cat "$T/board/sessions.json" 2>&1)"
@@ -304,7 +313,7 @@ test_unreadable_blockers_start_nothing_that_round_and_log_why() {
 
 test_without_the_tingfinn_plugin_nothing_starts_and_the_log_says_why() {
   setup_dispatch; plan 'Do the thing (#42)'
-  OUT=$(cd "$T" && T="$T" PATH="$T/bin:$PATH" XDG_STATE_HOME="$T/state" XDG_CACHE_HOME="$T/cache" DISPATCH_CAPACITY="$T/bin/capacity" \
+  OUT=$(cd "$T" && T="$T" PATH="$T/bin:$PATH" XDG_STATE_HOME="$T/state" XDG_CACHE_HOME="$T/cache" \
     TINGFINN= bash "$DISPATCH" --notify herr-nilsson-r --decisions "$T/board/o_r.decisions.json" --sessions "$T/board/sessions.json" --once 2>&1)
   expect_eq "$(started)" ""
   expect_contains "$OUT" "tingfinn plugin is not installed"
@@ -491,14 +500,13 @@ test_a_same_named_agent_in_another_repos_workspace_does_not_hold_an_item() {
 
 test_cpu_memory_usage_and_a_waiting_heavy_job_hold_nothing() {
   setup_dispatch; machine 2; plans 1 2
-  # Every heavy slot busy with a job in line, a full usage window; the capacity script's old signals hold nothing.
+  # Every heavy slot busy with a job in line, a full usage window; none of it holds a start.
   touch "$T/heavy/slot.1" "$T/heavy/slot.2" "$T/heavy/queue"
   exec 7<"$T/heavy/slot.1" 8<"$T/heavy/slot.2" 9<"$T/heavy/queue"; flock 7; flock 8; flock 9
   mkdir -p "$T/home/.claude" "$T/proc/pressure"
   echo '{"used_percentage":100,"resets_at":9999999999}' >"$T/home/.claude/usage-window.json"
   echo 'some avg10=99 avg60=99.00 avg300=99 total=1' >"$T/proc/pressure/cpu"
   echo 'MemAvailable: 1 kB' >"$T/proc/meminfo"
-  export CAPACITY_PROC="$T/proc" CAPACITY_HEAVY_DIR="$T/heavy"
   dispatch
   expect_eq "$(started)" "spec1-owner spec2-owner"
 }
@@ -541,6 +549,33 @@ test_a_change_to_the_machine_file_applies_in_the_next_round() {
   dispatch; expect_eq "$(started)" ""
   machine 1
   dispatch; expect_eq "$(started)" "spec1-owner"
+}
+
+at_the_limit() { # a limit of 1, met by the started spec #5
+  printf '{"spec":5,"agent":12,"heavy":2,"unfinishedSpecs":1}' >"$T/config/slots/$(uname -n).json"
+  echo '{"data":{"repository":{"refs":{"pageInfo":{"hasNextPage":false,"endCursor":null},"nodes":[{"name":"5-five","associatedPullRequests":{"nodes":[{"state":"OPEN"}]}}]}}}}' >"$T/gh-refs.json"
+}
+
+test_at_the_limit_on_unfinished_specs_every_new_plan_item_is_passed_over_with_the_reason() {
+  setup_dispatch; at_the_limit; plans 1 2
+  dispatch
+  expect_eq "$(started)" ""
+  expect_contains "$OUT" "o/r#1 waits: limit on unfinished specs (1 of 1)"
+  expect_contains "$OUT" "o/r#2 waits: limit on unfinished specs (1 of 1)"
+}
+
+test_a_dead_session_restarts_at_the_limit_on_unfinished_specs() {
+  setup_dispatch; at_the_limit; plans 5
+  echo '{"version":1,"repo":"o/r","kids":[{"name":"spec5-owner","role":"implementation","issue":5,"title":"b","tab":"spec5-owner"}]}' >"$T/board/sessions.json"
+  dispatch
+  expect_eq "$(started)" "spec5-owner"
+}
+
+test_unfinished_specs_that_cannot_be_counted_start_no_new_spec() {
+  setup_dispatch; touch "$T/count-fails"; plans 1 2
+  dispatch
+  expect_eq "$(started)" ""
+  expect_contains "$OUT" "no new spec starts this round: slots: unfinished specs cannot be counted"
 }
 
 # Track and the slots together.

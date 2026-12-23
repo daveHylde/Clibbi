@@ -14,7 +14,9 @@ for f in "${files[@]}"; do
   fi
   for t in $tests; do
     T=$(mktemp -d)
-    if (unset AI_AGENT; export TMPDIR="$T/tmp"; mkdir -p "$TMPDIR"; source "$f"; "$t"); then
+    if (unset AI_AGENT; export TMPDIR="$T/tmp"; mkdir -p "$TMPDIR"
+      # No hook a test runs reaches this machine's slot records or machine file, unless the test points it there.
+      export XDG_STATE_HOME="$T/xdg-state" XDG_CONFIG_HOME="$T/xdg-config"; source "$f"; "$t"); then
       echo "(pass) $f: $t"; pass=$((pass + 1))
     else
       echo "(FAIL) $f: $t"; failed=$((failed + 1))

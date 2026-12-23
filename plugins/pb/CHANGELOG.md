@@ -1,5 +1,31 @@
 # Changelog
 
+## 0.42.0 - 2026-12-23
+
+- A spec holds its spec slot only while its session or a subagent works, and for 2 minutes after. New hooks
+  (`herr-nilsson/slot-hook.sh`) record that; a failing slot command leaves the session working.
+- A spec that starts a subagent with no slot free waits (the call is held, then refused with the reason, to be made
+  again) and goes before a new plan item.
+- `unfinishedSpecs` limits the specs begun and not finished (a `spec/<n>-` branch whose PR is not merged or closed). At
+  the limit only a spec that blocks a started one starts. When they cannot be counted (`gh`), no new spec starts.
+- Which spec a session works for is `PB_SPEC`, set by the dispatcher and `spec-owner` on their tabs, else its herdr name.
+- `slots.mts`: new `report` and `gate`, `claim spec --started`, and `status` gives the unfinished specs used.
+- `slots.mts line turn|leave`: the line `heavy` asks. Heavy jobs of your own sessions and herr-nilsson's go first, then
+  specs in plan order, then the rest by age; a job that has waited 10 minutes goes first, and when the order cannot be
+  told it is first come, first served. A waiting or running heavy job counts as its spec working.
+- `status --json`: a count that cannot be read is `null`, and `paused` gives why new work is paused.
+- At the unfinished limit a Track spec that blocks a started one now starts.
+- `capacity.sh` is removed: tingfinn (1.4.0) shows the slots, with `--slots`.
+- Agent slots: every working session and subagent takes one of the machine file's `agent` slots, counted with Pi's
+  agents, and waits in line when none is free. A turn you typed and a herr-nilsson's main session never wait. A session
+  waiting for its subagents lends its slot to the first of them. A prompt is never refused: one still waiting at the
+  time limit goes on and waits at its next tool call. New hooks on `PostToolBatch`, `TeammateIdle`,
+  `PostToolUseFailure` and `PermissionDenied`; `slot-hook.sh` now runs before every tool call. `PB_AGENT_SLOTS=off`
+  (for instance in `env` in Claude Code's `settings.json`) turns agent slots off.
+- `status` gives the agent slots used.
+- In herdr a waiting agent's pane says what it waits for and how many are ahead.
+- wizard: a running step is no longer reported as cut off when `COLUMNS` is set to a narrow width.
+
 ## 0.41.0 - 2026-12-23
 
 - `spec-owner`: a ticket agent runs its final check in the foreground, or ends its turn only with a job that wakes it;
