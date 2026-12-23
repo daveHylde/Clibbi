@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.38.0 - 2026-12-23
+
+- `herr-nilsson` starts and reads tingfinn with `--attention`, so the board's Waiting on you shows every session of
+  the repo that waits for the user. Needs tingfinn 1.3.0.
+
 ## 0.37.0 - 2026-12-23
 
 - A grilling (`grill-me`, `grill-with-docs`) ends by itself: `spec-n-ticket` for a change to a repo with an issue

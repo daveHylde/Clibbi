@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.3.0 - 2026-12-23
+
+- `--attention <path>/attention` (pb's): Waiting on you shows every session of this repo's workspace that waits for
+  you, after the decisions file's items, and `enter` goes to its tab. A session in an item's tab is that item's row.
+- The decisions file's items now come before the blocked and wizard tabs read from herdr.
+
 ## 1.2.0 - 2026-12-23
 
 - The reminder is gone: tingfinn re-pings about nothing. pb's `attention` is the one source of pings, herr-nilsson's
