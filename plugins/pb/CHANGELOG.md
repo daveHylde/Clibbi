@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.35.0 - 2026-12-23
+## 0.36.0 - 2026-12-23
 
 - A grilling (`grill-me`, `grill-with-docs`) ends by itself: `spec-n-ticket` for a change to a repo with an issue
   tracker, else a question card about what comes next.
@@ -15,6 +15,17 @@
 - A herdr popup, without sound, when a session has waited a minute, and every 30 minutes until the wait ends; none
   about the focused pane. One watcher per machine, started by the hooks and ending with the last Claude session, sends
   one popup for everything due. A session without a name is called by its workspace and tab.
+
+## 0.35.0 - 2026-12-23
+
+- The dispatcher fills every free spec slot each round, not one start a round, and only slots and the pause line hold
+  it. The session ceiling, the heavy line and waits, the CPU, memory and usage checks and their `CAPACITY_*` settings are
+  gone.
+- New `herr-nilsson/slots.mts`: the slot command (`status`, `claim spec`, `release spec`, `pause`). A machine's numbers
+  are in `~/.config/slots/<hostname>.json` (`{"spec": 10, "agent": 24, "heavy": 2, "unfinishedSpecs": 20}`; without it
+  5, 12, 2, 10). It needs Node 22.6 or newer and `flock`.
+- `herr-nilsson/capacity.sh` only prints the slots line for tingfinn's board; `--ticket` is gone.
+- `spec-owner`: a session starts every ticket whose blockers are done, side by side.
 
 ## 0.34.1 - 2026-12-23
 

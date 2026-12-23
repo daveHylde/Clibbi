@@ -996,6 +996,23 @@ func TestDashCapacityLine(t *testing.T) {
 	}
 }
 
+// capacity.sh's slots line has none of the parts the card draws bars for, so
+// it shows as is.
+func TestDashShowsTheSlotsLine(t *testing.T) {
+	m, _, _ := overviewTest(t)
+	m.CapacityScript = "cap.sh"
+	m.capacity = func(context.Context, string) (string, bool, error) {
+		return "spec slots 5/5 · heavy slots 1/2 · verdict: hold (no free spec slot)", true, nil
+	}
+	drive(t, m, m.ovLoad(false, true))
+	got := strings.Join(strings.Fields(ansi.Strip(strings.Join(m.rows[0].lines, " "))), " ")
+	for _, want := range []string{"▲ hold", "spec slots 5/5", "(no free", "slot)"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("card lacks %q: %s", want, got)
+		}
+	}
+}
+
 // Capacity reads capacity.sh's line and maps exit 1 to hold, any other
 // failure to an error.
 func TestCapacityRunsTheScript(t *testing.T) {
