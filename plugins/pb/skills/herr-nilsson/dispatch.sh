@@ -1,5 +1,5 @@
 #!/bin/bash
-# dispatch.sh: the dispatcher. Starts the approved work on herr-nilsson's `plan` while the machine has room, restarts
+# dispatch.sh: the dispatcher. Starts the approved work on herr-nilsson's `plan` in every free spec slot, restarts
 # dead implementation sessions and reports agents nobody knows. No LLM: tingfinn runs it as a child (`--dispatch`).
 #
 #   dispatch.sh --notify <herr-nilsson agent> --decisions <file> --sessions <file> [--interval <s>] [--once]
@@ -12,24 +12,26 @@
 #     workspace (a spec session herr-nilsson started) is listed with `role: "spec"` while it lives.
 #   - An agent in the repo's workspace on neither board file (not herr-nilsson, not a kid, not adopted) is mailed to
 #     herr-nilsson as `new agent <name> in <tab>`, once while it stays.
-#   - At most one start, while capacity.sh says go: first an implementation session whose agent is gone and that was
-#     not dropped (its old tab, by its `tab` label, closed; then restarted under the same name; it resumes from
-#     RESUME.md), else the first `plan` item whose `#<n>` has no session and no merged `spec/<n>-…` PR. A start is a
+#   - Every free spec slot is filled: first the implementation sessions whose agent is gone and that were not dropped
+#     (each old tab, by its `tab` label, closed; then restarted under the same name; it resumes from RESUME.md), then
+#     the `plan` items from the top whose `#<n>` has no session, no live `spec<n>-owner` in the workspace and no merged
+#     `spec/<n>-…` PR. A spec slot is claimed
+#     from slots.mts, which holds the slot rules, before each start and released when the start fails. A `- pause:`
+#     line in the standing orders, read before each claim, stops all starts; slots that cannot be read stop them for the round. A start is a
 #     tab in the repo's workspace and `herdr agent start spec<n>-owner --kind claude` in it with the kickoff prompt; the
 #     session then claims its own inbox, spec<n>-owner. A `plan` entry whose `item` is not a string is skipped.
 #   - A failed start is mailed to herr-nilsson, and the item stays on `plan`, retried after DISPATCH_RETRY_S (600).
 # It is the only writer of the sessions file (schema: tingfinn/README.md, The board files), rewritten whole (a temp
-# file, then mv) only when it changed. It never writes the decisions file.
+# file, then mv) only when it changed, after each start and at the end of the round. It never writes the decisions file.
 #
 # The repo's workspace is the one <herr-nilsson agent> runs in, else the first whose label (no "/" in it) name.sh maps
 # to that agent name, as the repo's name does. State (the lock, reported agents, failed starts) is in
 # ${XDG_STATE_HOME:-~/.local/state}/herr-nilsson/dispatch/. Exit 2: bad arguments; exit 3: another dispatcher runs for
-# the same herr-nilsson. Test seams: herdr and gh come from PATH; DISPATCH_CAPACITY names the capacity script (default:
-# the sibling capacity.sh).
+# the same herr-nilsson. Test seams: herdr and gh come from PATH; slots.mts has its own.
 set -uo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
-capacity=${DISPATCH_CAPACITY:-$here/capacity.sh}
+slots=$here/slots.mts
 mail=$here/mail.sh
 retry=${DISPATCH_RETRY_S:-600}
 
@@ -100,8 +102,54 @@ start() { # start N WS: tab, agent and kickoff for spec N's session in workspace
   say "started $name for #$n"
 }
 
+slot() { (cd "$checkout" && "$slots" "$@"); } # the slot command, on the checkout's repo
+
+fill() { # fill WS: claim a spec slot and start, for each restart and then each plan item of $board
+  local ws=$1 candidates kind n title oldtabs tab why code
+  # One candidate a line: kind, issue, the dead session's old tabs, title.
+  candidates=$(jq -r '(.restart[] | ["restart", .issue, (.oldtabs // [] | join(" ")), ""]),
+    (.plan[] | ["plan", .issue, "", .title]) | map(tostring) | join("\u001f")' <<<"$board") || return 1
+  [ -n "$candidates" ] || return 0
+  while IFS=$'\x1f' read -r kind n oldtabs title <&3; do
+    # Read before each claim: a pause added during slow starts stops the rest.
+    why=$(slot pause 2>&1) || { say "slots cannot be read, nothing starts: $why"; return 0; }
+    [ -z "$why" ] || { say "$why"; return 0; }
+    why=$(slot claim spec --spec "$n" 2>&1)
+    code=$?
+    [ "$code" != 3 ] || return 0 # no free spec slot
+    [ "$code" = 0 ] || { say "slots cannot be read, nothing starts: $why"; return 0; }
+    # The dead session's old tab (its sessions entry's tab, holding no live agent) goes first.
+    for tab in $oldtabs; do herdr tab close "$tab" >/dev/null 2>&1; done
+    if start "$n" "$ws"; then
+      if [ "$kind" = plan ]; then
+        board=$(jq -c --argjson n "$n" --arg t "$title" '.kids += [{name: "spec\($n)-owner", role: "implementation",
+          issue: $n, title: $t, tab: "spec\($n)-owner", inbox: "spec\($n)-owner", state: "working"}]' <<<"$board")
+      fi
+      save # a stop mid-round must not lose a started session
+    else
+      why=$(slot release spec --spec "$n" 2>&1) || say "could not release the spec slot of #$n: $why"
+      { grep -v "^$n " "$failed" 2>/dev/null; echo "$n $now"; } >"$failed.tmp" && mv "$failed.tmp" "$failed"
+    fi
+  done 3<<<"$candidates"
+  return 0
+}
+
+save() { # the sessions file from round's $board, $ses and $dec: rewritten whole and only when it changed
+  local new
+  new=$(jq -c --argjson ses "${ses:-null}" --argjson dec "$dec" --arg at "$(date -u +%FT%TZ)" '
+    ($ses // {version: 1, repo: ($dec.repo // "")}) as $s
+    | $s + {version: 1, updated_at: $at, kids: [.kids[] | del(.gone, .closed, .oldtabs)]}' <<<"$board") || return 1
+  if [ -z "$ses" ] && [ "$(jq -c '.kids' <<<"$new")" = "[]" ]; then
+    return 0
+  fi
+  if [ "$(jq -c 'del(.updated_at)' <<<"$new")" != "$(jq -c 'del(.updated_at)' <<<"${ses:-null}")" ]; then
+    jq . <<<"$new" >"$sessions.tmp.$$" && mv "$sessions.tmp.$$" "$sessions" || { say "could not write $sessions"; return 1; }
+    ses=$new
+  fi
+}
+
 round() {
-  local agents ws tabs prs dec ses now recent board unknown n name kind title new
+  local agents ws tabs prs dec ses now recent board unknown name
   agents=$(herdr agent list 2>&1) || { say "herdr agent list: $agents"; return 1; }
   ws=$(jq -r --arg n "$notify" '[.result.agents[] | select(.name == $n) | .workspace_id][0] // empty' <<<"$agents") || return 1
   if [ -z "$ws" ]; then
@@ -125,7 +173,7 @@ round() {
   now=$(date +%s)
   recent=$(awk -v now="$now" -v r="$retry" 'now - $2 < r {print $1}' "$failed" 2>/dev/null | jq -R 'tonumber? // empty' | jq -sc .)
 
-  # The board as this round sees it: the kids brought up to date, who is unknown, and the one start it may make.
+  # The board as this round sees it: the kids brought up to date, who is unknown, and what there is to start.
   board=$(jq -n -c --argjson agents "$agents" --argjson tabs "$tabs" --argjson prs "$prs" --argjson dec "$dec" \
     --argjson ses "${ses:-null}" --argjson recent "$recent" --arg ws "$ws" --arg notify "$notify" '
     def bare: sub("^\\[[0-9]+\\]\\s*"; "");
@@ -155,13 +203,14 @@ round() {
         kids: $kids,
         unknown: [$here[] | (.name // .pane_id) as $n | select($known | index($n) | not)
           | {name: $n, tab: ($tab[.tab_id] // .tab_id)}],
-        restart: ([$kids[] | select(.gone and (.issue | IN($recent[]) | not))][0]
-          | if . then .oldtabs = (.tab as $l | [$tab | to_entries[] | select(.value == $l and $l != null) | .key
-              | select(. as $id | [$here[].tab_id] | index($id) | not)]) else . end),
-        plan: ([$plan[] | .issue as $n
+        restart: [$kids[] | select(.gone and (.issue | IN($recent[]) | not))
+          | .oldtabs = (.tab as $l | [$tab | to_entries[] | select(.value == $l and $l != null) | .key
+              | select(. as $id | [$here[].tab_id] | index($id) | not)])],
+        plan: (reduce ($plan[] | .issue as $n
           | select([$kids[].issue] | index($n) | not)
           | select(specpr($n).state != "MERGED")
-          | select($n | IN($recent[]) | not)][0])
+          | select("spec\($n)-owner" as $o | [$here[].name] | index($o) | not)
+          | select($n | IN($recent[]) | not)) as $p ([]; if any(.[]; .issue == $p.issue) then . else . + [$p] end))
       }') || { say "could not read the board"; return 1; }
 
   # New agents: mail each once while it stays; forget those that left.
@@ -173,35 +222,9 @@ round() {
   cut -f1 <<<"$unknown" | grep . >"$reported.tmp"
   mv "$reported.tmp" "$reported"
 
-  # One start a round, while capacity.sh says go.
-  kind='' n=''
-  if n=$(jq -er '.restart.issue' <<<"$board"); then
-    kind=restart
-  elif n=$(jq -er '.plan.issue' <<<"$board"); then
-    kind=plan title=$(jq -r '.plan.title' <<<"$board")
-  fi
-  if [ -n "$kind" ] && (cd "$checkout" && "$capacity" >/dev/null 2>&1); then
-    if [ "$kind" = restart ]; then # the dead session's old tab (its sessions entry's tab, holding no live agent) goes first
-      for tab in $(jq -r '.restart.oldtabs[]?' <<<"$board"); do herdr tab close "$tab" >/dev/null 2>&1; done
-    fi
-    if start "$n" "$ws"; then
-      [ "$kind" = plan ] && board=$(jq -c --argjson n "$n" --arg t "$title" '.kids += [{name: "spec\($n)-owner", role: "implementation",
-        issue: $n, title: $t, tab: "spec\($n)-owner", inbox: "spec\($n)-owner", state: "working"}]' <<<"$board")
-    else
-      { grep -v "^$n " "$failed" 2>/dev/null; echo "$n $now"; } >"$failed.tmp" && mv "$failed.tmp" "$failed"
-    fi
-  fi
+  fill "$ws" || return 1
 
-  # The sessions file, rewritten whole and only when it changed.
-  new=$(jq -c --argjson ses "${ses:-null}" --argjson dec "$dec" --arg at "$(date -u +%FT%TZ)" '
-    ($ses // {version: 1, repo: ($dec.repo // "")}) as $s
-    | $s + {version: 1, updated_at: $at, kids: [.kids[] | del(.gone, .closed)]}' <<<"$board") || return 1
-  if [ -z "$ses" ] && [ "$(jq -c '.kids' <<<"$new")" = "[]" ]; then
-    return 0
-  fi
-  if [ "$(jq -c 'del(.updated_at)' <<<"$new")" != "$(jq -c 'del(.updated_at)' <<<"${ses:-null}")" ]; then
-    jq . <<<"$new" >"$sessions.tmp.$$" && mv "$sessions.tmp.$$" "$sessions" || { say "could not write $sessions"; return 1; }
-  fi
+  save
 }
 
 if [ "$once" = 1 ]; then
