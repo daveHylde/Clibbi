@@ -9,6 +9,11 @@
 - The dispatcher's kickoff tells the session to read the standing orders first, and again before it queues a merge.
 - A tab created without a pane is closed when the start fails.
 - `catch` launches `agents:Explore`, not the built-in `Explore` (#81).
+- CI verdict (`ci-green.sh`, the ready gate, the merge train): skipped and neutral pass, but at least one success is
+  required; a pending run is never green, and gh's usage hint shows only when the call fails.
+- `ci-watch.sh` reports for the PR's current head: it names it in `ci-<pr>.head`, starts over when the head moves,
+  is green only when every check and run has finished, and the newest watch of a PR owns the result.
+  `--wait` exits 3 with the reason when the result cannot be used.
 
 ## 0.34.1 - 2026-12-23
 

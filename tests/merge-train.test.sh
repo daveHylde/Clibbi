@@ -313,3 +313,12 @@ test_a_saved_dotted_outbox_line_reaches_the_dashed_name_and_other_receivers_stay
   grep -q '^agent prompt herr-nilsson-itf-tollservice old news' "$T/herdr.log" || fail "saved line not delivered: $OUT $(cat "$T/herdr.log" 2>/dev/null)"
   grep -q '^agent prompt Kid.9 other news' "$T/herdr.log" || fail "other receiver changed: $(cat "$T/herdr.log")"
 }
+
+test_checks_without_a_success_are_not_passing() {
+  setup_train
+  echo "[$(pr 9 BLOCKED), $(pr 11 BLOCKED)]" >"$T/gh/prs.json"
+  checks 9 skipping skipping; checks 11 pass skipping
+  run_train
+  local st=$T/state/merge-train/o_r/status.json
+  expect_eq "$(jq -r '[.queue[] | "\(.pr)=\(.ci)"] | join(" ")' "$st")" "9= 11=passing"
+}

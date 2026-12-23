@@ -169,8 +169,9 @@ or a subagent where you can; each is one bounded wait, never a polling loop of t
 1. **CI.** Green counts only for the PR head (`headRefOid`): right after a push, `gh pr checks` still shows the
    previous commit's runs. herr-nilsson's `ci-watch.sh` handles that in one job: it waits for a run on the new head
    first, watches the checks, and writes the exit code to `/tmp/ci-<n>.exit` (0 is green) and gh's errors to
-   `/tmp/ci-<n>.err`. Start it detached, `env -u HERDR_PANE_ID setsid nohup <skill dir>/../herr-nilsson/ci-watch.sh
-   <n> >/dev/null 2>&1 &`, then run `<skill dir>/../herr-nilsson/ci-watch.sh --wait <n> 2400` as a background Bash
+   `/tmp/ci-<n>.err`. A result is for one head: `--wait` exits 3 with the reason when it is not the current one.
+   Start it detached, `env -u HERDR_PANE_ID setsid nohup <skill dir>/../herr-nilsson/ci-watch.sh <n>
+   >/dev/null 2>&1 &`, then run `<skill dir>/../herr-nilsson/ci-watch.sh --wait <n> 2400` as a background Bash
    (`run_in_background`); its exit prints the code and gh's errors. Never a sleep or
    watch loop across turns. On a failure, read the failed job log (`gh run view <run> --log-failed`), fix the cause locally, commit, push, and
    wait again.
@@ -226,7 +227,8 @@ Re-check right before merging; a reviewer or CI may have moved since step 8. Eve
 (`gh pr view <n> --json headRefOid,isDraft,state,mergeable,mergeStateStatus,reviewDecision`):
 
 - The PR is open and not a draft.
-- **CI is green**: `gh pr checks <n>` shows no `fail`, `pending` or `cancel` (`skipping` is fine).
+- **CI is green**: `gh pr checks <n>` shows no `fail`, `pending` or `cancel` (`skipping` is fine beside at least one
+  `pass`).
 - **Zero unresolved threads** by the 8.4 query, and no named blockers.
 - **No unhandled feedback**: re-collect comments and reviews (8.2); `reviewDecision` is not `CHANGES_REQUESTED`.
 - `mergeable` is `MERGEABLE` and `mergeStateStatus` is `CLEAN` or `HAS_HOOKS`.

@@ -12,9 +12,9 @@ It wakes you only when a PR needs a decision.
 
 Queue only a PR whose author has handed it over and stopped pushing: CI green, review findings fixed, no open threads.
 
-CI green means `ci-green.sh <N>` (beside this file) exits 0: the PR's head commit has runs and the latest run of every
-workflow completed with `success`. Mergeable state is not proof: an `UNSTABLE` PR whose runs were cancelled would
-merge before its CI ran. A cancelled run is re-run by the script (and blocks, so ask again once it finishes); a failed,
+CI green means `ci-green.sh <N>` (beside this file) exits 0: every run on the PR's head commit has finished and the
+latest run of every workflow ended in `success`, `skipped` or `neutral`, at least one in `success`. Mergeable state is
+not proof: an `UNSTABLE` PR whose runs were cancelled would merge before its CI ran. A cancelled run is re-run by the script (and blocks, so ask again once it finishes); a failed,
 running or missing one only blocks. Run it again before declaring a PR merged-ready.
 
 From the repo's checkout:

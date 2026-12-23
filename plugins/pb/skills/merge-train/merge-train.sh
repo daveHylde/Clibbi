@@ -193,7 +193,9 @@ while :; do
       fi
       continue
     fi
-    if [ "$pending" -gt 0 ]; then ci[$n]=running; else ci[$n]=passing; fi
+    # The verdict ci-green.sh gives: skipped and neutral pass, but passing needs one success.
+    if [ "$pending" -gt 0 ]; then ci[$n]=running
+    elif awk '$2=="pass"{found=1} END{exit !found}' <<<"$buckets"; then ci[$n]=passing; fi
     case $mss in
       BLOCKED | UNSTABLE)
         if [ "$pending" -gt 0 ]; then in_flight=1; rm -f "$state/green-blocked-$n"

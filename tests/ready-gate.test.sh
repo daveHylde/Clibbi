@@ -125,3 +125,52 @@ test_ci_green_passes_when_every_workflow_succeeded() {
   green 7
   [ "$CODE" = 0 ] || fail "exit $CODE: $OUT"
 }
+
+test_ci_green_passes_skipped_and_neutral_beside_a_success() {
+  setup_gate; view 7; runs completed/success completed/skipped completed/neutral
+  OUT=$(T="$T" PATH="$T/bin:$PATH" bash "$GREEN" 7 2>&1); CODE=$?
+  [ "$CODE" = 0 ] || fail "exit $CODE: $OUT"
+}
+
+test_ci_green_needs_one_success() {
+  setup_gate; view 7; runs completed/skipped completed/neutral
+  OUT=$(T="$T" PATH="$T/bin:$PATH" bash "$GREEN" 7 2>&1); CODE=$?
+  [ "$CODE" = 1 ] || fail "exit $CODE: $OUT"
+}
+
+test_ci_green_blocks_a_success_beside_a_pending_run() {
+  setup_gate; view 7
+  # The pending run is an older one of the same workflow, as two events on one head give.
+  echo '[{"databaseId":1,"workflowName":"ci","status":"in_progress","conclusion":"","createdAt":"2026-01-01"},
+    {"databaseId":2,"workflowName":"ci","status":"completed","conclusion":"success","createdAt":"2026-01-02"}]' >"$T/gh/runs.json"
+  OUT=$(T="$T" PATH="$T/bin:$PATH" bash "$GREEN" 7 2>&1); CODE=$?
+  [ "$CODE" = 1 ] || fail "exit $CODE: $OUT"
+}
+
+# gh writes a usage hint on stderr when an agent calls `gh pr view`.
+hinting_gh() {
+  mv "$T/bin/gh" "$T/bin/gh.quiet"
+  cat >"$T/bin/gh" <<'EOF2'
+#!/bin/bash
+[ "$1 $2" != "pr view" ] || echo "${GH_STDERR:-hint: use --json}" >&2
+[ "$1 $2" != "pr view" ] || [ -z "${GH_STDERR:-}" ] || exit 1
+exec "$(dirname "$0")/gh.quiet" "$@"
+EOF2
+  chmod +x "$T/bin/gh"
+}
+
+test_a_successful_gh_call_prints_no_hint() {
+  setup_gate; view 7; runs completed/success; mode all; hinting_gh
+  gate 7
+  [ "$CODE" = 0 ] || fail "exit $CODE: $OUT"
+  [[ $OUT != *hint:* ]] || fail "the hint was printed: $OUT"
+}
+
+test_a_failing_gh_call_prints_its_error() {
+  setup_gate; view 7; hinting_gh
+  GH_STDERR='HTTP 502' gate 7
+  [ "$CODE" = 2 ] || fail "exit $CODE: $OUT"
+  expect_contains "$OUT" "HTTP 502"
+  OUT=$(T="$T" GH_STDERR='HTTP 502' PATH="$T/bin:$PATH" bash "$GREEN" 7 2>&1)
+  expect_contains "$OUT" "HTTP 502"
+}
