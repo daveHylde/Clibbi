@@ -1,6 +1,6 @@
 {
   "name": "pb",
-  "version": "0.41.0",
+  "version": "0.41.1",
   "description": "Clibbi's skills: /shippediduda ships a PR (green, auto or draft) and cleans up after it (cleanup); spin-up-local, stop-local, spec-branch, spec-owner, catch, spec-n-ticket, merge-train and context7-mcp skills, /herr-nilsson repo PA with tingfinn's dispatcher and the merge train's ready gate, plus Matt Pocock's skills (forked, 40)",
   "author": {
     "name": "David Hyldgaard"
