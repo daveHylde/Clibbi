@@ -100,7 +100,7 @@ write_status() { # write_status true|false: the queue in landing order, atomical
 trap 'write_status false; rm -f "$state/pid"' EXIT
 write_status true
 
-nilsson="herr-nilsson-${repo#*/}" nilsson=${nilsson,,}
+nilsson=$("$(dirname "$mail")/name.sh" "$repo")
 board="$HOME/.claude/herr-nilsson/${repo//\//_}"
 mailroot="${XDG_STATE_HOME:-$HOME/.local/state}/herr-nilsson/mail"
 owner() { # owner N: the session that owns PR N on the board, else its enqueue target, else --notify, else herr-nilsson
@@ -130,6 +130,8 @@ flush_outbox() {
   local to msg rest=()
   while IFS=$'\t' read -r to msg; do
     [ -n "$msg" ] || { msg=$to to=${notify:-$nilsson}; } # a line an older train queued, without its receiver
+    # --notify and saved targets and lines may carry a dotted repo name (older tingfinn or train).
+    [[ $to != herr-nilsson-* ]] || to=$("$(dirname "$mail")/name.sh" "${to#herr-nilsson-}")
     "$mail" send "$to" "$msg" >/dev/null 2>&1 || rest+=("$to"$'\t'"$msg")
   done <"$state/outbox"
   if [ ${#rest[@]} -gt 0 ]; then printf '%s\n' "${rest[@]}" >"$state/outbox"; else : >"$state/outbox"; fi

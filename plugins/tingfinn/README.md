@@ -106,7 +106,7 @@ The file is re-read on change; herdr and GitHub refresh on a timer, `r` now.
 | `t` | Set the merge mode: writes `merge_mode` (the mode, set today) into the decisions file, then sends `user: merge mode <mode> (set in the decisions file)` to herr-nilsson |
 | `r`, `?`, `q` | Refresh, help, quit; with `--train`, quitting stops the train, asking first while PRs are queued; `ctrl+c` quits without asking |
 
-No key goes through a model to act. `M`, `a` and `t`'s note go to `herr-nilsson-<repo>` (lowercased), your PA. `x`'s
+No key goes through a model to act. `M`, `a` and `t`'s note go to `herr-nilsson-<repo>` (lowercased, every character outside `[a-z0-9_-]` as `-`), your PA. `x`'s
 note goes to the PR's owner, found in the merge train's order: the sessions file's session with that `pr`, then
 `owners`, then an adopted session with that `pr` (into its `inbox` when it has claimed one, else prompting its `name`), else herr-nilsson. `e` sends
 nothing itself; the gate mails what it mails. Both on this machine: into the receiver's inbox when it has claimed one (`mail.sh claim`, in `${XDG_STATE_HOME:-~/.local/state}/herr-nilsson/mail/`), so nothing is typed into the input field you may be writing in, else through `herdr agent prompt`.

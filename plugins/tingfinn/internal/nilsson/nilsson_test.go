@@ -243,6 +243,12 @@ func TestNilssonAgentIsLowercase(t *testing.T) {
 	}
 }
 
+func TestNilssonAgentMapsWhatHerdrNamesCannotHold(t *testing.T) {
+	if got := NilssonAgent("itfas/Itf.TollService"); got != "herr-nilsson-itf-tollservice" {
+		t.Fatalf("NilssonAgent = %q, want herr-nilsson-itf-tollservice", got)
+	}
+}
+
 func TestSetMergeMode(t *testing.T) {
 	dir := t.TempDir()
 	now := time.Date(2026, 12, 20, 10, 0, 0, 0, time.UTC)
@@ -279,5 +285,21 @@ func TestSetMergeMode(t *testing.T) {
 	}
 	if err := SetMergeMode(filepath.Join(dir, "missing", "d.json"), "o/r", "all", now); err == nil {
 		t.Error("wrote into a missing directory")
+	}
+}
+
+func TestNilssonAgentMatchesNameScript(t *testing.T) {
+	script := filepath.Join("..", "..", "..", "pb", "skills", "herr-nilsson", "name.sh")
+	if _, err := os.Stat(script); err != nil {
+		t.Skipf("no name.sh beside this plugin: %v", err)
+	}
+	for _, repo := range []string{"o/r", "itfas/Itf.TollService", "o/My_Repo-2", "o/.github", "o/a.b.c"} {
+		out, err := exec.Command("bash", script, repo).Output()
+		if err != nil {
+			t.Fatalf("name.sh %s: %v", repo, err)
+		}
+		if got, want := NilssonAgent(repo), strings.TrimSpace(string(out)); got != want {
+			t.Errorf("NilssonAgent(%q) = %q, name.sh prints %q", repo, got, want)
+		}
 	}
 }

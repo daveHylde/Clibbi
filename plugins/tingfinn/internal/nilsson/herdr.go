@@ -40,11 +40,14 @@ type Tab struct {
 	Agents  []string
 }
 
+var notInAgentName = regexp.MustCompile(`[^a-z0-9_-]`)
+
 // NilssonAgent is the agent name herr-nilsson runs under for repo ("owner/name"),
-// lowercased because herdr agent names are [a-z][a-z0-9_-]*.
+// the repo's name lowercased with every character outside [a-z0-9_-] turned
+// into "-", as herdr and mail.sh accept; pb's herr-nilsson/name.sh is the same.
 func NilssonAgent(repo string) string {
 	_, name, _ := strings.Cut(repo, "/")
-	return "herr-nilsson-" + strings.ToLower(name)
+	return "herr-nilsson-" + notInAgentName.ReplaceAllString(strings.ToLower(name), "-")
 }
 
 func (h Herdr) run(ctx context.Context, machine string, out any, args ...string) error {

@@ -21,8 +21,8 @@
 # It is the only writer of the sessions file (schema: tingfinn/README.md, The board files), rewritten whole (a temp
 # file, then mv) only when it changed. It never writes the decisions file.
 #
-# The repo's workspace is the one <herr-nilsson agent> runs in, else the one labelled with the repo's name (the agent
-# name without `herr-nilsson-`). State (the lock, reported agents, failed starts) is in
+# The repo's workspace is the one <herr-nilsson agent> runs in, else the first whose label (no "/" in it) name.sh maps
+# to that agent name, as the repo's name does. State (the lock, reported agents, failed starts) is in
 # ${XDG_STATE_HOME:-~/.local/state}/herr-nilsson/dispatch/. Exit 2: bad arguments; exit 3: another dispatcher runs for
 # the same herr-nilsson. Test seams: herdr and gh come from PATH; DISPATCH_CAPACITY names the capacity script (default:
 # the sibling capacity.sh).
@@ -57,6 +57,7 @@ while [ $# -gt 0 ]; do
 done
 [ -n "$notify" ] && [ -n "$decisions" ] && [ -n "$sessions" ] || usage
 [[ $interval =~ ^[1-9][0-9]*$ ]] || usage
+[[ $notify != herr-nilsson-* ]] || notify=$("$here/name.sh" "${notify#herr-nilsson-}")
 
 state="${XDG_STATE_HOME:-$HOME/.local/state}/herr-nilsson/dispatch"
 mkdir -p "$state" || exit 2
@@ -106,8 +107,12 @@ round() {
   if [ -z "$ws" ]; then
     local wl
     wl=$(herdr workspace list 2>&1) || { say "herdr workspace list: $wl"; return 1; }
-    ws=$(jq -r --arg l "${notify#herr-nilsson-}" '[.result.workspaces[]
-      | select((.label | sub("^\\[[0-9]+\\]\\s*"; "") | ascii_downcase) == ($l | ascii_downcase)) | .workspace_id][0] // empty' <<<"$wl") || return 1
+    local labels id label
+    labels=$(jq -r '.result.workspaces[] | "\(.workspace_id) \(.label | sub("^\\[[0-9]+\\]\\s*"; ""))"' <<<"$wl") || return 1
+    while read -r id label; do
+      # A "/" is a branch's label (feature/<repo>): name.sh would read it as owner/repo.
+      [[ $label != */* ]] && [ "$("$here/name.sh" "$label")" = "$notify" ] && ws=$id && break
+    done <<<"$labels"
   fi
   [ -n "$ws" ] || { say "no herdr workspace for $notify yet"; return 0; }
   tabs=$(herdr tab list --workspace "$ws" 2>&1) || { say "herdr tab list: $tabs"; return 1; }
