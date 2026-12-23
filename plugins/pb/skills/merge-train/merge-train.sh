@@ -11,7 +11,9 @@
 #   - fails a check twice on one head commit level with main (the first failure reruns the failed jobs once);
 #   - conflicts with main (DIRTY);
 #   - stays BLOCKED with no check failing or running for 3 rounds (review or threads open);
-#   - is labelled needs-human: a human verifies it in a verify wizard first, then the label comes off.
+#   - is labelled needs-human: a human verifies it in a verify wizard first, then the label comes off;
+#   - was approved by the user (ready-gate.sh --approved) and a push made it another change, or the change cannot be
+#     read; needs-human goes back on a changed one.
 # Reports (pulled #N, merged #N) go to the PR's owner, read from the board files in
 # ~/.claude/herr-nilsson/<owner_repo>.{sessions,decisions}.json: the sessions file's owners entry (one naming
 # herr-nilsson only after the sessions below), then its kid with that pr, then the decisions file's adopted session
@@ -24,7 +26,8 @@
 # The train writes its state to status.json in the state dir at start, after each round and on exit
 # (schema in SKILL.md); the tingfinn board (tingfinn) reads it.
 set -uo pipefail
-mail="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../herr-nilsson/mail.sh"
+here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+mail="$here/../herr-nilsson/mail.sh"
 
 cmd=train pr=""
 if [ "${1:-}" = enqueue ]; then
@@ -158,6 +161,25 @@ pull() { # pull N REASON [UNTIL]: UNTIL ends the report's "queue it again once â
     "$(jq -r --argjson n "$1" '.[] | select(.number == $n) | .headRefName // empty' <<<"$prs")"
 }
 
+vouch() { # vouch N SHA: a queued PR the user approved stays only while it is that change (change-id.sh), else it is pulled
+  local approved change
+  [ -e "$state/approved-$1" ] || return 0
+  # Checked once per head and approval: vouched-<N> holds the pair that passed.
+  if approved=$(cat "$state/approved-$1"); then
+    [ "$(cat "$state/vouched-$1" 2>/dev/null)" != "$2 $approved" ] || return 0
+    if change=$("$here/change-id.sh" "$repo" "$1" "$2"); then
+      [ "$change" != "$approved" ] || { echo "$2 $approved" >"$state/vouched-$1"; return 0; }
+      # relabelled-<N>: the gate may take this label off again once the PR is the approved change.
+      : >"$state/relabelled-$1"
+      gh pr edit "$1" --add-label needs-human >/dev/null 2>&1 || log "#$1: cannot label it needs-human"
+      pull "$1" "it is not the change the user approved (needs-human is back on it)" "approved"
+      return 1
+    fi
+  fi
+  pull "$1" "its change cannot be read, so not whether it is the one the user approved" "the ready gate has passed it"
+  return 1
+}
+
 end=$((SECONDS + hours * 3600))
 touch "$state/tracked" "$state/merged"
 while :; do
@@ -201,6 +223,7 @@ while :; do
     grep -qx "$n" "$state/tracked" || echo "$n" >>"$state/tracked"
     if grep -qx "$n" <<<"$held"; then pull "$n" "it is labelled needs-human: a human verifies it first" "approved"; continue; fi
     if [ "$mss" = DIRTY ]; then pull "$n" "it conflicts with main"; continue; fi
+    vouch "$n" "$sha" || continue
     # A BEHIND PR cannot merge: its checks are levelling's business, so they neither block nor count.
     if [ "$mss" = BEHIND ]; then behind+="$n"$'\n'; continue; fi
     buckets=$(gh pr checks "$n" --json bucket -q '.[].bucket' 2>/dev/null | sort | uniq -c)

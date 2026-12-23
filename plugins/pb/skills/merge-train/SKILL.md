@@ -13,7 +13,8 @@ It wakes you only when a PR needs a decision.
 Queue only a PR whose author has handed it over and stopped pushing: CI green, review findings fixed, no open threads.
 
 CI green means `ci-green.sh <N>` (beside this file) exits 0: every run on the PR's head commit has finished and the
-latest run of every workflow ended in `success`, `skipped` or `neutral`, at least one in `success`. Mergeable state is
+latest run of every workflow ended in `success`, `skipped` or `neutral`, at least one in `success`. Other checks on the
+commit (third-party check runs, commit statuses) count the same way. Mergeable state is
 not proof: an `UNSTABLE` PR whose runs were cancelled would merge before its CI ran. A cancelled run is re-run by the script (and blocks, so ask again once it finishes); a failed,
 running or missing one only blocks. Run it again before declaring a PR merged-ready.
 
@@ -55,7 +56,12 @@ it alone unless that changed the lines around the PR's own. After the user appro
 `--approved <id>` with the id the user approved, never one from a later run. It passes `needs-human` and the merge
 mode, never a hold, and is kept in the train's state directory: later runs need no flag, and take the PR's
 `needs-human` label off. Once the PR is another change, the gate puts the label back and says `verify`; an id that is
-not the PR's current change is refused the same way and not stored.
+not the PR's current change is refused the same way and not stored. A `needs-human` that neither the gate nor the train
+put back is the user's: without `--approved` it ends the stored approval and gives `verify`.
+
+The merge is tied to the head the gate judged (`--match-head-commit`): a push during the run fails it and queues
+nothing. After queueing, the train checks an approved PR's change id on every new head and pulls it, with `needs-human`
+back on, once it is another change; merging main alone changes nothing.
 
 Readiness is checked first, so `verify`, `held` and `decide` come only for a ready PR, in that order. `safe-only`'s risky paths are built in,
 with no per-repo override: migrations (`*migrat*`), CI config (`.github/`, `.gitlab-ci.yml`, `.circleci/`,
@@ -129,3 +135,5 @@ waits on its user is resent next round.
     handing back; a missing approval may be yours or the user's to give.
   - it is labelled `needs-human`: a human verifies it before it merges, so the train never lands it. Queue it again
     once they approved and the label came off.
+  - it is not the change the user approved (a push after queueing), or the change cannot be read: run the ready gate
+    again; a changed one goes back through the verify round.

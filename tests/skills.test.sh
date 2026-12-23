@@ -382,3 +382,7 @@ test_spec_skills_take_any_issue_reference() {
     expect_empty "$(grep -nE '#<[nti]>|<n>|spec<n>|gh issue edit|Urgent|issue number \(' "$SKILLS/$s/SKILL.md" | sed "s/^/$s:/")"
   done
 }
+
+test_spec_owner_knows_what_to_do_with_a_held_pr() {
+  grep -q '`held` (exit 5).*`stuck: …`' "$SKILLS/spec-owner/SKILL.md" || fail "spec-owner does not handle held"
+}

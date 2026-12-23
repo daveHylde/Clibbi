@@ -105,3 +105,66 @@ test_a_detached_head_passes() {
   pushed_clone; commit; git -C "$T/clone" switch -q --detach
   passes "$RESOLVE"
 }
+
+QUERY='mutation{ resolveReviewThread(input:{}){ thread{ id } } }'
+
+test_wrapped_and_prefixed_calls_are_found() {
+  pushed_clone; commit
+  for c in "if $REPLY_REST; then echo ok; fi" "while $REPLY_REST; do break; done" "until $REPLY_REST; do :; done" \
+    "timeout 30 $REPLY_REST" "env X=1 $REPLY_REST" "N='a b' $REPLY_REST" "( $REPLY_REST )" "{ $REPLY_REST; }" \
+    "if ! timeout -k 5 30 $RESOLVE; then :; fi" "xargs -I{} $REPLY_REST 2>&1" "out=\"\$($REPLY_REST)\""; do
+    blocked "$c"
+  done
+}
+
+test_a_mutation_held_in_a_variable_is_found() {
+  pushed_clone; commit
+  blocked "Q='$QUERY'; gh api graphql -f query=\"\$Q\""
+  blocked "export Q='$QUERY' && gh api graphql -f query=\"\${Q}\""
+  blocked "Q=\$(cat <<'EOF2'
+$QUERY  # isn't here yet
+EOF2
+)
+gh api graphql -f query=\"\$Q\""
+  passes "Q='$QUERY'; gh api graphql -f query=\"\$QUERIES\""
+}
+
+test_multi_line_queries_and_continuations_are_found() {
+  pushed_clone; commit
+  blocked "gh api graphql -f query='
+    mutation {
+      resolveReviewThread(input:{}) { thread { id } }
+    }'"
+  blocked "gh api graphql \\
+    -f query='$QUERY'"
+  blocked "gh api graphql -F query=@- <<'EOF2'
+$QUERY
+EOF2"
+  blocked "gh api graphql -f query=\"\$(cat <<'EOF2'
+# don't
+$QUERY
+EOF2
+)\""
+}
+
+test_the_next_line_is_another_command() {
+  pushed_clone; commit
+  passes "gh api user
+grep resolveReviewThread file"
+  passes "gh api user # resolveReviewThread
+true"
+  passes "cat <<'EOF2'
+$REPLY_REST
+EOF2"
+}
+
+test_every_call_is_judged_by_its_own_cd() {
+  pushed_clone
+  git -C "$T/clone" worktree add -q -b side "$T/side"
+  git -C "$T/clone" worktree add -q -b even "$T/even"
+  git -C "$T/even" push -q origin even
+  blocked "cd $T/even && $REPLY_REST && cd $T/side && $REPLY_REST"; expect_contains "$ERR" "branch side"
+  blocked "cd $T/side && $REPLY_REST; cd $T/even && $REPLY_REST"; expect_contains "$ERR" "branch side"
+  passes "cd $T/even && $REPLY_REST && cd $T/side && git status"
+  passes "x=\$(cd $T/side && pwd); $REPLY_REST" "$T/even"
+}

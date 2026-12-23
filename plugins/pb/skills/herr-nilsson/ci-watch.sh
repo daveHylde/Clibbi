@@ -15,11 +15,13 @@
 # every check finished, none failed and at least one passed (skipped and neutral pass), and every run on the head
 # completed. A head that moved starts over. A head still unsettled after 30 minutes is red (exit 124).
 #
-# The exit code lands in $CI_WATCH_DIR/ci-<pr>.exit (0 is green), the head it is for in ci-<pr>.head and gh's errors
-# in ci-<pr>.err. The newest watch of a PR (ci-<pr>.pid, its PID and mailbox) owns these files: an older one writes
+# The exit code lands in $CI_WATCH_DIR/ci-<owner_repo>-<pr>.exit (0 is green), the head it is for in
+# ci-<owner_repo>-<pr>.head and gh's errors in ci-<owner_repo>-<pr>.err: the directory is shared, so the repo is in the
+# name. The newest watch of a PR (ci-<owner_repo>-<pr>.pid, its PID and mailbox) owns these files: an older one writes
 # none of them, and mails its own result only to a box the newer one does not mail. `--wait` exits 3 when there is no
-# result for the current head: silent while the watch runs, else with the reason on stderr (another head, the head
-# could not be looked up, or a green result that names none). Inside herdr ($HERDR_PANE_ID set) the watch claims the
+# result for the current head: silent while the watch runs, else with the reason on stderr (another head, the head or
+# the repo could not be looked up, or a green result that names none). A result for another head with no watch alive
+# exits 3 after a short grace, not at the deadline. Inside herdr ($HERDR_PANE_ID set) the watch claims the
 # mailbox ci-<pane> for this pane with the sibling mail.sh and sends it one line: `ci #<pr>: green` or
 # `ci #<pr>: red (exit <rc>)`, plus `: <last error>` when there is one, which the session reads as mail.
 # CI_WATCH_DIR defaults to /tmp.
@@ -48,6 +50,13 @@ cut_gh() {
   return "$rc"
 }
 
+# Sets files, the path its result files start with. $CI_WATCH_DIR is shared, so the name holds the repo.
+name_files() {
+  local repo
+  repo=$(cut_gh repo view --json nameWithOwner --jq .nameWithOwner 2>"$try") && [ -n "$repo" ] || return 1
+  files="$dir/ci-${repo//\//_}-$pr"
+}
+
 # Sets seen (the head gh shows for the PR, which its checks are read from) and tip (the head of its branch, which a
 # push moves first). gh writes usage hints on stderr: it goes to $try, which only a failure's caller reads.
 heads() {
@@ -63,18 +72,25 @@ heads() {
 if [ "${1:-}" = --wait ]; then
   [[ ${2:-} =~ $num ]] && [[ ${3:-270} =~ $num ]] && [ $# -le 3 ] || usage
   pr=$2
-  try=$(mktemp "$dir/ci-$pr.XXXXXX") && exec {lock}>>"$dir/ci-$pr.lock" || exit 2
+  try=$(mktemp "$dir/ci-$pr.XXXXXX") || exit 2
   trap 'rm -f "$try"' EXIT
   wait_end=$(($(now) + ${3:-270}))
+  until name_files; do
+    left=$((wait_end - $(now)))
+    [ "$left" -gt 0 ] || { cat "$try" >&2; exit 3; }
+    sleep $((left < 10 ? left : 10))
+  done
+  exec {lock}>>"$files.lock" || exit 2
+  idle=0
   while :; do
-    why=""
-    if [ -f "$dir/ci-$pr.exit" ]; then
+    why="" old=0
+    if [ -f "$files.exit" ]; then
       looked=1
       heads || { looked=0; why=$(cat "$try"); why=${why:-ci-watch: the head lookup failed}; }
       flock -s "$lock"
-      rc=$(cat "$dir/ci-$pr.exit" 2>/dev/null)
-      head=$(cat "$dir/ci-$pr.head" 2>/dev/null)
-      errors=$(cat "$dir/ci-$pr.err" 2>/dev/null)
+      rc=$(cat "$files.exit" 2>/dev/null)
+      head=$(cat "$files.head" 2>/dev/null)
+      errors=$(cat "$files.err" 2>/dev/null)
       flock -u "$lock"
       if [ -z "$rc" ]; then
         why="" # a newer watch cleared it: running
@@ -85,7 +101,15 @@ if [ "${1:-}" = --wait ]; then
       elif [ "$looked" = 1 ]; then
         [ "$head" != "$tip" ] || break
         why="ci-watch: the result is for head $head but the branch is at $tip; start a new watch if none is running"
+        old=1
       fi
+    fi
+    # An old head's result changes only if a watch runs. One just started may not have written its pid: three looks.
+    if [ "$old" = 1 ] && ! { read -r pid _ <"$files.pid" && kill -0 "$pid"; } 2>/dev/null; then
+      idle=$((idle + 1))
+      [ "$idle" -lt 3 ] || { echo "$why" >&2; exit 3; }
+    else
+      idle=0
     fi
     left=$((wait_end - $(now)))
     [ "$left" -gt 0 ] || { [ -z "$why" ] || echo "$why" >&2; exit 3; }
@@ -99,7 +123,7 @@ fi
 [ $# -eq 1 ] && [[ $1 =~ $num ]] || usage
 pr=$1
 mail="$(dirname "$0")/mail.sh"
-err=$(mktemp "$dir/ci-$pr.XXXXXX") && try=$(mktemp "$dir/ci-$pr.XXXXXX") && exec {lock}>>"$dir/ci-$pr.lock" || exit 2
+err=$(mktemp "$dir/ci-$pr.XXXXXX") && try=$(mktemp "$dir/ci-$pr.XXXXXX") || exit 2
 trap 'rm -f "$err" "$try"' EXIT
 
 box=""
@@ -108,10 +132,20 @@ if [ -n "${HERDR_PANE_ID:-}" ]; then
   bash "$mail" claim "$box" 2>>"$err" || box=""
 fi
 
+for k in $(seq 7); do
+  name_files && break
+  [ "$k" = 7 ] || { sleep 10; continue; }
+  why="cannot name the repo: $(tail -n 1 "$try")"
+  echo "ci-watch: $why" >&2
+  [ -z "$box" ] || bash "$mail" send "$box" "ci #$pr: red (exit 2): $why"
+  exit 2
+done
+exec {lock}>>"$files.lock" || exit 2
+
 # The newest watch of a PR owns its result files.
 flock "$lock"
-echo "$$ $box" >"$dir/ci-$pr.pid" || exit 2
-rm -f "$dir/ci-$pr.exit" "$dir/ci-$pr.head" "$dir/ci-$pr.err"
+echo "$$ $box" >"$files.pid" || exit 2
+rm -f "$files.exit" "$files.head" "$files.err"
 flock -u "$lock"
 
 # heads, retried 10 s apart for about a minute.
@@ -200,11 +234,11 @@ else
 fi
 
 flock "$lock"
-read -r pid other <"$dir/ci-$pr.pid"
+read -r pid other <"$files.pid"
 if [ "$pid" = $$ ]; then
-  cat "$err" >"$dir/ci-$pr.err"
-  [ -z "$head" ] || echo "$head" >"$dir/ci-$pr.head"
-  echo "$rc" >"$dir/ci-$pr.exit"
+  cat "$err" >"$files.err"
+  [ -z "$head" ] || echo "$head" >"$files.head"
+  echo "$rc" >"$files.exit"
 elif [ "$other" = "$box" ]; then
   box="" # the newer watch mails this box itself
 fi

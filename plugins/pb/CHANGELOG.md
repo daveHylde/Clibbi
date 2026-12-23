@@ -10,9 +10,21 @@
 - `catch` launches `agents:Explore`, not the built-in `Explore` (#81).
 - CI verdict (`ci-green.sh`, the ready gate, the merge train): skipped and neutral pass, but at least one success is
   required; a pending run is never green, and gh's usage hint shows only when the call fails.
-- `ci-watch.sh` reports for the PR's current head: it names it in `ci-<pr>.head`, starts over when the head moves,
+- `ci-watch.sh` reports for the PR's current head: it names it in `ci-<owner_repo>-<pr>.head`, starts over when the head moves,
   is green only when every check and run has finished, and the newest watch of a PR owns the result.
   `--wait` exits 3 with the reason when the result cannot be used.
+- The ready gate queues the merge with `--match-head-commit`: a head that moved while it judged queues nothing.
+  CI, the change id and the merge all concern that one head.
+- CI green also counts the checks that are not Actions runs (commit statuses, third-party apps) on that head.
+- A push to a queued, approved PR no longer merges on the old approval: the train recomputes the change id, and on a
+  differing or unreadable change takes the PR out (differing: `needs-human` back). Merging `main` alone does nothing.
+- A `needs-human` label you put back yourself ends the stored approval; one the gate or train put back still comes off
+  when the PR is the approved change again.
+- `ci-watch.sh` result, pid and lock files are named per repo and PR; `--wait` exits 3 at once on a result for an
+  older head when no watch is alive.
+- The push guard reads shell words, not regex: it also catches `if`/`while`/`timeout`/`env` prefixes, mutations held
+  in a variable and a second call after another `cd`, and no longer blocks on a `grep` on the next line.
+- `spec-owner` says what to do with a `held` PR.
 - Path holds: a `- hold: <path globs> <reason>` line in herr-nilsson's standing orders makes the ready gate exit 5
   with `held #N` for a PR touching those paths (every PR without a path, or when its files cannot all be listed).
   `--yes` lifts it.

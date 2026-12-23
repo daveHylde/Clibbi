@@ -49,6 +49,8 @@ this skill where they differ:
   - `decide` (exit 3) → it mailed herr-nilsson `decide: merge #<pr>?`; end your turn until `decided: …` arrives.
     Yes → `<gate> --yes <pr>`; anything else → do as it says.
   - `verify` (exit 4) → run your Verify round.
+  - `held` (exit 5) → mail herr-nilsson `stuck: …` with the hold line and end your turn; run the gate again once it
+    says the hold is lifted.
   - `from merge-train (<repo>): pulled #<pr>: <reason>` → the branch is yours again: fix the reason, wait for CI, run
     the gate again. A pull for a missing approval, or "blocked with no check failing or running": look first; what is
     not yours to give is a `waiting:` to herr-nilsson.

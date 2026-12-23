@@ -13,7 +13,7 @@ setup_train() {
 echo "$*" >>"$T/gh.log"
 q=. f=""
 args=("$@")
-for i in "${!args[@]}"; do [ "${args[$i]}" = -q ] && q=${args[$((i + 1))]}; done
+for i in "${!args[@]}"; do [[ ${args[$i]} == @(-q|--jq) ]] && q=${args[$((i + 1))]}; done
 [ "$1 $2" = "pr list" ] && [ -f "$T/gh/fail-list" ] && exit 1
 case "$1 $2" in
   "repo view") f=repo.json ;;
@@ -21,6 +21,8 @@ case "$1 $2" in
   "pr checks") f="checks-$3.json" ;;
   "pr view") f="view-$3.json" ;;
   "run list") f=runs.json ;;
+  "api --paginate") [[ $3 == */pulls/*/files* ]] || exit 0; n=${3#*/pulls/}; f="files-${n%%/*}.json"; [ -f "$T/gh/$f" ] || exit 1 ;;
+  "api graphql") echo 0; exit 0 ;;
   *) exit 0 ;;
 esac
 [ -f "$T/gh/$f" ] && jq -r "$q" "$T/gh/$f"
@@ -416,4 +418,64 @@ test_a_recorded_owner_beats_the_branch_and_an_unclaimed_branch_inbox_is_skipped(
   run_owned --notify overseer
   grep -q '^agent prompt spec4-owner .*pulled #9' "$T/herdr.log" || fail "not sent to owners[9]: $(cat "$T/herdr.log")"
   grep -q '^agent prompt overseer .*pulled #12' "$T/herdr.log" || fail "not sent to --notify: $(cat "$T/herdr.log")"
+}
+
+# change N LINE: PR N's diff; approve N: the user approved it as it is now
+change() { jq -n --arg p "$2" '[{filename: "a", status: "modified", sha: "blob", patch: $p}]' >"$T/gh/files-$1.json"; }
+approve() {
+  mkdir -p "$T/state/merge-train/o_r"
+  T="$T" PATH="$T/bin:$PATH" bash "$REPO/plugins/pb/skills/merge-train/change-id.sh" o/r "$1" "sha$1" >"$T/state/merge-train/o_r/approved-$1"
+}
+at_head() { echo "[$(pr 9 "$1" | jq -c --arg s "$2" '.headRefOid = $s')]" >"$T/gh/prs.json"; }
+approved_and_queued() { setup_train; change 9 '+new'; approve 9; checks 9 pass; at_head CLEAN sha9; run_train; }
+pulled9() { grep -qx 'pr merge 9 --disable-auto' "$T/gh.log"; }
+
+test_a_push_that_changes_an_approved_queued_pr_pulls_it_and_labels_it() {
+  for mss in CLEAN BLOCKED BEHIND; do
+    approved_and_queued
+    pulled9 && fail "pulled the approved change: $OUT"
+    change 9 '+unseen'; at_head "$mss" sha-new
+    run_train
+    pulled9 || fail "$mss: an unseen change stayed queued: $OUT"
+    grep -qx 'pr edit 9 --add-label needs-human' "$T/gh.log" || fail "no label: $(cat "$T/gh.log")"
+    [ -e "$T/state/merge-train/o_r/relabelled-9" ] || fail "the label looks like the user's"
+    grep -q 'pulled #9 .*not the change the user approved' "$T/herdr.log" || fail "not told: $(cat "$T/herdr.log")"
+    grep -q 'update-branch 9' "$T/gh.log" && fail "levelled it"
+    rm -rf "$T/state" "$T/gh.log" "$T/herdr.log"
+  done
+}
+
+test_merging_main_into_an_approved_pr_triggers_nothing() {
+  approved_and_queued
+  change 9 '+new'; at_head CLEAN sha-levelled
+  run_train
+  pulled9 && fail "pulled a levelled PR: $OUT"
+  grep -q 'pr edit' "$T/gh.log" && fail "labelled it"
+  : >"$T/gh.log"
+  run_train
+  grep -q '/files' "$T/gh.log" && fail "read the change again on a head already checked"
+  true
+}
+
+test_an_approved_pr_whose_change_cannot_be_read_is_pulled() {
+  approved_and_queued
+  rm "$T/gh/files-9.json"; at_head CLEAN sha-new
+  run_train
+  pulled9 || fail "left it queued: $OUT"
+  grep -q 'pulled #9 .*change cannot be read' "$T/herdr.log" || fail "not told: $(cat "$T/herdr.log")"
+}
+
+# The real gate queues a PR that merges at once; the train still reports it (#174).
+test_a_pr_the_gate_queued_that_merged_at_once_is_reported() {
+  setup_train; checks 9 pass
+  echo '{"title":"t","url":"u","headRefName":"x","headRefOid":"sha9","labels":[],"closingIssuesReferences":[]}' >"$T/gh/view-9.json"
+  echo '[{"databaseId":1,"workflowName":"ci","status":"completed","conclusion":"success","createdAt":"2026-01-01"}]' >"$T/gh/runs.json"
+  mkdir -p "$T/.claude/herr-nilsson"
+  echo '{"merge_mode":{"mode":"all"}}' >"$T/.claude/herr-nilsson/o_r.decisions.json"
+  OUT=$(T="$T" HOME="$T" PATH="$T/bin:$PATH" XDG_STATE_HOME="$T/state" bash "$REPO/plugins/pb/skills/merge-train/ready-gate.sh" 9 2>&1) ||
+    fail "gate: $OUT"
+  echo '[]' >"$T/gh/prs.json"
+  echo '{"state":"MERGED","headRefName":"x"}' >"$T/gh/view-9.json"
+  run_train
+  expect_eq "$(grep -c 'merged #9' "$T/herdr.log")" 1
 }

@@ -42,4 +42,4 @@ Then follow the gate's instructions. When it names reviewers, give each the prom
 
 ### 4. Act on the findings
 
-Review findings are advisory. Fix each real problem, or dismiss it with a one-line reason. Then end with `TASK DONE`: that re-runs only the check, since this branch's code review is spent. A second `CODE REVIEW` on the branch, or the ship's, also only re-runs the check. The exception: once more than `rereviewLines` (default 150) lines of non-test code changed since the reviewed tree, the gate reviews that follow-up again.
+Review findings are advisory. Fix each real problem, or dismiss it with a one-line reason. Then end with `TASK DONE`: that re-runs only the check, since this branch's code review is spent. A second `CODE REVIEW` on the branch, or the ship's, also only re-runs the check. The exception: once more than `rereviewLines` (default 150) lines of non-test code changed since the reviewed tree, the gate reviews that follow-up again, at `CODE REVIEW`; a passing `TASK DONE` asks you to end with it.

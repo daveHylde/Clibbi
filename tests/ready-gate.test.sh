@@ -19,7 +19,13 @@ case "$1 $2" in
   "pr view") f="view-$3.json" ;;
   "run list") f=runs.json ;;
   "api graphql") cat "$T/gh/threads"; exit 0 ;;
-  "api --paginate") n=${3#*/pulls/}; f="files-${n%%/*}.json"; [ -f "$T/gh/$f" ] || exit 1 ;;
+  "api --paginate")
+    case $3 in
+      */check-runs*) f=check-runs.json; [ -f "$T/gh/$f" ] || exit 0 ;;
+      */status\?*) f=status.json; [ -f "$T/gh/$f" ] || exit 0 ;;
+      *) n=${3#*/pulls/}; f="files-${n%%/*}.json"; [ -f "$T/gh/$f" ] || exit 1 ;;
+    esac ;;
+  "pr merge") [ ! -f "$T/gh/merge-fails" ]; exit ;;
   "issue view") f="issue-$3.json" ;;
   "pr diff") cat "$T/gh/diff-$3" 2>/dev/null; exit 0 ;;
   *) exit 0 ;;
@@ -52,7 +58,7 @@ test_a_green_pr_in_mode_all_is_queued() {
   gate 7
   [ "$CODE" = 0 ] || fail "exit $CODE: $OUT"
   expect_contains "$OUT" "queued #7"
-  grep -qx 'pr merge 7 --squash --auto' "$T/gh.log" || fail "did not queue: $(cat "$T/gh.log")"
+  grep -qx 'pr merge 7 --squash --auto --match-head-commit sha1' "$T/gh.log" || fail "did not queue: $(cat "$T/gh.log")"
 }
 
 test_failing_ci_or_open_threads_are_not_ready() {
@@ -318,7 +324,7 @@ test_an_approved_track_pr_is_queued_past_the_merge_mode() {
   view 7 spec/ABC-22-thing; track_issue ABC-22
   gate --yes 7
   [ "$CODE" = 0 ] || fail "exit $CODE: $OUT"
-  grep -qx 'pr merge 7 --squash --auto' "$T/gh.log" || fail "did not queue: $(cat "$T/gh.log")"
+  grep -qx 'pr merge 7 --squash --auto --match-head-commit sha1' "$T/gh.log" || fail "did not queue: $(cat "$T/gh.log")"
 }
 
 green() { OUT=$(T="$T" PATH="$T/bin:$PATH" bash "$GREEN" "$@" 2>&1); CODE=$?; }
@@ -456,6 +462,7 @@ test_an_approved_pr_under_a_hold_is_still_held() {
   orders '- hold: src/ frozen'
   gate --approved "$ID" 7
   [ "$CODE" = 5 ] || fail "an approval passed a hold ($CODE): $OUT"
+  view 7 # the gate took the label off
   gate 7
   [ "$CODE" = 5 ] || fail "a kept approval passed a hold ($CODE): $OUT"
   queued && fail "queued a held PR"
@@ -497,4 +504,104 @@ test_a_pr_that_is_not_queued_leaves_no_marker() {
   setup_gate; view 7; runs completed/success
   gate 7
   [ ! -e "$T/state/merge-train/o_R/queued-7" ] || fail "marker without a queue: $OUT"
+}
+
+test_the_merge_and_its_ci_are_tied_to_the_judged_head() {
+  ready
+  gate 7
+  [ "$CODE" = 0 ] || fail "exit $CODE: $OUT"
+  grep -qx 'pr merge 7 --squash --auto --match-head-commit sha1' "$T/gh.log" || fail "not tied: $(cat "$T/gh.log")"
+  grep -q '^run list --commit sha1 ' "$T/gh.log" || fail "CI of another head: $(cat "$T/gh.log")"
+  [ "$(grep -c '^pr view' "$T/gh.log")" = 1 ] || fail "read the head twice: $(cat "$T/gh.log")"
+}
+
+test_a_head_that_moved_during_the_run_queues_nothing() {
+  ready; : >"$T/gh/merge-fails"
+  gate 7
+  [ "$CODE" = 2 ] || fail "exit $CODE: $OUT"
+  [ ! -e "$T/state/merge-train/o_R/queued-7" ] || fail "told the train it was queued"
+}
+
+# check_runs APP:STATUS/CONCLUSION ...: the head's check runs; statuses STATE ...: its commit statuses
+check_runs() {
+  local i=0 a b
+  for a in "$@"; do i=$((i + 1)); b=${a#*:}; echo "{\"name\":\"c$i\",\"app\":{\"slug\":\"${a%%:*}\"},\"status\":\"${b%/*}\",\"conclusion\":\"${b#*/}\"}"; done |
+    jq -s '{check_runs: .}' >"$T/gh/check-runs.json"
+}
+statuses() {
+  local i=0 a
+  for a in "$@"; do i=$((i + 1)); echo "{\"context\":\"s$i\",\"state\":\"$a\"}"; done | jq -s '{statuses: .}' >"$T/gh/status.json"
+}
+
+test_ci_green_counts_checks_that_are_no_actions_run() {
+  setup_gate; view 7; runs completed/success
+  for a in other:in_progress/ other:completed/failure other:completed/cancelled; do
+    check_runs "$a"; green 7
+    [ "$CODE" = 1 ] || fail "$a passed ($CODE): $OUT"
+    expect_contains "$OUT" "c1"
+  done
+  rm "$T/gh/check-runs.json"
+  for s in pending failure error; do
+    statuses "$s"; green 7
+    [ "$CODE" = 1 ] || fail "status $s passed ($CODE): $OUT"
+    expect_contains "$OUT" "s1"
+  done
+  statuses success; check_runs other:completed/neutral other:completed/skipped; green 7
+  [ "$CODE" = 0 ] || fail "exit $CODE: $OUT"
+}
+
+test_ci_green_takes_a_third_party_success_as_the_one_success() {
+  setup_gate; view 7; echo '[]' >"$T/gh/runs.json"
+  statuses success; green 7
+  [ "$CODE" = 0 ] || fail "exit $CODE: $OUT"
+  rm "$T/gh/status.json"; check_runs other:completed/skipped; green 7
+  [ "$CODE" = 1 ] || fail "passed with no success ($CODE): $OUT"
+}
+
+test_ci_green_leaves_actions_check_runs_to_the_run_list() {
+  setup_gate; view 7
+  echo '[{"databaseId":1,"workflowName":"ci","status":"completed","conclusion":"cancelled","createdAt":"2026-01-01"},
+    {"databaseId":2,"workflowName":"ci","status":"completed","conclusion":"success","createdAt":"2026-01-02"}]' >"$T/gh/runs.json"
+  check_runs github-actions:completed/cancelled github-actions:completed/success
+  green 7
+  [ "$CODE" = 0 ] || fail "a superseded run turned it red ($CODE): $OUT"
+}
+
+unlabelled() { grep -qx 'pr edit 7 --remove-label needs-human' "$T/gh.log"; }
+
+test_a_needs_human_the_user_put_back_ends_the_stored_approval() {
+  flagged
+  gate --approved "$ID" 7
+  : >"$T/gh.log"
+  gate 7 # the label is on the PR again, and neither the gate nor the train added it
+  [ "$CODE" = 4 ] || fail "exit $CODE: $OUT"
+  unlabelled && fail "stripped the user's label"
+  [ -z "$(stored)" ] || fail "kept the approval"
+  queued && fail "queued"
+  view 7
+  mode none
+  gate 7
+  [ "$CODE" = 3 ] || fail "the ended approval still passed the mode ($CODE): $OUT"
+}
+
+test_a_label_the_gate_put_back_comes_off_when_the_approved_change_is_back() {
+  flagged
+  view 7
+  gate --approved "$ID" 7
+  patch '@@ -1,2 +1,2 @@' ' same' '-old' '+newer'
+  gate 7
+  [ "$CODE" = 4 ] && relabelled || fail "exit $CODE: $OUT"
+  view 7 feat needs-human
+  gate 7 # still another change: the gate's label stays the gate's
+  [ "$CODE" = 4 ] || fail "exit $CODE: $OUT"
+  patch '@@ -1,2 +1,2 @@' ' same' '-old' '+new'
+  : >"$T/gh.log"
+  gate 7
+  [ "$CODE" = 0 ] && unlabelled || fail "exit $CODE: $OUT $(cat "$T/gh.log")"
+}
+
+test_a_wrong_id_on_a_user_labelled_pr_leaves_the_label_the_users() {
+  flagged
+  gate --approved 000000000000 7
+  [ ! -e "$T/state/merge-train/o_R/relabelled-7" ] || fail "claimed the user's label"
 }

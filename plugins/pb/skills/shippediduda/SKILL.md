@@ -100,7 +100,8 @@ scripts) say which checks cover the change.
    The done gate runs the repo's check, then names the reviewers for the branch diff since its fork point. Launch them
    as it says and post their reports side by side. A failing check cannot be dismissed: fix it and end with
    `TASK DONE` until it passes. Review findings are advisory: fix each real one (its own commit) and dismiss the rest
-   with a one-line reason for the report, then end with `TASK DONE` to re-run the check. The review runs once per
+   with a one-line reason for the report, then end with `TASK DONE` to re-run the check. When the gate answers that
+   the follow-up is too large for the review on record, end with `CODE REVIEW` again. The review runs once per
    branch, so when `/code-review` already spent it, `CODE REVIEW` only re-runs the check, unless the follow-up
    since then is large enough to be reviewed again. A NOT VERIFIED result, or the
    gate handing over after its round limit, stops the run with that as the named blocker; nothing is pushed.
@@ -166,8 +167,8 @@ or a subagent where you can; each is one bounded wait, never a polling loop of t
 
 1. **CI.** Green counts only for the PR head (`headRefOid`): right after a push, `gh pr checks` still shows the
    previous commit's runs. herr-nilsson's `ci-watch.sh` handles that in one job: it waits for a run on the new head
-   first, watches the checks, and writes the exit code to `/tmp/ci-<n>.exit` (0 is green) and gh's errors to
-   `/tmp/ci-<n>.err`. A result is for one head: `--wait` exits 3 with the reason when it is not the current one.
+   first, watches the checks, and writes the exit code to `/tmp/ci-<owner_repo>-<n>.exit` (0 is green) and gh's errors to
+   `/tmp/ci-<owner_repo>-<n>.err`. A result is for one head: `--wait` exits 3 with the reason when it is not the current one.
    Start it detached, `env -u HERDR_PANE_ID setsid nohup <skill dir>/../herr-nilsson/ci-watch.sh <n>
    >/dev/null 2>&1 &`, then run `<skill dir>/../herr-nilsson/ci-watch.sh --wait <n> 2400` as a background Bash
    (`run_in_background`); its exit prints the code and gh's errors. Never a sleep or

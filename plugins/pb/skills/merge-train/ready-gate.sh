@@ -4,9 +4,10 @@
 # Run from the repo's checkout. --yes is the user's override of the merge mode and of a hold (tingfinn's `e`); it never
 # passes needs-human or a PR that is not ready. --approved is the user's approval in a verify round, <id> the 12-hex
 # change id that round's `verify` line gave: it passes needs-human and the merge mode, never a hold, and is kept in the
-# merge train's state dir, so later runs need no flag. Once the PR is another change, needs-human is back. One stdout
+# merge train's state dir, so later runs need no flag. Once the PR is another change, needs-human is back. A needs-human
+# the user put back ends the stored approval. One stdout
 # line, its first word the outcome, and an exit code:
-#   0 queued #N      CI green, no unresolved thread, the mode allows it: `gh pr merge <N> --squash --auto` ran
+#   0 queued #N      CI green, no unresolved thread, the mode allows it: `gh pr merge <N> --squash --auto` ran on the judged head
 #   1 not-ready #N   lists the failing, pending or missing CI runs (ci-green.sh) and the unresolved thread count
 #   3 decide #N      mailed herr-nilsson-<repo> `decide: merge #N? …`: mode none, or safe-only and a risky path
 #   4 verify #N      the PR or one of its issues has needs-human, or the PR is not the approved change: run the
@@ -74,17 +75,6 @@ covers() {
   return 1
 }
 
-# change_of: the PR's change id, a hash of its diff without the hunk headers: merging the base branch leaves it alone
-# unless that touched the lines around the PR's own. GitHub sends no patch for a binary or very large file, whose blob
-# counts instead. A list cut at GitHub's 3000 files cannot vouch for the rest, so the head commit counts too.
-change_of() {
-  local list
-  list=$(gh api --paginate "repos/$repo/pulls/$pr/files?per_page=100" --jq '.[] | [.filename, .previous_filename, .status,
-    (if .patch then [.patch | split("\n")[] | select(startswith("@@") | not)] else .sha end)] | tojson') || return 1
-  [ "$(grep -c . <<<"$list")" -lt 3000 ] || list+=$(jq -r .headRefOid <<<"$view")
-  sha256sum <<<"$list" | cut -c1-12
-}
-
 repo=$(gh repo view --json nameWithOwner -q .nameWithOwner) && [ -n "$repo" ] || { echo "not a GitHub repo checkout" >&2; exit 2; }
 # gh writes a usage hint on stderr when an agent calls `gh pr view`: shown only when the call fails.
 errors=$(mktemp) || exit 2
@@ -96,27 +86,40 @@ labelled=$(jq -r 'if any(.labels[]; .name == "needs-human") then 1 else empty en
 board="$HOME/.claude/herr-nilsson/${repo//\//_}"
 decisions=$board.decisions.json
 
+head=$(jq -r .headRefOid <<<"$view")
+change_of() { "$here/change-id.sh" "$repo" "$pr" "$head"; }
+
 # An approval outlives this run, a hold, a red check and a pull from the train. The train pulls a labelled PR, so the
-# label follows the approval: off while the PR is the approved change, back on once it is not.
+# label follows the approval: off while the PR is the approved change, back on once it is not. relabelled-<pr> marks a
+# label the gate or the train put back; any other needs-human is the user's and ends a stored approval.
 state="${XDG_STATE_HOME:-$HOME/.local/state}/merge-train/${repo//\//_}"
-approval=$state/approved-$pr
+approval=$state/approved-$pr ours=$state/relabelled-$pr
+[ -n "$labelled" ] || rm -f "$ours"
+if [ -z "$approved" ] && [ -n "$labelled" ] && [ -e "$approval" ] && [ ! -e "$ours" ]; then
+  rm -f "$approval" || { echo "cannot drop #$pr's approval" >&2; exit 2; }
+fi
 change="" altered=""
 if [ -n "$approved" ] || [ -e "$approval" ]; then
   change=$(change_of) || { echo "cannot read #$pr's change" >&2; exit 2; }
   [ -n "$approved" ] || approved=$(cat "$approval") || { echo "cannot read #$pr's approval" >&2; exit 2; }
   if [ "$change" = "$approved" ]; then
     { mkdir -p "$state" && echo "$change" >"$approval"; } || { echo "cannot record #$pr's approval" >&2; exit 2; }
-    [ -z "$labelled" ] || gh pr edit "$pr" --remove-label needs-human >/dev/null ||
-      { echo "cannot take needs-human off #$pr" >&2; exit 2; }
+    if [ -n "$labelled" ]; then
+      # Marked first: should the removal fail, the next run still knows the label may come off.
+      { : >"$ours" && gh pr edit "$pr" --remove-label needs-human >/dev/null; } ||
+        { echo "cannot take needs-human off #$pr" >&2; exit 2; }
+      rm -f "$ours"
+    fi
   else
     approved="" altered=1
+    [ -n "$labelled" ] || { mkdir -p "$state" && : >"$ours"; } || { echo "cannot record #$pr's label" >&2; exit 2; }
     gh pr edit "$pr" --add-label needs-human >/dev/null || { echo "cannot label #$pr needs-human" >&2; exit 2; }
   fi
 fi
 
 # Ready: CI green (ci-green.sh's rule) and no unresolved review thread.
 missing=()
-ci=$("$here/ci-green.sh" "$pr" 2>&1)
+ci=$("$here/ci-green.sh" "$pr" "$head" 2>&1)
 case $? in
   0) ;;
   2) echo "${ci//$'\n'/, }" >&2; exit 2 ;; # gh failed: no verdict on CI
@@ -208,7 +211,9 @@ if [ -n "$ask" ]; then
   exit 3
 fi
 
-gh pr merge "$pr" --squash --auto >/dev/null || { echo "gh pr merge $pr --squash --auto failed" >&2; exit 2; }
+# --match-head-commit: a head that moved since it was judged queues nothing.
+gh pr merge "$pr" --squash --auto --match-head-commit "$head" >/dev/null ||
+  { echo "gh pr merge $pr --squash --auto failed (head $head judged)" >&2; exit 2; }
 # A green PR can merge before the train's next poll: this marker makes the train track it, and so report the merge.
 { mkdir -p "$state" && : >"$state/queued-$pr"; } || echo "cannot tell the merge train about #$pr: its merge may go unreported" >&2
 echo "queued #$pr: auto-merge on; the merge train lands it"
