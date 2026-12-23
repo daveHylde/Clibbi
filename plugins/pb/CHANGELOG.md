@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.39.0 - 2026-12-23
+## 0.40.0 - 2026-12-23
 
 - wizard: `wizard/wizard.sh` opens a wizard in its own herdr tab (a Sonnet session, the plan view and a shell) from a
   brief and a plan. Its hook records the user's approval of the plan in the question dialog, tied to the plan's exact
@@ -14,6 +14,11 @@
   re-runs the last done step's verify, and `wait <step id>` waits again for a step whose wait was lost.
 - wizard: every skill uses this wizard and the template script is gone: the `wizard` skill (numbered steps outside
   herdr), `spec-owner`'s verify wizard (`verdict: approve` or `verdict: reject: <notes>`) and user steps, `herr-nilsson`.
+
+## 0.39.0 - 2026-12-23
+
+- `herr-nilsson` starts and reads tingfinn with `--attention`, so the board's Waiting on you shows every session of
+  the repo that waits for the user. Needs tingfinn 1.3.0.
 
 ## 0.38.0 - 2026-12-23
 

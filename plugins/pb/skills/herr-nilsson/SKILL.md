@@ -164,10 +164,10 @@ In the repo's workspace `<ws>`, your pane sits in the **first tab**, labelled `h
    ```bash
    tf=$(herdr pane split "$HERDR_PANE_ID" --direction right --ratio 0.5 --cwd <checkout> --no-focus | jq -r .result.pane.pane_id)
    herdr pane rename "$tf" tingfinn
-   herdr pane run "$tf" "<dash> --decisions ~/.claude/herr-nilsson/<owner_repo>.decisions.json --sessions ~/.claude/herr-nilsson/<owner_repo>.sessions.json --train <merge-train skill dir>/merge-train.sh --capacity <skill dir>/capacity.sh --dispatch <skill dir>/dispatch.sh"
+   herdr pane run "$tf" "<dash> --decisions ~/.claude/herr-nilsson/<owner_repo>.decisions.json --sessions ~/.claude/herr-nilsson/<owner_repo>.sessions.json --train <merge-train skill dir>/merge-train.sh --capacity <skill dir>/capacity.sh --dispatch <skill dir>/dispatch.sh --attention <skill dir>/../../bin/attention"
    ```
 
-   A pane labelled `dashboard` or `lille-gubben`, one running `nilsson-dash` (the old layout), or a tingfinn without `--dispatch` → quit it first (`herdr pane send-keys <pane> ctrl+c`, which quits without asking while PRs are queued; the train stops with it and restarts with the new tingfinn, and queued PRs stay queued), close the pane (`herdr pane close <pane>`), then run the block above.
+   A pane labelled `dashboard` or `lille-gubben`, one running `nilsson-dash` (the old layout), or a tingfinn without `--dispatch` or `--attention` → quit it first (`herdr pane send-keys <pane> ctrl+c`, which quits without asking while PRs are queued; the train stops with it and restarts with the new tingfinn, and queued PRs stay queued), close the pane (`herdr pane close <pane>`), then run the block above.
 
 **The work tab.** Every other tab is one working session's: a spec session, an implementation session, an adopted session. Its local env runs as panes split off that tab. Its wizard (a verify wizard too) runs in a tab of its own, `wizard:<slug>`, which is that session's: never adopt it. The session closes its tabs when its work is done. A pane in a tab of its own that belongs to a session's work stays where it is; only your own tab is kept to two panes.
 
@@ -180,7 +180,7 @@ Everything you know lives on disk; read it, never rely on memory of it. All four
 - **The sessions file** `<owner_repo>.sessions.json`: the implementation and spec sessions and who owns each PR. The dispatcher alone writes it; you read it.
 - **The standing orders** `<owner_repo>.orders.md` (Standing orders).
 
-The board, both JSON files plus herdr, the tracker, GitHub's PRs and the train, is `<dash> snapshot --decisions ~/.claude/herr-nilsson/<owner_repo>.decisions.json --sessions ~/.claude/herr-nilsson/<owner_repo>.sessions.json`: read it before you answer the user about the work.
+The board, both JSON files plus herdr, the tracker, GitHub's PRs and the train, is `<dash> snapshot --decisions ~/.claude/herr-nilsson/<owner_repo>.decisions.json --sessions ~/.claude/herr-nilsson/<owner_repo>.sessions.json --attention <skill dir>/../../bin/attention`: read it before you answer the user about the work.
 
 **Compaction.** You have no handoff threshold: a long run compacts. A compaction may drop this skill's text from your context: after one, pb's hook tells you to re-read this file and the ledger; do that before anything else, and keep the `<mail> wait herr-nilsson-<repo>` running.
 
