@@ -15,8 +15,8 @@ import (
 )
 
 // The screen's own layout, apart from the snapshot's Markdown: a stats
-// dashboard of cards at the top (capacity, merge mode, merge train, work), tabs
-// as one line each, and plan lines with their trailing references dimmed.
+// dashboard of cards at the top (capacity, merge mode, merge train) and one line
+// for each session off the board.
 
 const (
 	cardMin = 22 // narrowest card; fewer columns below this
@@ -35,7 +35,7 @@ func (m *Model) dashRows(b *ovBuilder) {
 	if c := m.modeCard(); c != nil {
 		cards = append(cards, c)
 	}
-	cards = append(cards, m.trainCard(), m.workCard())
+	cards = append(cards, m.trainCard())
 	b.rows = append(b.rows, ovRow{key: "dash", lines: layoutCards(cards, b.w)})
 }
 
@@ -321,55 +321,6 @@ func (m *Model) trainCard() []string {
 	return lines
 }
 
-// workCard counts the tabs by agent state and the open PRs by their mark.
-func (m *Model) workCard() []string {
-	lines := []string{cardTitle("work", "")}
-	counts := map[string]int{}
-	for _, tabs := range m.ov.tabs {
-		for _, t := range tabs {
-			counts[t.Status]++
-		}
-	}
-	var tabParts []string
-	for _, s := range []string{"blocked", "working", "idle", "done"} {
-		if n := counts[s]; n > 0 {
-			g := agentGlyph(s)
-			tabParts = append(tabParts, g.st.Render(fmt.Sprintf("%s %d %s", g.mark, n, s)))
-		}
-	}
-	if len(tabParts) == 0 {
-		tabParts = []string{dim.Render("no agents")}
-	}
-	lines = append(lines, strings.Join(tabParts, "  "))
-	switch {
-	case m.ov.prs == nil:
-		lines = append(lines, dim.Render("PRs loading…"))
-	case len(m.ov.prs) == 0:
-		lines = append(lines, dim.Render("no open PRs"))
-	default:
-		var order []string
-		marks := map[string]glyph{}
-		n := map[string]int{}
-		for _, p := range m.ov.prs {
-			g := prGlyph(p, p.AutoMerge || m.onTrain(p.Number))
-			if n[g.mark] == 0 {
-				order = append(order, g.mark)
-				marks[g.mark] = g
-			}
-			n[g.mark]++
-		}
-		parts := []string{fmt.Sprintf("%d PRs", len(m.ov.prs))}
-		for _, mk := range order {
-			parts = append(parts, marks[mk].st.Render(fmt.Sprintf("%s%d", mk, n[mk])))
-		}
-		lines = append(lines, strings.Join(parts, " "))
-	}
-	if d := m.ov.doc; d != nil && len(d.Plan) > 0 {
-		lines = append(lines, dim.Render(plural(len(d.Plan), "step")+" planned"))
-	}
-	return lines
-}
-
 // tabLine adds a tab as one line: its mark, place and label, then the kid's
 // title dimmed. The kid's state, PR and next step are the snapshot's.
 func (b *ovBuilder) tabLine(r ovRow, g glyph, place string, k *nilsson.Kid) {
@@ -401,100 +352,4 @@ func kidDesc(k *nilsson.Kid) string {
 		t = strings.TrimSpace("spec: " + t)
 	}
 	return t
-}
-
-// planLine adds a plan step: its number and prose, the trailing parenthesised
-// references dimmed.
-func (b *ovBuilder) planLine(key string, i int, p nilsson.Plan) {
-	item := clean1(p.Item)
-	cut := refsStart(item)
-	body, refs := strings.TrimRight(item[:cut], " "), item[cut:]
-	if len(p.ParallelWith) > 0 {
-		refs = strings.TrimSpace(refs + " (parallel with " + strings.Join(p.ParallelWith, ", ") + ")")
-	}
-	n := fmt.Sprintf("%d. ", i+1)
-	segs := []seg{{n, doneSt}, {body, plain}}
-	if refs != "" {
-		segs = append(segs, seg{" " + clean1(refs), dim})
-	}
-	b.rows = append(b.rows, ovRow{key: key, lines: wrapSegs(segs, b.w, strings.Repeat(" ", len(n)))})
-}
-
-// refsStart is where s's trailing parenthesised groups begin; len(s) when it
-// has none, and 0 never: a step that is all references stays as it is.
-func refsStart(s string) int {
-	end := len(strings.TrimRight(s, " "))
-	cut := len(s)
-	for end > 0 && s[end-1] == ')' {
-		depth, open := 0, -1
-		for j := end - 1; j >= 0; j-- {
-			switch s[j] {
-			case ')':
-				depth++
-			case '(':
-				depth--
-			}
-			if depth == 0 {
-				open = j
-				break
-			}
-		}
-		if open <= 0 {
-			break
-		}
-		cut = open
-		end = len(strings.TrimRight(s[:open], " "))
-	}
-	return cut
-}
-
-type seg struct {
-	text string
-	st   lipgloss.Style
-}
-
-// wrapSegs wraps the segments' text to w columns, rest indenting the lines
-// after the first, each piece keeping its segment's style on every line.
-func wrapSegs(segs []seg, w int, rest string) []string {
-	var full strings.Builder
-	var ends []int
-	for _, s := range segs {
-		full.WriteString(s.text)
-		ends = append(ends, full.Len())
-	}
-	text := full.String()
-	ww := max(4, w-len(rest))
-	var out []string
-	pos := 0
-	for i, l := range strings.Split(ansi.Wrap(text, ww, ""), "\n") {
-		at := strings.Index(text[pos:], l)
-		if at < 0 {
-			at = 0
-		}
-		start := pos + at
-		pos = start + len(l)
-		var b strings.Builder
-		if i > 0 {
-			b.WriteString(rest)
-		}
-		from := start
-		for k, e := range ends {
-			if e <= from || from >= pos {
-				continue
-			}
-			to := min(e, pos)
-			b.WriteString(segs[k].st.Render(text[from:to]))
-			from = to
-		}
-		out = append(out, b.String())
-	}
-	return out
-}
-
-// plural is n and noun, with an s unless n is 1.
-func plural(n int, noun string) string {
-	if n == 1 {
-		return "1 " + noun
-	}
-	return fmt.Sprintf("%d %ss", n, noun)
 }

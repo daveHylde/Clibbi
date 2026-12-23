@@ -12,6 +12,7 @@ import (
 
 	"github.com/daveHylde/Clibbi/plugins/tingfinn/internal/gh"
 	"github.com/daveHylde/Clibbi/plugins/tingfinn/internal/nilsson"
+	"github.com/daveHylde/Clibbi/plugins/tingfinn/internal/tracker"
 )
 
 // The board: one repo at a glance. Its two curated files give what only their
@@ -47,8 +48,11 @@ type ovState struct {
 	herdrErr map[string]string        // by machine label; "machines" = the machine list
 	prs      []gh.OpenPR
 	prsErr   string
-	triage   []gh.TriageIssue
-	slowAt   time.Time // last GitHub/remote load started
+	issues   []tracker.Issue // the open issues as last read; nil until then
+	warning  string          // what that read lacked (no project, no scope)
+	issueErr string
+	closed   []tracker.Issue // those closed within closedWindow
+	slowAt   time.Time       // last GitHub/remote load started
 
 	ticks                         int
 	busyLocal, busyRemote, busyGH bool
@@ -66,7 +70,7 @@ type ovRow struct {
 	machine string           // the kid's machine
 	pr      int              // PR row
 	queued  bool             // the PR is queued: auto-merge on or in the train's queue
-	issue   int              // issue row
+	issue   tracker.Ref      // the issue of a board row
 	wait    *nilsson.Waiting // waiting-on-you row
 	head    bool             // a section header
 }
@@ -112,7 +116,8 @@ func (m *Model) ovFiles(force bool) bool {
 // other machines plus GitHub (slow). A load still running is not doubled.
 func (m *Model) ovLoad(local, slow bool) tea.Cmd {
 	var cmds []tea.Cmd
-	h, repo, c := m.herdr, m.repo, m.c
+	h, repo, c, src := m.herdr, m.repo, m.c, m.src
+	since := m.now().Add(-closedWindow)
 	if local && !m.ov.busyLocal {
 		m.ov.busyLocal = true
 		cmds = append(cmds, func() tea.Msg {
@@ -170,7 +175,8 @@ func (m *Model) ovLoad(local, slow bool) tea.Cmd {
 			cx, cancel := ctx()
 			defer cancel()
 			prs, err := c.OpenPRs(cx)
-			tri, terr := c.TriageIssues(cx)
+			issues, warning, ierr := src.List(cx, "")
+			closed, cerr := src.Closed(cx, since)
 			return applyMsg(func(m *Model) tea.Cmd {
 				m.ov.busyGH = false
 				m.ov.prsErr = ""
@@ -179,8 +185,17 @@ func (m *Model) ovLoad(local, slow bool) tea.Cmd {
 				} else {
 					m.ov.prs = prs
 				}
-				if terr == nil {
-					m.ov.triage = tri
+				// A failed read keeps what the last one showed.
+				m.ov.issueErr = ""
+				if ierr != nil {
+					m.ov.issueErr = oneLine(ierr.Error())
+				} else {
+					m.ov.issues, m.ov.warning = issues, warning
+				}
+				if cerr != nil {
+					m.ov.issueErr = oneLine(cerr.Error())
+				} else {
+					m.ov.closed = closed
 				}
 				m.ovRebuild()
 				return nil
@@ -344,33 +359,6 @@ func wrapLines(s string, w int, first, rest string, st lipgloss.Style) []string 
 func (m *Model) ovRows(w int, snap bool) []ovRow {
 	b := &ovBuilder{w: w}
 	d := m.ov.doc
-	kidByAgent := map[string]nilsson.Kid{}
-	kidIssue := map[int]bool{}
-	if d != nil {
-		for _, k := range d.Kids {
-			kidByAgent[strings.ToLower(k.Name)] = k
-			if k.Issue != 0 {
-				kidIssue[k.Issue] = true
-			}
-		}
-	}
-	findTab := func(machine, label string) *nilsson.Tab {
-		for _, t := range m.ov.tabs[machine] {
-			if strings.EqualFold(t.Label, label) {
-				return &t
-			}
-		}
-		// pi renames a tab after its session title: fall back to the agent name in it
-		for _, t := range m.ov.tabs[machine] {
-			for _, a := range t.Agents {
-				if strings.EqualFold(a, label) {
-					return &t
-				}
-			}
-		}
-		return nil
-	}
-
 	// 0. Capacity; on the screen, the dashboard
 	if snap {
 		m.capacityRows(b)
@@ -422,7 +410,7 @@ func (m *Model) ovRows(w int, snap bool) []ovRow {
 		}
 		for i := range waiting {
 			wt := waiting[i]
-			t := findTab(wt.Machine, wt.Tab)
+			t := m.findTab(wt.Machine, wt.Tab)
 			place := wt.Tab
 			if t != nil {
 				place = fmt.Sprintf("[%d] %s", t.Pos, t.Label)
@@ -444,8 +432,42 @@ func (m *Model) ovRows(w int, snap bool) []ovRow {
 		}
 	}
 
-	// 2b. Upcoming: not actionable yet, so not Waiting.
-	if d != nil && len(d.Upcoming) > 0 {
+	// 3. The issues, grouped by priority, then what belongs to none of them
+	m.boardRows(b, snap)
+
+	// Plan and upcoming items are the snapshot's until the board shows them.
+	if snap {
+		m.aheadRows(b)
+		m.trainRows(b)
+	}
+	return b.rows
+}
+
+// findTab is the tab on machine labelled label, else running an agent called it
+// (pi renames a tab after its session title); nil when none is.
+func (m *Model) findTab(machine, label string) *nilsson.Tab {
+	for _, t := range m.ov.tabs[machine] {
+		if strings.EqualFold(t.Label, label) {
+			return &t
+		}
+	}
+	for _, t := range m.ov.tabs[machine] {
+		for _, a := range t.Agents {
+			if strings.EqualFold(a, label) {
+				return &t
+			}
+		}
+	}
+	return nil
+}
+
+// aheadRows lists the upcoming items and the plan's steps in full.
+func (m *Model) aheadRows(b *ovBuilder) {
+	d := m.ov.doc
+	if d == nil {
+		return
+	}
+	if len(d.Upcoming) > 0 {
 		b.head("Upcoming")
 		for i, u := range d.Upcoming {
 			s := u.What
@@ -455,124 +477,9 @@ func (m *Model) ovRows(w int, snap bool) []ovRow {
 			b.line(fmt.Sprintf("upcoming:%d", i), s, plain)
 		}
 	}
-
-	// 3. Tabs
-	b.head("Tabs")
-	errKeys := make([]string, 0, len(m.ov.herdrErr))
-	for k := range m.ov.herdrErr {
-		errKeys = append(errKeys, k)
-	}
-	sort.Strings(errKeys)
-	for _, k := range errKeys {
-		e := m.ov.herdrErr[k]
-		if k != "" {
-			e = k + ": " + e
-		}
-		b.line("herdr-err:"+k, e, errSt)
-	}
-	machines := []string{""}
-	for mc := range m.ov.tabs {
-		if mc != "" {
-			machines = append(machines, mc)
-		}
-	}
-	sort.Strings(machines[1:])
-	seenKid := map[string]bool{}
-	nTabs := 0
-	for _, mc := range machines {
-		for _, t := range m.ov.tabs[mc] {
-			nTabs++
-			t := t
-			text := fmt.Sprintf("[%d] %s", t.Pos, t.Label)
-			if mc != "" {
-				text = mc + " " + text
-			}
-			place := text
-			if t.Status != "" {
-				text += " · " + t.Status
-			}
-			r := ovRow{key: "tab:" + mc + ":" + t.ID, tab: &t, machine: mc}
-			var note string
-			var kid *nilsson.Kid
-			for _, a := range t.Agents {
-				r.agent = a
-				if k, ok := kidByAgent[strings.ToLower(a)]; ok {
-					seenKid[strings.ToLower(a)] = true
-					text += " · " + kidLine(k)
-					note = kidNote(k)
-					kid = &k
-				}
-			}
-			// A tab left open after its session finished or its agent exited.
-			var stale string
-			if kid != nil && (kid.State == "gone" || kid.State == "done") {
-				stale = " · finished, close the tab"
-			} else if _, ok := kidByAgent[strings.ToLower(t.Label)]; ok && len(t.Agents) == 0 {
-				stale = " · agent gone"
-			}
-			text, place = text+stale, place+stale
-			if snap {
-				b.iconItem(r, agentGlyph(t.Status), text, note)
-			} else {
-				b.tabLine(r, agentGlyph(t.Status), place, kid)
-			}
-		}
-	}
-	if d != nil {
-		for _, k := range d.Kids {
-			if seenKid[strings.ToLower(k.Name)] {
-				continue
-			}
-			nTabs++
-			text := k.Name + " (no tab"
-			if k.Machine != "" {
-				text += " on " + k.Machine
-			}
-			r := ovRow{key: "kid:" + k.Name, agent: k.Name, machine: k.Machine}
-			if snap {
-				b.iconItem(r, agentGlyph("unknown"), text+") · "+kidLine(k), kidNote(k))
-			} else {
-				b.tabLine(r, agentGlyph("unknown"), text+")", &k)
-			}
-		}
-	}
-	if nTabs == 0 && len(m.ov.herdrErr) == 0 {
-		b.line("tabs-none", "no herdr workspace for this repo", dim)
-	}
-
-	// 4. Open PRs
-	b.head("Open PRs")
-	switch {
-	case m.ov.prsErr != "":
-		b.line("prs-err", m.ov.prsErr, errSt)
-	case m.ov.prs == nil:
-		b.line("prs-wait", "loading…", dim)
-	case len(m.ov.prs) == 0:
-		b.line("prs-none", "no open PRs", dim)
-	}
-	for _, p := range m.ov.prs {
-		queued := p.AutoMerge || m.onTrain(p.Number)
-		g, states := prGlyph(p, queued), prStates(p, queued)
-		held := p.HasLabel(gh.NeedsHuman)
-		switch owner := m.prOwner(p.Number, queued, held); {
-		case d == nil:
-		case owner == "":
-			g, states = glyph{"!", errSt}, append([]string{"dangling: no owner"}, states...)
-		default:
-			states = append(states, "owner "+owner)
-		}
-		b.oneLine(ovRow{key: fmt.Sprintf("pr:%d", p.Number), pr: p.Number, queued: queued}, g,
-			fmt.Sprintf("#%d %s (%s) · %s", p.Number, p.Title, p.Author, strings.Join(states, ", ")))
-	}
-
-	// 5. Plan ahead
-	if d != nil && len(d.Plan) > 0 {
+	if len(d.Plan) > 0 {
 		b.head("Plan ahead")
 		for i, p := range d.Plan {
-			if !snap {
-				b.planLine(fmt.Sprintf("plan:%d", i), i, p)
-				continue
-			}
 			s := fmt.Sprintf("%d. %s", i+1, p.Item)
 			if len(p.ParallelWith) > 0 {
 				s += " (parallel with " + strings.Join(p.ParallelWith, ", ") + ")"
@@ -580,26 +487,6 @@ func (m *Model) ovRows(w int, snap bool) []ovRow {
 			b.line(fmt.Sprintf("plan:%d", i), s, plain)
 		}
 	}
-
-	// 6. Merge train; on the screen, the dashboard
-	if snap {
-		m.trainRows(b)
-	}
-
-	// 7. Needs triage
-	var tri []gh.TriageIssue
-	for _, x := range m.ov.triage {
-		if !kidIssue[x.Number] {
-			tri = append(tri, x)
-		}
-	}
-	if len(tri) > 0 {
-		b.head("Needs triage · herr-nilsson puts these to you")
-		for _, x := range tri {
-			b.item(ovRow{key: fmt.Sprintf("issue:%d", x.Number), issue: x.Number}, fmt.Sprintf("#%d %s", x.Number, x.Title))
-		}
-	}
-	return b.rows
 }
 
 type liveWait struct {

@@ -37,6 +37,7 @@ const autowrapOff = "\x1b[?7l"
 // Model is the root bubbletea model.
 type Model struct {
 	c     *gh.Client
+	src   Source // where the board's issues come from
 	repo  string
 	herdr nilsson.Herdr
 	w, h  int
@@ -65,7 +66,7 @@ type Model struct {
 // New returns the dashboard for repo ("owner/name") reading herr-nilsson's
 // decisions file and the dispatcher's sessions file at those paths ("" = none).
 func New(c *gh.Client, repo, decisions, sessions string) *Model {
-	return &Model{c: c, repo: repo, herdr: nilsson.Herdr{Run: nilsson.ExecHerdr}, ov: ovState{decisions: decisions, sessions: sessions}, w: 80, h: 24, cur: -1,
+	return &Model{c: c, src: c, repo: repo, herdr: nilsson.Herdr{Run: nilsson.ExecHerdr}, ov: ovState{decisions: decisions, sessions: sessions}, w: 80, h: 24, cur: -1,
 		Remind: DefaultRemind, now: time.Now, capacity: Capacity}
 }
 
@@ -356,11 +357,16 @@ func (m *Model) ovEnter() tea.Cmd {
 			}
 			return statusMsg{text: "focused " + id}
 		}
-	case r.pr != 0 || r.issue != 0:
-		c, n := m.c, r.pr
-		if n == 0 {
-			n = r.issue
+	case r.pr != 0 || r.issue != "":
+		// The row's issue, else its PR; a Track key has no number to browse.
+		n, ok := r.issue.Number()
+		if !ok {
+			n = r.pr
 		}
+		if n == 0 {
+			return nil
+		}
+		c := m.c
 		return func() tea.Msg {
 			cx, cancel := ctx()
 			defer cancel()

@@ -79,12 +79,14 @@ type OpenPR struct {
 	ChecksState    string // pass, fail, pending or ""
 	OpenThreads    int    // unresolved review threads
 	Labels         []string
+	Closes         []int // this repo's issues merging it closes
 }
 
 const openPRsQuery = `query($owner:String!,$name:String!){repository(owner:$owner,name:$name){` +
 	`pullRequests(first:100,states:[OPEN],orderBy:{field:CREATED_AT,direction:ASC}){nodes{` +
 	`number title isDraft author{login} headRefName reviewDecision mergeStateStatus autoMergeRequest{enabledAt} ` +
-	`commits(last:1){nodes{commit{statusCheckRollup{state}}}} reviewThreads(first:100){nodes{isResolved}} labels(first:20){nodes{name}}}}}}`
+	`commits(last:1){nodes{commit{statusCheckRollup{state}}}} reviewThreads(first:100){nodes{isResolved}} labels(first:20){nodes{name}} ` +
+	`closingIssuesReferences(first:20){nodes{number repository{nameWithOwner}}}}}}}`
 
 // NeedsHuman is the flag label for work agents implement and a human verifies
 // before it merges.
@@ -137,6 +139,9 @@ func (c *Client) OpenPRs(ctx context.Context) ([]OpenPR, error) {
 							Name string `json:"name"`
 						} `json:"nodes"`
 					} `json:"labels"`
+					ClosingIssuesReferences struct {
+						Nodes []linked `json:"nodes"`
+					} `json:"closingIssuesReferences"`
 				} `json:"nodes"`
 			} `json:"pullRequests"`
 		} `json:"repository"`
@@ -160,6 +165,11 @@ func (c *Client) OpenPRs(ctx context.Context) ([]OpenPR, error) {
 		}
 		for _, l := range n.Labels.Nodes {
 			p.Labels = append(p.Labels, l.Name)
+		}
+		for _, l := range n.ClosingIssuesReferences.Nodes {
+			if c.here(l.Repository) {
+				p.Closes = append(p.Closes, l.Number)
+			}
 		}
 		out = append(out, p)
 	}
@@ -213,25 +223,6 @@ func rollupState(s string) string {
 		return "pending"
 	}
 	return ""
-}
-
-// TriageIssue is an open issue labelled needs-triage.
-type TriageIssue struct {
-	Number int    `json:"number"`
-	Title  string `json:"title"`
-}
-
-// TriageIssues lists up to 100 open issues labelled needs-triage.
-func (c *Client) TriageIssues(ctx context.Context) ([]TriageIssue, error) {
-	b, err := c.run(ctx, "issue", "list", "--state", "open", "--label", "needs-triage", "--limit", "100", "--json", "number,title")
-	if err != nil {
-		return nil, err
-	}
-	out := []TriageIssue{}
-	if err := json.Unmarshal(b, &out); err != nil {
-		return nil, fmt.Errorf("gh issue list: parse: %w", err)
-	}
-	return out, nil
 }
 
 // PRDisableAutoMerge turns auto-merge off for PR n, which takes it off a merge train.

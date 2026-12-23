@@ -101,9 +101,12 @@ func overviewTest(t *testing.T) (*Model, *fakeRunner, *fakeHerdr) {
 		t.Fatal(err)
 	}
 	f := &fakeRunner{canned: map[string]string{
-		"api graphql -f query=query($owner:String!,$name:String!){repository(owner:$owner,name:$name){pullRequests(first:100,states:[OPEN]": openPRsJSON,
-		"issue list --state open --label needs-triage": `[{"number":9,"title":"Untriaged thing"}]`,
+		prsPrefix:    openPRsJSON,
+		closedPrefix: closedJSON(0, 0),
 	}}
+	fakeBoard(f,
+		boardIssue{n: 5, title: "Overview tab", status: "In progress", priority: "High"},
+		boardIssue{n: 9, title: "Untriaged thing", label: "needs-triage"})
 	h := &fakeHerdr{}
 	m := New(gh.New(f, "o/r"), "o/r", dp, sp)
 	m.herdr = nilsson.Herdr{Run: h.run}
@@ -118,12 +121,10 @@ func TestDashSections(t *testing.T) {
 	for _, want := range []string{
 		"MERGE MODE", "■ safe-only", "queues low-risk only", "set 2026-12-18",
 		"MERGE TRAIN  ● running", "⇶ 1 queued · next #42", "✔ merged #40 · now",
-		"WORK", "● 1 working  ○ 1 idle", "3 PRs ⇶1 ✘1 ✔1", "1 step planned",
 		"▶ Waiting on you · 1", "▶ [2] kid-a: approve the schema",
-		"Tabs", "○ [1] herr-nilsson-r\n", "● [2] kid-a · Overview tab\n",
-		"Open PRs", "⇶ #42 Add feature (erin) · behind main, queued",
-		"✘ #43 Fix bug (bob) · CI failing, 1 open threads",
-		"Plan ahead", "1. actions (parallel with docs)",
+		"HIGH · 1", "#5 Overview tab     in progress  ● working [2]  #43 ✘",
+		"Off board", "○ [1] herr-nilsson-r\n",
+		"⇶ #42 Add feature (erin) · behind main, queued",
 		"Needs triage · herr-nilsson puts these to you", "#9 Untriaged thing",
 	} {
 		if !strings.Contains(s, want) {
@@ -216,7 +217,7 @@ func TestDashWithoutNilsson(t *testing.T) {
 	if strings.Contains(s, "Waiting on you") {
 		t.Errorf("nilsson section without its file:\n%s", s)
 	}
-	for _, want := range []string{"Tabs", "Open PRs", "no open PRs", "MERGE TRAIN  ○ never run"} {
+	for _, want := range []string{"Off board", "[2] kid-a", "no open issues", "no open PRs", "MERGE TRAIN  ○ never run"} {
 		if !strings.Contains(s, want) {
 			t.Errorf("missing %q:\n%s", want, s)
 		}
@@ -317,7 +318,7 @@ func TestDashEnqueueRunsTheGate(t *testing.T) {
 	m, _, h := overviewTest(t)
 	gate, log := fakeGate(t, "queued #43: CI green, no open threads", 0)
 	m.ReadyGate = gate
-	selectRow(t, m, "#43 Fix bug")
+	selectRow(t, m, "#5 Overview tab")
 	key(t, m, "e")
 	if !confirming(m) {
 		t.Fatal("enqueue did not ask")
@@ -334,7 +335,7 @@ func TestDashEnqueueRunsTheGate(t *testing.T) {
 	}
 
 	m.ReadyGate, _ = fakeGate(t, "not-ready #43: CI: build failing; 1 unresolved review threads", 1)
-	selectRow(t, m, "#43 Fix bug")
+	selectRow(t, m, "#5 Overview tab")
 	key(t, m, "e")
 	key(t, m, "y")
 	if !m.statusErr || m.status != "not-ready #43: CI: build failing; 1 unresolved review threads" {
@@ -342,7 +343,7 @@ func TestDashEnqueueRunsTheGate(t *testing.T) {
 	}
 
 	m.ReadyGate, _ = fakeGate(t, "", 2)
-	selectRow(t, m, "#43 Fix bug")
+	selectRow(t, m, "#5 Overview tab")
 	key(t, m, "e")
 	key(t, m, "y")
 	if !m.statusErr || !strings.Contains(m.status, "oops") {
@@ -350,7 +351,7 @@ func TestDashEnqueueRunsTheGate(t *testing.T) {
 	}
 
 	m.ReadyGate = ""
-	selectRow(t, m, "#43 Fix bug")
+	selectRow(t, m, "#5 Overview tab")
 	key(t, m, "e")
 	key(t, m, "y")
 	if !m.statusErr || !strings.Contains(m.status, "--train") {
@@ -391,7 +392,7 @@ func TestDashDequeueTellsTheOwner(t *testing.T) {
 	box := claimBox(t, "kid-a")
 	m.ov.doc.Kids[0].PR = 42
 	m.ovRebuild()
-	selectRow(t, m, "#42 Add feature (erin)")
+	selectRow(t, m, "#5 Overview tab")
 	key(t, m, "x")
 	key(t, m, "y")
 	inboxHolds(t, box, "user: pulled #42 off the train (auto-merge off); it is back with you")
@@ -544,15 +545,15 @@ func TestDashMessageGoesToHerrNilssonOnly(t *testing.T) {
 // about without the user retyping it; a answers go to herr-nilsson too.
 func TestDashMessageAboutRow(t *testing.T) {
 	m, _, h := overviewTest(t)
-	selectRow(t, m, "#43 Fix bug")
+	selectRow(t, m, "#5 Overview tab")
 	key(t, m, "M")
-	if s := screenText(m); !strings.Contains(s, "Message herr-nilsson-r about PR #43") {
+	if s := screenText(m); !strings.Contains(s, "Message herr-nilsson-r about issue #5") {
 		t.Errorf("compose title does not name the row:\n%s", s)
 	}
 	key(t, m, "why red?")
 	key(t, m, "ctrl+s")
-	if !h.has("agent prompt herr-nilsson-r user about PR #43 (✘ #43 Fix bug (bob) · CI failing, 1 open threads, owner kid-a)\n\nwhy red?") {
-		t.Errorf("M on a PR row did not send the PR's reference: %v", h.calls)
+	if !h.has("agent prompt herr-nilsson-r user about issue #5 (#5 Overview tab") {
+		t.Errorf("M on an issue row did not send the issue's reference: %v", h.calls)
 	}
 	selectRow(t, m, "approve the schema")
 	key(t, m, "M")
@@ -581,7 +582,7 @@ func TestDashMessageInboxes(t *testing.T) {
 	key(t, m, "ctrl+s")
 	m.ov.doc.Kids[0].PR = 42
 	m.ovRebuild()
-	selectRow(t, m, "#42 Add feature (erin)")
+	selectRow(t, m, "#5 Overview tab")
 	key(t, m, "x")
 	key(t, m, "y")
 	if h.has("agent prompt") {
@@ -596,7 +597,7 @@ func TestDashMessageInboxes(t *testing.T) {
 func TestDashDanglingPRs(t *testing.T) {
 	m, _, _ := overviewTest(t)
 	s := screenText(m)
-	for _, want := range []string{"! #44 Orphan (carl) · dangling: no owner, ready", "#43 Fix bug (bob) · CI failing, 1 open threads, owner kid-a", "queued, owner merge train"} {
+	for _, want := range []string{"! #44 Orphan (carl) · dangling: no owner, ready", "queued, owner merge train"} {
 		if !strings.Contains(s, want) {
 			t.Errorf("missing %q:\n%s", want, s)
 		}
@@ -660,10 +661,8 @@ func TestDashReadsDecisionsAndSessionsFiles(t *testing.T) {
 	m, _, _ := overviewTest(t)
 	s := screenText(m)
 	for _, want := range []string{
-		"▶ [2] kid-a: approve the schema", // waiting, from the decisions file
-		"1. actions (parallel with docs)", // plan, from the decisions file
-		"● [2] kid-a · Overview tab",      // a kid, from the sessions file
-		"#43 Fix bug (bob) · CI failing, 1 open threads, owner kid-a",
+		"▶ [2] kid-a: approve the schema",     // waiting, from the decisions file
+		"● working [2]  #43 ✘",                // kid-a's session and PR on its issue, from the sessions file
 		"? stray-fix (no tab) · Hotfix login", // an adopted kid, from the decisions file
 	} {
 		if !strings.Contains(s, want) {
@@ -674,7 +673,7 @@ func TestDashReadsDecisionsAndSessionsFiles(t *testing.T) {
 	snap.herdr = m.herdr
 	out := snap.Snapshot()
 	for _, want := range []string{"goal: ship the dashboard", "merge mode: safe-only (set 2026-12-18)",
-		"● [2] kid-a · working · #5 Overview tab · working · PR #43",
+		"session kid-a · [2] kid-a working · #5 Overview tab · working · PR #43",
 		"stray-fix (no tab) · adopted · Hotfix login · working", "1. actions (parallel with docs)"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("snapshot missing %q:\n%s", want, out)
@@ -685,8 +684,8 @@ func TestDashReadsDecisionsAndSessionsFiles(t *testing.T) {
 // A missing board file renders as empty, not as an error.
 func TestDashMissingBoardFileIsEmpty(t *testing.T) {
 	for _, c := range []struct{ name, decisions, sessions, want, gone string }{
-		{"no sessions file", decisionsJSON, "", "▶ [2] kid-a: approve the schema", "Overview tab"},
-		{"no decisions file", "", sessionsJSON, "● [2] kid-a · Overview tab", "Waiting on you ·"},
+		{"no sessions file", decisionsJSON, "", "▶ [2] kid-a: approve the schema", "? grill-search"},
+		{"no decisions file", "", sessionsJSON, "○ [1] herr-nilsson-r", "Waiting on you ·"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			dir := t.TempDir()
@@ -730,10 +729,10 @@ func TestSnapshot(t *testing.T) {
 	s := m2.Snapshot()
 	for _, want := range []string{"# tingfinn · o/r · herr-nilsson-r", "## Waiting on you", "▶ [2] kid-a: approve the schema", "kid-a on #5 · waited", "from mail: kid-a 2020-01-01 schema question",
 		"## Upcoming", "wizard: stripe keys · waits for kid-a PR #43 merged",
-		"## Tabs", "● [2] kid-a · working", "## Open PRs", "! #44 Orphan (carl) · dangling: no owner, ready",
+		"## HIGH · 1", "PR #43 Fix bug (bob) · CI failing, 1 open threads, owner kid-a", "## Off board", "! #44 Orphan (carl) · dangling: no owner, ready",
 		"## Merge train", "1. #42 Add feature", "## Needs triage", "#9 Untriaged thing", "## Plan ahead",
 		// What the screen leaves out, agents still read here.
-		"merge mode: safe-only (set 2026-12-18)", "● [2] kid-a · working · #5 Overview tab · working · PR #43", "build it → next: write tests",
+		"merge mode: safe-only (set 2026-12-18)", "session kid-a · [2] kid-a working · #5 Overview tab · working · PR #43", "build it → next: write tests",
 		"grill-search (no tab) · spec session · Search · grilling", "1. actions (parallel with docs)", "next to land: #42", "last merged: #40"} {
 		if !strings.Contains(s, want) {
 			t.Errorf("snapshot missing %q:\n%s", want, s)
@@ -815,6 +814,13 @@ type fakeRunner struct {
 	calls  []string
 	empty  bool
 	canned map[string]string // prefix of the joined args → output
+	err    error             // every call fails with it
+}
+
+func (f *fakeRunner) down(err error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.err = err
 }
 
 func (f *fakeRunner) Run(_ context.Context, args ...string) ([]byte, error) {
@@ -822,6 +828,9 @@ func (f *fakeRunner) Run(_ context.Context, args ...string) ([]byte, error) {
 	defer f.mu.Unlock()
 	joined := strings.Join(args, " ")
 	f.calls = append(f.calls, joined)
+	if f.err != nil {
+		return nil, f.err
+	}
 	for prefix, o := range f.canned {
 		if strings.HasPrefix(joined, prefix) {
 			return []byte(o), nil
@@ -834,6 +843,12 @@ func (f *fakeRunner) Run(_ context.Context, args ...string) ([]byte, error) {
 		return []byte(`[]`), nil
 	}
 	return nil, nil
+}
+
+func (f *fakeRunner) can(prefix, out string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.canned[prefix] = out
 }
 
 func (f *fakeRunner) called(c string) int {
@@ -1077,14 +1092,14 @@ func TestDashFinishedSessionTabIsFlagged(t *testing.T) {
 	m, _, _ := overviewTest(t)
 	m.ov.doc.Kids[0].State = "done"
 	m.ovRebuild()
-	if s := screenText(m); !strings.Contains(s, "finished, close the tab") {
+	if s := screenText(m); !strings.Contains(s, "● finished [2]") {
 		t.Errorf("finished session's tab was not flagged:\n%s", s)
 	}
 	m.ov.doc.Kids[0].State = "working"
 	m.ov.tabs[""][1].Agents = nil
 	m.ov.tabs[""][1].Label = "kid-a"
 	m.ovRebuild()
-	if s := screenText(m); !strings.Contains(s, "[2] kid-a · agent gone") {
+	if s := screenText(m); !strings.Contains(s, "agent gone [2]") {
 		t.Errorf("tab without its agent was not flagged:\n%s", s)
 	}
 }

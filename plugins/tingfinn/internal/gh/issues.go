@@ -35,6 +35,10 @@ const issuesQuery = `query($owner:String!,$name:String!,$after:String){repositor
 	`issues(first:100,after:$after,states:[OPEN],orderBy:{field:CREATED_AT,direction:DESC}){` +
 	`pageInfo{hasNextPage endCursor} nodes{` + issueFields + `}}}}`
 
+const closedQuery = `query($owner:String!,$name:String!,$since:DateTime!,$after:String){repository(owner:$owner,name:$name){` +
+	`issues(first:100,after:$after,states:[CLOSED],filterBy:{since:$since}){` +
+	`pageInfo{hasNextPage endCursor} nodes{number state stateReason closedAt}}}}`
+
 const itemsQuery = `query($owner:String!,$name:String!,$number:Int!,$status:String!,$priority:String!,$after:String){` +
 	`repository(owner:$owner,name:$name){projectV2(number:$number){items(first:100,after:$after){` +
 	`pageInfo{hasNextPage endCursor} nodes{content{... on Issue{number repository{nameWithOwner}}} ` + fieldValues + `}}}}}`
@@ -131,6 +135,7 @@ type ghIssue struct {
 	State       string    `json:"state"`
 	StateReason string    `json:"stateReason"`
 	UpdatedAt   time.Time `json:"updatedAt"`
+	ClosedAt    time.Time `json:"closedAt"`
 	Labels      struct {
 		Nodes []optionValue `json:"nodes"`
 	} `json:"labels"`
@@ -350,6 +355,32 @@ func (c *Client) List(ctx context.Context, label string) ([]tracker.Issue, strin
 		return data.Repository.ProjectV2.Items.PageInfo, err
 	})
 	return out, warning, err
+}
+
+// Closed is the issues closed since then, each with the status its closing gave
+// it (done or wont_do).
+func (c *Client) Closed(ctx context.Context, since time.Time) ([]tracker.Issue, error) {
+	out := []tracker.Issue{}
+	err := pages(func(after []string) (pageInfo, error) {
+		var data struct {
+			Repository struct {
+				Issues struct {
+					PageInfo pageInfo  `json:"pageInfo"`
+					Nodes    []ghIssue `json:"nodes"`
+				} `json:"issues"`
+			} `json:"repository"`
+		}
+		vars := append([]string{"-f", "since=" + since.UTC().Format(time.RFC3339)}, after...)
+		err := c.graphQL(ctx, closedQuery, &data, vars...)
+		for _, g := range data.Repository.Issues.Nodes {
+			// filterBy since goes by the last update, which can be long after the closing.
+			if !g.ClosedAt.Before(since) {
+				out = append(out, c.issue(g))
+			}
+		}
+		return data.Repository.Issues.PageInfo, err
+	})
+	return out, err
 }
 
 // SetStatus implements tracker.Tracker.

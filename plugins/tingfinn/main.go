@@ -1,5 +1,5 @@
-// Command tingfinn is a repo's work board: its agent sessions and subagents,
-// open PRs and who owns them, merge train and what waits on you, live in one
+// Command tingfinn is a repo's work board: its open issues by priority with
+// their agent sessions and PRs, merge train and what waits on you, live in one
 // terminal screen; `tingfinn snapshot` prints it once.
 package main
 
