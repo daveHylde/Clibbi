@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.2 - 2026-12-23
+
+- README: `--capacity` shows herr-nilsson's slots line, and `--dispatch` fills the machine's free spec slots.
+
 ## 1.0.1 - 2026-12-22
 
 - A repo name with a dot (or any character outside `[a-z0-9_-]`) gets `-` there in `herr-nilsson-<repo>`, the name

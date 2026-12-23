@@ -45,13 +45,6 @@ IFS=$'\x1f' read -r model effort size in cc cr pct cwd h5 h5r d7 d7r vim transcr
 
 now=$(date +%s)
 
-# The 5-hour window for herr-nilsson's capacity.sh, which reads it to hold new work near the limit.
-if [ -n "$h5" ]; then
-  usage_file=${CAPACITY_USAGE:-$HOME/.claude/usage-window.json}
-  jq -nc --arg u "$h5" --arg r "$h5r" '{used_percentage: ($u | tonumber), resets_at: (($r | tonumber?) // 0)}' \
-    >"$usage_file.$$" 2>/dev/null && mv -f "$usage_file.$$" "$usage_file" || rm -f "$usage_file.$$"
-fi
-
 reset_in() { # epoch -> 3h3m / 4d4h / 12m
   [ -z "$1" ] && return
   local m=$(( ($1 - now + 30) / 60 )); [ "$m" -lt 0 ] && m=0
