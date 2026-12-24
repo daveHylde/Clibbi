@@ -125,6 +125,25 @@ test_tool_error_detail_masks_yaml_block_lists_and_mappings() {
   mask_case $'keys:\n  - x' 'keys: - x'
 }
 
+test_tool_error_detail_masks_yaml_blocks_in_a_nested_string() {
+  input_case '{"docs":["secret:\n  - dummy-value\nuser: x","password:\n  a: dummy2"]}' \
+    '{"docs":["secret:\n ***\nuser: x","password:\n ***"]}'
+  input_case '{"a":{"b":"password: |\n  dummy2"}}' '{"a":{"b":"password: ***\n ***"}}'
+  # masked twice (in the string, then in the JSON): what follows the *** of the first pass stays
+  input_case '{"docs":["x\nsecret: \"a b\"","src/a.ts"]}' '{"docs":["x\nsecret: ***","src/a.ts"]}'
+  input_case '{"docs":["x\n\"token\": \"a b\"","src/a.ts"]}' '{"docs":["x\n\"token\": ***","src/a.ts"]}'
+}
+
+test_tool_error_detail_keeps_siblings_of_a_secret_first_key_of_a_list_item() {
+  mask_case $'- key:\n    a: dummy\n  path: src/a.ts\n- key: 1' '- key: *** path: src/a.ts - key: ***'
+  mask_case $'x:\n  -   token:\n        - dummy\n      path: a\n  - n: 2' 'x: - token: *** path: a - n: 2'
+  mask_case $'- secret:\n  - dummy\n  - dummy-2\n  path: a\n- n: 2' '- secret: *** path: a - n: 2'
+  mask_case $'- secret:\n  path: a\n- n: 2' '- secret: path: a - n: 2'
+  # not YAML, so it may be the value: masked
+  mask_case $'- secret:\n  dummy\n- n: 2' '- secret: *** - n: 2'
+  mask_case $'- secret:\n # note\n   dummy\n\n   dummy-2\n-\n  n: 2' '- secret: # note *** - n: 2'
+}
+
 test_slash_prompt_logs_command() {
   hook UserPromptSubmit '' '{"prompt": "/sitrep:setup full"}'
   hook UserPromptSubmit '' '{"prompt": "fix the /tmp path"}'

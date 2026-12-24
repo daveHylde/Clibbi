@@ -33,6 +33,9 @@ jq -c --arg count "$count" '
   # the bare masks; a bare key needs whitespace before its quote, as in YAML. A block value goes
   # before the bare mask eats its | or >: its first line and every indented line after it. The bare value of a command shape ends at a quote that closes
   # its shell word or JSON string: before , } ] whitespace or the end. It runs through any other quote.
+  # A block list or mapping is every line indented past its key, or a - at the key column: after "- key:" that column
+  # is past the dash, so the sibling keys and later items stay. A multi-line string nested in the input is masked before
+  # tojson, which would hide its line breaks from the block masks; the whole JSON is then masked again.
   def mask:
     gsub("\\bBearer\\s+(?:[^\\s\"\u0027]|[\"\u0027]+[^\\s\"\u0027,}\\]])+"; "Bearer ***"; "i")
     | gsub("(?<g1>//[^\\s:/@]+):[^\\s@/]+@"; "\(.g1):***@")
@@ -41,11 +44,11 @@ jq -c --arg count "$count" '
     | gsub("(?<g1>--password)(?<g2>\\s+|=)(?:\"[^\"]*\"|\u0027[^\u0027]*\u0027|(?:[^\\s\"\u0027]|[\"\u0027]+[^\\s\"\u0027,}\\]])+)"; "\(.g1)\(.g2)***"; "i")
     | gsub("(?<g1>^|\\s)-p(?:\"[^\"]*\"|\u0027[^\u0027]*\u0027|(?:[^\\s\"\u0027]|[\"\u0027]+[^\\s\"\u0027,}\\]])+)"; "\(.g1)-p***")
     | gsub("(?<g1>(?:TOKEN|PASSWORD|SECRET|KEY)(?:\\\\?[\"\u0027][ \\t]*:\\s*|[ \\t]*:\\s+)(?:[!&]\\S*\\s+){0,2})(?:(?<v>[\\[{](?:\\\\\"(?:\\\\\\\\\\\\.|\\\\\\\\|\\\\[^\"\\\\]|[^\"\\\\])*+\\\\\"|\"(?:\\\\.|[^\"\\\\])*+\"|\u0027(?:\\\\.|[^\u0027\\\\])*+\u0027|\\\\.|[^\\[\\]{}\"\u0027\\\\]|\\g<v>)*+[\\]}])|[\\[{][\\s\\S]*)"; "\(.g1)***"; "i")
-    | gsub("(?<g1>(?<![^\\n])(?<ind>(?>[ \\t]*))[^\\n]*?(?:TOKEN|PASSWORD|SECRET|KEY)(?:\\\\?[\"\u0027])?[ \\t]*:(?:[ \\t]+[!&]\\S*){0,2}(?:[ \\t]+#[^\\n]*)?[ \\t\\r]*\\n(?:(?:[ \\t\\r]*|[ \\t]*#[^\\n]*)\\n)*\\k<ind>(?:[ \\t]++|(?=-(?!\\S))))(?!(?:\"(?:\\\\.|[^\"\\\\\\n])*\"|\u0027[^\u0027\\n]*\u0027)[ \\t]*,?[ \\t\\r]*(?![^\\n])|\\*\\*\\*)\\S[^\\n]*(?:\\n(?:(?:[ \\t\\r]*|[ \\t]*#[^\\n]*)\\n)*\\k<ind>(?:[ \\t]|-(?!\\S))[^\\n]*)*"; "\(.g1)***"; "i")
+    | gsub("(?<g1>(?<![^\\n])(?<ind>(?>[ \\t]*))(?>(?:(?<d>-) (?<sp> *))?)[^\\n]*?(?:TOKEN|PASSWORD|SECRET|KEY)(?:\\\\?[\"\u0027])?[ \\t]*:(?:[ \\t]+[!&]\\S*){0,2}(?:[ \\t]+#[^\\n]*)?[ \\t\\r]*\\n(?:(?:[ \\t\\r]*|[ \\t]*#[^\\n]*)\\n)*\\k<ind>(?!\\k<d>(?!\\S)|  \\k<sp>[^ \\t\\r\\n#\\-][^\\n]*?:(?![^ \\t\\r\\n]))(?:[ \\t]++|(?=-(?!\\S))))(?!(?:\"(?:\\\\.|[^\"\\\\\\n])*\"|\u0027[^\u0027\\n]*\u0027)[ \\t]*,?[ \\t\\r]*(?![^\\n])|\\*\\*\\*)\\S[^\\n]*(?:\\n(?:(?:[ \\t\\r]*|[ \\t]*#[^\\n]*)\\n)*\\k<ind>(?!\\k<d>(?!\\S)|  \\k<sp>[^ \\t\\r\\n#\\-][^\\n]*?:(?![^ \\t\\r\\n]))(?:[ \\t]|-(?!\\S))[^\\n]*)*"; "\(.g1)***"; "i")
     | gsub("(?<g1>(?:TOKEN|PASSWORD|SECRET|KEY)(?:\\\\?[\"\u0027][ \\t]*:\\s*|[ \\t]*:\\s+))(?:\\\\\"(?:\\\\\\\\\\\\.|\\\\\\\\|\\\\[^\"\\\\\\n]|[^\"\\\\\\n])*(?:\\\\\")?|\"(?:\\\\[\\s\\S]|[^\"\\\\])*\"|\"[^\\n]*|\u0027(?:\u0027\u0027|\\\\.|[^\u0027\\\\])*\u0027|\u0027[^\\n]*)"; "\(.g1)***"; "i")
     | gsub("(?<g1>(?:TOKEN|PASSWORD|SECRET|KEY)(?:\\\\?[\"\u0027])?[ \\t]*:[ \\t]+(?:[!&]\\S*[ \\t]+){0,2}[|>][+\\-0-9]*(?:[ \\t]+#[^\\n]*)?[ \\t\\r]*\\n\\s*)\\S[^\\n]*(?:\\n[\\r\\n]*[ \\t][^\\n]*)*"; "\(.g1)***"; "i")
-    | gsub("(?<g1>(?:TOKEN|PASSWORD|SECRET|KEY)\\\\?[\"\u0027]\\s*:\\s*)[^\\s\"\u0027\\\\{}\\[\\],][^\\s,{}\\[\\]]*"; "\(.g1)***"; "i")
-    | gsub("(?<g1>(?:TOKEN|PASSWORD|SECRET|KEY)[ \\t]*:[ \\t]+)(?:Bearer[ \\t]+)?[^\\s\"\u0027\\\\{}\\[\\]]\\S*"; "\(.g1)***"; "i")
+    | gsub("(?<g1>(?:TOKEN|PASSWORD|SECRET|KEY)\\\\?[\"\u0027]\\s*:\\s*)(?!\\*\\*\\*(?:(?![^ \\t\\r\\n])|\"[,}\\]]|\\\\[nr]))[^\\s\"\u0027\\\\{}\\[\\],][^\\s,{}\\[\\]]*"; "\(.g1)***"; "i")
+    | gsub("(?<g1>(?:TOKEN|PASSWORD|SECRET|KEY)[ \\t]*:[ \\t]+)(?!\\*\\*\\*(?:(?![^ \\t\\r\\n])|\"[,}\\]]|\\\\[nr]))(?:Bearer[ \\t]+)?[^\\s\"\u0027\\\\{}\\[\\]]\\S*"; "\(.g1)***"; "i")
     | gsub("[\\w.+-]{1,64}@(?:[A-Za-z0-9-]+\\.)+[A-Za-z]{2,}"; "<address>");
   .session_id as $s | (now | todate) as $ts
   | if .hook_event_name == "PreToolUse" then
@@ -61,6 +64,7 @@ jq -c --arg count "$count" '
             # The key is dropped from the detail, so the masks could not see it: judge it here.
             | if .key | secret_key then "***" else .value end)
             // ($i | walk(if type == "object" then with_entries(if .key | secret_key then .value = "***" else . end)
+              elif type == "string" and test("\n") then mask
               else . end) | tojson) end) as $d
       | {kind: "tool_error", name: .tool_name, detail: ($d | mask | gsub("\\s+"; " ") | .[:100])}
     elif .hook_event_name == "PostToolUse" then
