@@ -676,109 +676,35 @@ test_a_tick_belongs_to_the_step_as_it_read_when_it_ran() {
   expect_eq "$(tr '\n' ' ' <"$T/runs")" "one two uno "
 }
 
-# Mail: the caller is the inbox "boss", read by pane c1; the wizard session is pane p1.
-MAIL="$REPO/plugins/pb/skills/herr-nilsson/mail.sh"
-BOX=wizard-rotate-the-api-key
-start_for_boss() {
-  HERDR_PANE_ID=c1 bash "$MAIL" claim boss
-  wiz start "$T/brief.md" "$T/plan.json" boss; [ "$CODE" = 0 ] || fail "start: exit $CODE: $OUT"
-  export CLIBBI_WIZARD_DIR="$DIR"
-}
-boss_mail() { bash "$MAIL" take boss; }
-boss_has_mail() { [ -n "$(ls "$T/state/herr-nilsson/mail/boss/new")" ]; }
-stop_hook() { HERDR_PANE_ID=p1 run_hook pb Stop <<<'{}'; [ "$CODE" = 0 ] || fail "stop hook: exit $CODE: $ERR"; }
 finish() { wiz finish "${1:-all is rotated}"; [ "$CODE" = "${2:-0}" ] || fail "finish: expected exit ${2:-0}, got $CODE: $OUT"; }
-# The plan view as it runs in its pane, then the pane closing under it.
-close_tab() {
-  rm -f "$T/view" # an earlier view's text would pass for this one's, and the hang-up come before its trap
-  HERDR_PANE_ID=p2 bash "$WIZ" view --watch "$DIR" >"$T/view" 2>&1 &
-  local watcher=$!
-  await grep -q Rotate "$T/view"
-  kill -HUP "$watcher"; wait "$watcher"
-}
-
-test_mail_to_the_wizard_is_held_while_a_step_runs_and_arrives_after_it_in_order() {
-  setup_wizard; commands "while [ ! -f '$T/go' ]; do sleep 0.1; done"; start; approve; start_wait
-  bash "$MAIL" send "$BOX" first; bash "$MAIL" send "$BOX" second
-  stop_hook; expect_empty "$OUT"
-  expect_empty "$(bash "$MAIL" take "$BOX")"
-  expect_empty "$(bash "$MAIL" wait "$BOX" 1)"
-  touch "$T/go"; await test -s "$T/waited"
-  stop_hook
-  expect_contains "$(jq -r .reason <<<"$OUT")" $'first\n\nsecond'
-}
-
-test_mail_left_from_an_earlier_wizard_of_the_same_name_is_not_delivered() {
-  setup_wizard; HERDR_PANE_ID=p1 bash "$MAIL" claim "$BOX"; bash "$MAIL" send "$BOX" stale
-  start; stop_hook; expect_empty "$OUT"
-}
-
-test_finishing_sends_the_caller_one_mail_with_the_outcome() {
-  setup_wizard; commands true; start_for_boss; approve
+test_finishing_records_the_outcome_and_ends_the_wizard() {
+  setup_wizard; commands true; start; approve
   finish early 4
   run_step 1 0
   finish 'verdict: reject: the button
 is gone'
-  expect_eq "$(boss_mail)" "done: wizard rotate-the-api-key: verdict: reject: the button is gone"
+  expect_eq "$(cat "$DIR/finished")" "verdict: reject: the button is gone"
   finish again 4; wiz abort late; [ "$CODE" = 4 ] || fail "abort after finish: $CODE: $OUT"
   wiz run 1; [ "$CODE" = 4 ] || fail "ran after finish: $CODE: $OUT"
   wiz view; expect_contains "$OUT" "finished: verdict: reject"
-  close_tab
-  expect_empty "$(boss_mail)"
 }
 
-test_an_outcome_that_could_not_be_mailed_leaves_the_wizard_unfinished() {
-  setup_wizard; commands true; start_for_boss; approve; run_step 1 0
-  chmod -w "$T/state/herr-nilsson/mail/boss/tmp"
-  finish done 1
-  chmod +w "$T/state/herr-nilsson/mail/boss/tmp"
-  finish done
-  expect_eq "$(boss_mail)" "done: wizard rotate-the-api-key: done"
-}
-
-test_a_verification_wizard_mails_either_verdict_to_the_caller() {
+test_a_verification_wizard_records_either_verdict() {
   local verdict
   for verdict in 'verdict: approve' 'verdict: reject: the button is gone'; do
-    setup_wizard; steps '{"instruction": "Look at the button, then type done, also when it looks wrong"}'; start_for_boss; approve
+    setup_wizard; steps '{"instruction": "Look at the button, then type done, also when it looks wrong"}'; start; approve
     at_keyboard 1; type_at 'done or failed' done; ended 0
     finish "$verdict"
-    expect_eq "$(boss_mail)" "done: wizard rotate-the-api-key: $verdict"
+    expect_eq "$(cat "$DIR/finished")" "$verdict"
     rm -rf "$T/state" "$T/herdr.log"; unset CLIBBI_WIZARD_DIR
   done
 }
 
-test_aborting_sends_the_caller_one_mail_with_the_step_and_reason() {
-  setup_wizard; commands true true; start_for_boss; approve; run_step 1 0
+test_a_wizard_aborts_once_and_records_the_step_and_reason() {
+  setup_wizard; commands true true; start; approve; run_step 1 0
   wiz abort "the user said stop"; [ "$CODE" = 0 ] || fail "abort: $CODE: $OUT"
   wiz abort again; [ "$CODE" = 4 ] || fail "second abort: $CODE: $OUT"
-  close_tab
-  expect_eq "$(boss_mail)" "aborted: wizard rotate-the-api-key at step 2: the user said stop"
-}
-
-test_closing_the_tab_midway_tells_the_caller_the_wizard_stopped_each_time() {
-  setup_wizard; start_for_boss
-  local n
-  for n in 1 2; do
-    close_tab
-    await boss_has_mail
-    expect_eq "$(boss_mail)" "stopped: wizard rotate-the-api-key: its tab closed before it was finished. It can be resumed."
-  done
-}
-
-test_a_wizard_without_a_caller_ends_without_error() {
-  setup_wizard; commands true; start; approve; run_step 1 0
-  close_tab; finish
-  expect_eq "$OUT" "wizard finished"
-  setup_wizard; unset CLIBBI_WIZARD_DIR; rm -rf "$T/state"; start
-  wiz abort stop; expect_eq "$CODE: $OUT" "0: wizard aborted at step 1"
-  [ ! -e "$T/state/herr-nilsson/mail/boss" ] && ! grep -q '^agent prompt' "$T/herdr.log" || fail "someone was mailed"
-}
-
-test_a_mail_saying_approved_lets_no_step_run() {
-  setup_wizard; start
-  bash "$MAIL" send "$BOX" approved; stop_hook; expect_contains "$OUT" approved
-  refused
-  [ ! -e "$DIR/approval" ] || fail "approval written"
+  expect_eq "$(jq -c . "$DIR/aborted")" '{"step":"2","reason":"the user said stop"}'
 }
 
 # -- list, resume, wait ------------------------------------------------------------------------------------------------
@@ -968,7 +894,7 @@ test_waiting_on_a_failed_step_ends_as_the_run_would() {
 }
 
 test_a_wizard_with_every_step_done_but_no_outcome_is_resumed_to_finish_it() {
-  setup_wizard; commands "echo ran >>'$T/runs'::echo v >>'$T/verifies'" true; start_for_boss; approve; run_step 1 0
+  setup_wizard; commands "echo ran >>'$T/runs'::echo v >>'$T/verifies'" true; start; approve; run_step 1 0
   wiz question skip 2; answer "$OUT" Approve 'Approve Decline Abort'; wiz skip 2
   closed; wiz list; expect_contains "$OUT" "1/2 (1 skipped)  stopped"
   tab_open wizard:rotate-the-api-key; wiz list; expect_contains "$OUT" "1/2 (1 skipped)  running"
@@ -977,35 +903,11 @@ test_a_wizard_with_every_step_done_but_no_outcome_is_resumed_to_finish_it() {
   run_step 1 4; wiz verify 1; [ "$CODE" = 4 ] || fail "verified again: $CODE: $OUT"
   expect_eq "$(wc -l <"$T/runs") $(wc -l <"$T/verifies")" "1 1"
   finish
-  expect_eq "$(boss_mail)" "done: wizard rotate-the-api-key: all is rotated"
+  expect_eq "$(cat "$DIR/finished")" "all is rotated"
 }
 
-test_a_resumed_wizard_gets_the_mail_that_waited_and_mails_its_caller_again() {
-  setup_wizard; start_for_boss; close_tab; await boss_has_mail; boss_mail >/dev/null
-  bash "$MAIL" send "$BOX" "while you were away"
-  closed; resume
-  expect_contains "$(cat "$T/herdr.log")" "pane run p2 bash\\ "
-  expect_eq "$(cat "$T/state/herr-nilsson/mail/$BOX/pane")" p1
-  stop_hook; expect_contains "$(jq -r .reason <<<"$OUT")" "while you were away"
-  close_tab; await boss_has_mail
-  expect_contains "$(boss_mail)" "stopped: wizard rotate-the-api-key"
-}
-
-test_a_stale_running_marker_holds_no_mail_after_a_resume() {
-  setup_wizard; start
-  echo 1 >"$DIR/running"; echo $$ >"$DIR/runner"
-  bash "$MAIL" send "$BOX" waiting; stop_hook; expect_empty "$OUT"
-  closed; resume
-  stop_hook; expect_contains "$(jq -r .reason <<<"$OUT")" waiting
-}
-
-test_a_resume_that_fails_to_open_keeps_the_state_and_mails_no_second_stopped() {
-  setup_wizard; start_for_boss; closed; touch "$T/rename-fails"
-  # The stand-in's closing tab hangs up the plan view it was told to start, as herdr would.
-  HERDR_PANE_ID=p2 bash "$WIZ" view --watch "$DIR" >"$T/view" 2>&1 & local watcher=$!
-  await grep -q Rotate "$T/view"
+test_a_resume_that_fails_to_open_keeps_the_state() {
+  setup_wizard; start; closed; touch "$T/rename-fails"
   wiz resume rotate-the-api-key; [ "$CODE" != 0 ] || fail "resumed: $OUT"
-  kill -HUP "$watcher"; wait "$watcher"; sleep 1
-  expect_empty "$(boss_mail)"
-  expect_eq "$(cat "$DIR/caller")" boss
+  [ -e "$DIR/plan.json" ] && [ ! -e "$DIR/panes.json" ] || fail "state: $(ls "$DIR")"
 }

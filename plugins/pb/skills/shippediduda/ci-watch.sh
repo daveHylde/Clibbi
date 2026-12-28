@@ -1,12 +1,11 @@
 #!/bin/bash
-# ci-watch.sh: wait for a PR's checks in one background job and mail the session the result, so no model turn
-# polls CI. Start it detached, then wake on its result and end the turn:
+# ci-watch.sh: wait for a PR's checks in one background job, so no model turn polls CI. Start it detached, then
+# wake on its result and end the turn:
 #
-#   setsid nohup <herr-nilsson skill dir>/ci-watch.sh <pr> >/dev/null 2>&1 &
+#   setsid nohup <shippediduda skill dir>/ci-watch.sh <pr> >/dev/null 2>&1 &
 #
-# In Claude Code the wake is `ci-watch.sh --wait <pr> 2400` run in the background (the harness reports its exit);
-# a session that already keeps a background `mail.sh wait ci-<pane>` or ends turns through pb's Stop hook gets the
-# mail instead. `ci-watch.sh --wait <pr> [secs]` blocks until the exit file exists or secs (default 270) pass, then
+# In Claude Code the wake is `ci-watch.sh --wait <pr> 2400` run in the background (the harness reports its exit).
+# `ci-watch.sh --wait <pr> [secs]` blocks until the exit file exists or secs (default 270) pass, then
 # prints the exit file and the errors and exits 0, or exits 3, silent, when the watch is still running.
 #
 # The result is for the PR's current head (its branch's, which gh's PR view can lag). It waits up to 3 minutes for
@@ -17,13 +16,10 @@
 #
 # The exit code lands in $CI_WATCH_DIR/ci-<owner_repo>-<pr>.exit (0 is green), the head it is for in
 # ci-<owner_repo>-<pr>.head and gh's errors in ci-<owner_repo>-<pr>.err: the directory is shared, so the repo is in the
-# name. The newest watch of a PR (ci-<owner_repo>-<pr>.pid, its PID and mailbox) owns these files: an older one writes
-# none of them, and mails its own result only to a box the newer one does not mail. `--wait` exits 3 when there is no
-# result for the current head: silent while the watch runs, else with the reason on stderr (another head, the head or
-# the repo could not be looked up, or a green result that names none). A result for another head with no watch alive
-# exits 3 after a short grace, not at the deadline. Inside herdr ($HERDR_PANE_ID set) the watch claims the
-# mailbox ci-<pane> for this pane with the sibling mail.sh and sends it one line: `ci #<pr>: green` or
-# `ci #<pr>: red (exit <rc>)`, plus `: <last error>` when there is one, which the session reads as mail.
+# name. The newest watch of a PR (ci-<owner_repo>-<pr>.pid, its PID) owns these files: an older one writes
+# none of them. `--wait` exits 3 when there is no result for the current head: silent while the watch runs, else with
+# the reason on stderr (another head, the head or the repo could not be looked up, or a green result that names none).
+# A result for another head with no watch alive exits 3 after a short grace, not at the deadline.
 # CI_WATCH_DIR defaults to /tmp.
 set -u
 
@@ -122,29 +118,21 @@ fi
 
 [ $# -eq 1 ] && [[ $1 =~ $num ]] || usage
 pr=$1
-mail="$(dirname "$0")/mail.sh"
 err=$(mktemp "$dir/ci-$pr.XXXXXX") && try=$(mktemp "$dir/ci-$pr.XXXXXX") || exit 2
 trap 'rm -f "$err" "$try"' EXIT
-
-box=""
-if [ -n "${HERDR_PANE_ID:-}" ]; then
-  box="ci-${HERDR_PANE_ID//[^A-Za-z0-9_-]/_}"
-  bash "$mail" claim "$box" 2>>"$err" || box=""
-fi
 
 for k in $(seq 7); do
   name_files && break
   [ "$k" = 7 ] || { sleep 10; continue; }
   why="cannot name the repo: $(tail -n 1 "$try")"
   echo "ci-watch: $why" >&2
-  [ -z "$box" ] || bash "$mail" send "$box" "ci #$pr: red (exit 2): $why"
   exit 2
 done
 exec {lock}>>"$files.lock" || exit 2
 
 # The newest watch of a PR owns its result files.
 flock "$lock"
-echo "$$ $box" >"$files.pid" || exit 2
+echo "$$" >"$files.pid" || exit 2
 rm -f "$files.exit" "$files.head" "$files.err"
 flock -u "$lock"
 
@@ -226,21 +214,11 @@ watch() {
 head=""
 watch
 rc=$?
-if [ "$rc" = 0 ]; then
-  msg="ci #$pr: green"
-else
-  last=$(grep -v '^[[:space:]]*$' "$err" | tail -n 1)
-  msg="ci #$pr: red (exit $rc)${last:+: $last}"
-fi
-
 flock "$lock"
-read -r pid other <"$files.pid"
+read -r pid <"$files.pid"
 if [ "$pid" = $$ ]; then
   cat "$err" >"$files.err"
   [ -z "$head" ] || echo "$head" >"$files.head"
   echo "$rc" >"$files.exit"
-elif [ "$other" = "$box" ]; then
-  box="" # the newer watch mails this box itself
 fi
 flock -u "$lock"
-[ -z "$box" ] || bash "$mail" send "$box" "$msg"
