@@ -689,6 +689,25 @@ is gone'
   wiz view; expect_contains "$OUT" "finished: verdict: reject"
 }
 
+test_a_state_that_cannot_be_written_starts_nothing() {
+  setup_wizard; printf '#!/bin/sh\nexit 1\n' >"$T/bin/cp"; chmod +x "$T/bin/cp"
+  wiz start "$T/brief.md" "$T/plan.json"
+  [ "$CODE" = 1 ] || fail "exit $CODE: $OUT"
+  expect_contains "$OUT" "cannot write the state"
+  [ ! -e "$DIR" ] || fail "state left behind: $(ls "$DIR")"
+}
+
+test_an_outcome_that_cannot_be_written_does_not_finish_the_wizard() {
+  setup_wizard; steps '{"instruction": "Look at the button, then type done, also when it looks wrong"}'; start; approve
+  at_keyboard 1; type_at 'done or failed' done; ended 0
+  mkdir "$DIR/finished.new"
+  finish 'verdict: approve' 1
+  expect_contains "$OUT" "cannot write the outcome"
+  [ ! -e "$DIR/finished" ] || fail "counts as finished"
+  rmdir "$DIR/finished.new"; finish 'verdict: approve'
+  expect_eq "$(cat "$DIR/finished")" "verdict: approve"
+}
+
 test_a_verification_wizard_records_either_verdict() {
   local verdict
   for verdict in 'verdict: approve' 'verdict: reject: the button is gone'; do

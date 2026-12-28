@@ -352,7 +352,8 @@ finish() { # finish OUTCOME
   left=$(failed_step)
   [ -n "$left" ] || left=$(next_step)
   [ -z "$left" ] || die "not finished: step $left is neither done nor skipped" 4
-  echo "$outcome" >"$dir/finished"
+  { echo "$outcome" >"$dir/finished.new"; } 2>/dev/null && mv "$dir/finished.new" "$dir/finished" ||
+    die "cannot write the outcome in $dir: the wizard is not finished"
   echo "$(date -u +%FT%TZ) finished: $outcome" >>"$dir/log"
   echo "wizard finished"
 }
@@ -645,9 +646,8 @@ start() { # start BRIEF PLAN
     die "$1"
   }
   cp -- "$brief" "$dir/brief.md" && printf '%s' "$plan" >"$dir/plan.json" && pwd >"$dir/cwd" &&
-    : >"$dir/log" && mkdir "$dir/steps" &&
+    : >"$dir/log" && mkdir "$dir/steps" || abandon "cannot write the state in $dir"
 
-  # Emptied of what an earlier wizard of this name left.
   open_tab "You are the wizard session of this tab. Read $here/session.md and $dir/brief.md first, then follow session.md."
   echo "Wizard tab wizard:$slug is open; nothing runs until the user approves the plan there. State: $dir"
 }

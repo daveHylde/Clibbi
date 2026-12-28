@@ -88,8 +88,6 @@ test_bad_arguments_exit_2() {
 ready() { setup_gate; view 7; runs completed/success; }
 queued() { grep -q 'pr merge' "$T/gh.log"; }
 
-not_queued() { if grep -q 'pr merge' "$T/gh.log"; then fail "queued: $OUT"; fi; }
-
 test_needs_human_on_a_closed_issue_means_verify() {
   setup_gate; view 7; runs completed/success; echo '[]' >"$T/gh/files-7.json"; echo '{"labels":[{"name":"needs-human"}]}' >"$T/gh/issue-42.json"
   jq '.closingIssuesReferences = [{number: 42}]' "$T/gh/view-7.json" >"$T/v" && mv "$T/v" "$T/gh/view-7.json"

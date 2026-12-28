@@ -36,8 +36,7 @@ The answer **Publish** approves the spec, its test seams and the breakdown. Ask 
 2. Human verification answered yes: label the spec issue `needs-human` (the flag's label in
    `docs/agents/triage-labels.md`, else `needs-human`; create it when missing, as `setup-matt-pocock-skills`'
    `triage-labels.md` shows), as the tracker doc says.
-   Its PR then waits
-   for the user's approval in a verification wizard, whatever the merge mode.
+   Its PR then waits for the user's approval in a verification wizard.
 3. Run `/to-tickets` with the `Skill` tool on that spec, publishing the breakdown on the card.
 
 **Priority stays unset.** Where the repo's issue-tracker doc declares a Priority field, set none on the spec or its
