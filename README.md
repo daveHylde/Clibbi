@@ -224,7 +224,8 @@ stay model-invocable, as upstream has them. Clibbi makes `to-spec`, `to-tickets`
 
 Each plugin has its own semver version in `.claude-plugin/plugin.json` and its own
 `CHANGELOG.md`. Every change to a plugin bumps its version and adds the changelog entry in the
-same commit.
+same commit. On a pull request CI checks it (`ci/check-plugin-versions.sh`): a changed plugin's version
+must be higher than the one on `main`, and its changelog's top section must carry it.
 
 ## Development
 

@@ -10,6 +10,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # the plugin version check needs the merge base
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -18,6 +20,9 @@ jobs:
         run: |
           claude plugin validate .
           for p in plugins/*/; do claude plugin validate "$p"; done
+      - name: Plugin versions
+        if: github.event_name == 'pull_request'
+        run: ci/check-plugin-versions.sh
       - name: Hook tests
         run: tests/run.sh
       - name: Mod tests
