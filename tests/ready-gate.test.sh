@@ -3,10 +3,10 @@
 GATE="$REPO/plugins/pb/skills/merge-train/ready-gate.sh"
 GREEN="$REPO/plugins/pb/skills/merge-train/ci-green.sh"
 
-# A fake gh answering from $T/gh: view-N.json, runs.json, threads (the unresolved count), issue-N.json, diff-N,
+# A fake gh answering from $T/gh: view-N.json, runs.json, threads (the unresolved count), issue-N.json,
 # files-N.json (the REST file list), applying -q and --jq as gh does and logging every call to $T/gh.log. A fake herdr logs to $T/herdr.log.
 setup_gate() {
-  mkdir -p "$T/bin" "$T/gh" "$T/.claude/herr-nilsson"
+  mkdir -p "$T/bin" "$T/gh"
   echo 0 >"$T/gh/threads"
   cat >"$T/bin/gh" <<'EOF2'
 #!/bin/bash
@@ -27,7 +27,6 @@ case "$1 $2" in
     esac ;;
   "pr merge") [ ! -f "$T/gh/merge-fails" ]; exit ;;
   "issue view") f="issue-$3.json" ;;
-  "pr diff") cat "$T/gh/diff-$3" 2>/dev/null; exit 0 ;;
   *) exit 0 ;;
 esac
 [ -f "$T/gh/$f" ] && jq -r "$q" "$T/gh/$f"
@@ -45,16 +44,15 @@ runs() { # runs STATUS/CONCLUSION ...: one workflow per argument
   for a in "$@"; do i=$((i + 1)); echo "{\"databaseId\":$i,\"workflowName\":\"w$i\",\"status\":\"${a%/*}\",\"conclusion\":\"${a#*/}\",\"createdAt\":\"2026-01-01\"}"; done |
     jq -s . >"$T/gh/runs.json"
 }
-mode() { echo "{\"merge_mode\":{\"mode\":\"$1\"}}" >"$T/.claude/herr-nilsson/o_R.decisions.json"; }
 
 gate() {
-  OUT=$(HOME="$T" T="$T" PATH="$T/bin:$PATH" XDG_STATE_HOME="$T/state" XDG_CACHE_HOME="$T/cache" \
-    TINGFINN="${TINGFINN_BIN-$T/bin/tingfinn}" bash "$GATE" "$@" 2>&1)
+  OUT=$(HOME="$T" T="$T" PATH="$T/bin:$PATH" XDG_STATE_HOME="$T/state" \
+    bash "$GATE" "$@" 2>&1)
   CODE=$?
 }
 
-test_a_green_pr_in_mode_all_is_queued() {
-  setup_gate; view 7; runs completed/success; mode all
+test_a_green_pr_is_queued() {
+  setup_gate; view 7; runs completed/success
   gate 7
   [ "$CODE" = 0 ] || fail "exit $CODE: $OUT"
   expect_contains "$OUT" "queued #7"
@@ -62,7 +60,7 @@ test_a_green_pr_in_mode_all_is_queued() {
 }
 
 test_failing_ci_or_open_threads_are_not_ready() {
-  setup_gate; view 7; runs completed/failure; echo 2 >"$T/gh/threads"; mode all
+  setup_gate; view 7; runs completed/failure; echo 2 >"$T/gh/threads"
   gate 7
   [ "$CODE" = 1 ] || fail "exit $CODE: $OUT"
   expect_contains "$OUT" "not-ready #7"
@@ -71,38 +69,10 @@ test_failing_ci_or_open_threads_are_not_ready() {
   true
 }
 
-test_with_no_merge_mode_it_asks_herr_nilsson() {
-  setup_gate; view 7; runs completed/success
-  gate 7
-  [ "$CODE" = 3 ] || fail "exit $CODE: $OUT"
-  expect_contains "$OUT" "decide #7"
-  grep -q '^agent prompt herr-nilsson-r .*decide: merge #7?' "$T/herdr.log" || fail "no decide mail: $(cat "$T/herdr.log")"
-  grep -q 'pr merge' "$T/gh.log" && fail "queued without a yes"
-  true
-}
-
-test_a_dotted_repo_asks_the_dashed_herr_nilsson_name() {
-  setup_gate; view 7; runs completed/success
-  GH_REPO_NAME=itfas/Itf.TollService gate 7
-  [ "$CODE" = 3 ] || fail "exit $CODE: $OUT"
-  expect_contains "$OUT" "asked herr-nilsson-itf-tollservice "
-  grep -q '^agent prompt herr-nilsson-itf-tollservice .*decide: merge #7?' "$T/herdr.log" || fail "no decide mail: $(cat "$T/herdr.log")"
-}
-
-test_safe_only_asks_about_a_risky_path_and_yes_overrides_it() {
-  setup_gate; view 7; runs completed/success; mode safe-only
-  printf 'src/a.ts\ndb/migrations/1.sql\n' >"$T/gh/diff-7"
-  gate 7
-  [ "$CODE" = 3 ] || fail "exit $CODE: $OUT"
-  expect_contains "$OUT" "db/migrations/1.sql"
-  gate --yes 7
-  [ "$CODE" = 0 ] || fail "--yes did not queue: $CODE $OUT"
-}
-
-test_needs_human_on_the_spec_issue_means_verify_even_with_yes() {
-  setup_gate; view 7 spec/42-thing; runs completed/success; mode all; touches src/a.ts
+test_needs_human_on_the_spec_issue_means_verify() {
+  setup_gate; view 7 spec/42-thing; runs completed/success; echo '[]' >"$T/gh/files-7.json"
   echo '{"labels":[{"name":"needs-human"}]}' >"$T/gh/issue-42.json"
-  gate --yes 7
+  gate 7
   [ "$CODE" = 4 ] || fail "exit $CODE: $OUT"
   expect_contains "$OUT" "issue #42"
   grep -q 'pr merge' "$T/gh.log" && fail "queued a needs-human PR"
@@ -115,216 +85,15 @@ test_bad_arguments_exit_2() {
   [ "$CODE" = 2 ] || fail "exit $CODE"
 }
 
-# orders LINE...: herr-nilsson's standing orders, one line each
-orders() { printf '%s\n' "$@" >"$T/.claude/herr-nilsson/o_R.orders.md"; }
-touches() { jq -n '[$ARGS.positional[] | {filename: .}]' --args "$@" >"$T/gh/files-7.json"; } # touches PATH...
-ready() { setup_gate; view 7; runs completed/success; mode all; }
+ready() { setup_gate; view 7; runs completed/success; }
 queued() { grep -q 'pr merge' "$T/gh.log"; }
 
-test_a_held_path_holds_the_pr_and_prints_the_reason() {
-  ready; touches docs/a.md infra/prod/main.tf
-  orders '- rule: hold: is a word here too' '- hold: infra/** k8s/** no applies before the release'
-  for m in all none safe-only; do
-    mode $m
-    gate 7
-    [ "$CODE" = 5 ] || fail "exit $CODE under $m: $OUT"
-    [[ $OUT == "held #7: "*"no applies before the release"* ]] || fail "output: $OUT"
-  done
-  queued && fail "queued a held PR"
-  [ ! -s "$T/herdr.log" ] || fail "mailed: $(cat "$T/herdr.log")"
-}
-
-test_a_hold_leaves_other_paths_alone() {
-  ready; touches apps/website/a.ts oldmigrations/1.sql
-  orders '- hold: apps/web/ frozen' '- hold: **/migrations/ frozen'
-  gate 7
-  [ "$CODE" = 0 ] || fail "exit $CODE: $OUT"
-  queued || fail "not queued"
-}
-
-test_hold_globs_cover_directories_any_depth_and_single_files() {
-  ready
-  while read -r file globs; do
-    orders "- hold: $globs waits"
-    touches "$file"
-    gate 7
-    [ "$CODE" = 5 ] || fail "'$globs' did not hold $file ($CODE): $OUT"
-  done <<'EOF2'
-apps/web/src/a.ts apps/web/
-apps/web/src/a.ts apps/web
-a/deep/main.tf *.tf
-main.tf **/*.tf
-infra/main.tf infra/**/main.tf
-migrations/1.sql **/migrations/
-infra/a.tf /infra/**
-infra/a.tf ./infra/
-infra/a.tf docs/**, infra/**:
-app/[slug]/page.tsx app/[slug]/**
-apps/web/app/(auth)/page.tsx apps/web/**/(auth)/**
-bun.lock docs/** `bun.lock`
-.env .env
-EOF2
-}
-
-test_a_hold_covers_where_a_renamed_file_came_from() {
-  ready; orders '- hold: infra/** no applies'
-  echo '[{"filename":"docs/main.tf","previous_filename":"infra/main.tf"}]' >"$T/gh/files-7.json"
-  gate 7
-  [ "$CODE" = 5 ] || fail "exit $CODE: $OUT"
-}
-
-test_a_hold_without_a_path_holds_every_pr() {
-  ready; touches docs/a.md
-  for line in 'everything until the release is out' '' '{infra,k8s}/** frozen' 'infra/**,k8s/** frozen' '"infra/**" frozen' '/ frozen'; do
-    orders "- hold: $line"
-    gate 7
-    [ "$CODE" = 5 ] || fail "'$line' let #7 through ($CODE): $OUT"
-  done
-}
-
-test_yes_overrides_a_hold() {
-  ready; touches infra/a.tf; orders '- hold: infra/** no applies' '- hold: everything'
-  gate --yes 7
-  [ "$CODE" = 0 ] || fail "exit $CODE: $OUT"
-  queued || fail "not queued"
-}
-
-test_a_path_hold_applies_when_the_files_cannot_all_be_listed() {
-  ready; orders '- hold: infra/** no applies'
-  gate 7 # no files-7.json: the listing fails
-  [ "$CODE" = 5 ] || fail "exit $CODE with no file list: $OUT"
-  expect_contains "$OUT" "cannot list"
-  jq -n '[range(3000) | {filename: "docs/\(.).md"}]' >"$T/gh/files-7.json"
-  gate 7
-  [ "$CODE" = 5 ] || fail "exit $CODE at 3000 files: $OUT"
-  expect_contains "$OUT" "3000"
-  queued && fail "queued a held PR"
-  jq -n '[range(2999) | {filename: "docs/\(.).md"}]' >"$T/gh/files-7.json"
-  gate 7
-  [ "$CODE" = 0 ] || fail "exit $CODE at 2999 files: $OUT"
-}
-
-test_orders_without_a_hold_hold_nothing_and_list_no_files() {
-  ready; orders '- rule: be kind' '- pause: hold: not a hold line'
-  gate 7
-  [ "$CODE" = 0 ] || fail "exit $CODE: $OUT"
-  grep -q '/files' "$T/gh.log" && fail "listed files with no hold"
-  true
-}
-
-test_unreadable_standing_orders_stop_the_gate() {
-  ready; mkdir "$T/.claude/herr-nilsson/o_R.orders.md"
-  gate 7
-  [ "$CODE" = 2 ] || fail "exit $CODE: $OUT"
-  queued && fail "queued"
-  true
-}
-
-# A repo on Track, queue ABC: a fake tingfinn answering from $T/tf and failing as tingfinn does (exit 2, the reason on
-# stderr) on what has no fixture.
-setup_track() {
-  setup_gate; runs completed/success; mode all; touches src/a.ts
-  mkdir -p "$T/tf"
-  echo '{"queue":"ABC"}' >"$T/tf/queue.json"
-  cat >"$T/bin/tingfinn" <<'EOF2'
-#!/bin/bash
-echo "$*" >>"$T/tingfinn.log"
-case "$1 $2" in
-  "issue queue") cat "$T/tf/queue.json" 2>/dev/null && exit 0 ;;
-  "issue show") cat "$T/tf/issue-$3.json" 2>/dev/null && exit 0 ;;
-esac
-echo "tingfinn: the token for track.example has expired" >&2
-exit 2
-EOF2
-  chmod +x "$T/bin/tingfinn"
-}
-track_issue() { # track_issue KEY [LABEL]
-  jq -n --arg r "$1" --arg l "${2:-}" '{ref: $r, labels: (if $l == "" then [] else [$l] end)}' >"$T/tf/issue-$1.json"
-}
-titled() { # titled N TITLE [BRANCH]
-  view "$1" "${3:-feat}"
-  jq --arg t "$2" '.title = $t' "$T/gh/view-$1.json" >"$T/v" && mv "$T/v" "$T/gh/view-$1.json"
-}
-not_queued() { if grep -q 'pr merge' "$T/gh.log"; then fail "queued: $OUT"; fi; }
-
-test_needs_human_on_a_track_issue_means_verify_even_with_yes() {
-  setup_track; view 7 spec/ABC-22-thing; track_issue ABC-22 needs-human
-  gate --yes 7
-  [ "$CODE" = 4 ] || fail "exit $CODE: $OUT"
-  expect_contains "$OUT" "needs-human on issue ABC-22;"
-  not_queued
-}
-
-test_a_track_issue_without_needs_human_is_queued() {
-  setup_track; view 7 spec/ABC-22-thing; track_issue ABC-22 ready-for-agent
-  gate 7
-  [ "$CODE" = 0 ] || fail "exit $CODE: $OUT"
-  grep -qx 'issue show ABC-22' "$T/tingfinn.log" || fail "did not read ABC-22: $OUT"
-}
-
-test_a_key_only_in_the_title_is_read_in_any_case() {
-  setup_track; titled 7 'fix(x): a thing (abc-22)'; track_issue ABC-22 needs-human
-  gate 7
-  [ "$CODE" = 4 ] || fail "exit $CODE: $OUT"
-  expect_contains "$OUT" "issue ABC-22"
-  not_queued
-}
-
-test_an_unreadable_track_issue_queues_nothing() {
-  setup_track; view 7 spec/ABC-22-thing
-  gate --yes 7
-  [ "$CODE" = 2 ] || fail "exit $CODE: $OUT"
-  expect_contains "$OUT" "has expired"
-  expect_contains "$OUT" "cannot read issue ABC-22"
-  not_queued
-}
-
-test_an_unreadable_queue_queues_nothing() {
-  setup_track; view 7 spec/ABC-22-thing; rm "$T/tf/queue.json"
-  gate --yes 7
-  [ "$CODE" = 2 ] || fail "exit $CODE: $OUT"
-  expect_contains "$OUT" "has expired"
-  expect_contains "$OUT" "cannot read the repo's queue"
-  not_queued
-}
-
-test_without_the_tingfinn_plugin_a_key_queues_nothing() {
-  setup_track; view 7 spec/ABC-22-thing
-  TINGFINN_BIN= gate --yes 7
-  [ "$CODE" = 2 ] || fail "exit $CODE: $OUT"
-  expect_contains "$OUT" "tingfinn plugin is not installed"
-  not_queued
-}
-
-test_another_queues_key_is_ignored() {
-  setup_track; titled 7 'XABC-22 and XYZ-3' spec/XYZ-3-thing
-  gate 7
-  [ "$CODE" = 0 ] || fail "exit $CODE: $OUT"
-  if grep -q 'issue show' "$T/tingfinn.log"; then fail "read an issue: $(cat "$T/tingfinn.log")"; fi
-}
-
-test_a_key_shaped_name_on_github_is_no_issue() {
-  setup_track; titled 7 'Read utf-8 as ABC-22'; echo '{"queue":""}' >"$T/tf/queue.json"
-  gate 7
-  [ "$CODE" = 0 ] || fail "exit $CODE: $OUT"
-}
-
-test_a_github_issue_closed_on_track_still_counts() {
-  setup_track; view 7; echo '{"labels":[{"name":"needs-human"}]}' >"$T/gh/issue-42.json"
+test_needs_human_on_a_closed_issue_means_verify() {
+  setup_gate; view 7; runs completed/success; echo '[]' >"$T/gh/files-7.json"; echo '{"labels":[{"name":"needs-human"}]}' >"$T/gh/issue-42.json"
   jq '.closingIssuesReferences = [{number: 42}]' "$T/gh/view-7.json" >"$T/v" && mv "$T/v" "$T/gh/view-7.json"
   gate 7
   [ "$CODE" = 4 ] || fail "exit $CODE: $OUT"
   expect_contains "$OUT" "issue #42"
-}
-
-test_an_approved_track_pr_is_queued_past_the_merge_mode() {
-  setup_track; mode none; view 7 spec/ABC-22-thing needs-human; track_issue ABC-22 needs-human
-  gate --yes 7
-  [ "$CODE" = 4 ] || fail "before approval: $CODE $OUT"
-  view 7 spec/ABC-22-thing; track_issue ABC-22
-  gate --yes 7
-  [ "$CODE" = 0 ] || fail "exit $CODE: $OUT"
-  grep -qx 'pr merge 7 --squash --auto --match-head-commit sha1' "$T/gh.log" || fail "did not queue: $(cat "$T/gh.log")"
 }
 
 green() { OUT=$(T="$T" PATH="$T/bin:$PATH" bash "$GREEN" "$@" 2>&1); CODE=$?; }
@@ -383,7 +152,7 @@ EOF2
 }
 
 test_a_successful_gh_call_prints_no_hint() {
-  setup_gate; view 7; runs completed/success; mode all; hinting_gh
+  setup_gate; view 7; runs completed/success; hinting_gh
   gate 7
   [ "$CODE" = 0 ] || fail "exit $CODE: $OUT"
   [[ $OUT != *hint:* ]] || fail "the hint was printed: $OUT"
@@ -418,7 +187,6 @@ test_an_approval_is_remembered_and_passes_needs_human() {
   gate --approved "$ID" 7
   [ "$CODE" = 0 ] || fail "exit $CODE: $OUT"
   grep -qx 'pr edit 7 --remove-label needs-human' "$T/gh.log" || fail "left the label for the train to pull"
-  mode none
   view 7
   gate 7
   [ "$CODE" = 0 ] || fail "the rerun asked again ($CODE): $OUT"
@@ -433,14 +201,11 @@ test_a_changed_diff_asks_again_and_levelling_does_not() {
   gate 7
   [ "$CODE" = 0 ] || fail "levelling lost the approval ($CODE): $OUT"
   patch '@@ -1,2 +1,2 @@' ' same' '-old' '+newer'
-  for by in "" --yes; do
-    : >"$T/gh.log"
-    gate $by 7
-    [ "$CODE" = 4 ] && relabelled || fail "an old approval passed a new change $by ($CODE): $OUT"
-    [[ $OUT != *"$ID"* ]] || fail "printed the old id: $OUT"
-    queued && fail "queued unseen work $by"
-  done
-  true
+  : >"$T/gh.log"
+  gate 7
+  [ "$CODE" = 4 ] && relabelled || fail "an old approval passed a new change ($CODE): $OUT"
+  [[ $OUT != *"$ID"* ]] || fail "printed the old id: $OUT"
+  if queued; then fail "queued unseen work"; fi
 }
 
 test_a_wrong_change_id_is_refused_and_stores_nothing() {
@@ -455,21 +220,6 @@ test_a_wrong_change_id_is_refused_and_stores_nothing() {
     gate --approved $id 7
     [ "$CODE" = 2 ] || fail "took '$id' for a change id ($CODE): $OUT"
   done
-}
-
-test_an_approved_pr_under_a_hold_is_still_held() {
-  flagged
-  orders '- hold: src/ frozen'
-  gate --approved "$ID" 7
-  [ "$CODE" = 5 ] || fail "an approval passed a hold ($CODE): $OUT"
-  view 7 # the gate took the label off
-  gate 7
-  [ "$CODE" = 5 ] || fail "a kept approval passed a hold ($CODE): $OUT"
-  queued && fail "queued a held PR"
-  orders
-  view 7
-  gate 7
-  [ "$CODE" = 0 ] || fail "the approval was not kept ($CODE): $OUT"
 }
 
 test_a_replaced_binary_file_asks_again() {
@@ -495,13 +245,13 @@ test_an_unreadable_change_stops_the_gate() {
 }
 
 test_a_queued_pr_leaves_a_marker_for_the_merge_train() {
-  setup_gate; view 7; runs completed/success; mode all
+  setup_gate; view 7; runs completed/success
   gate 7
   [ -e "$T/state/merge-train/o_R/queued-7" ] || fail "no marker: $OUT"
 }
 
 test_a_pr_that_is_not_queued_leaves_no_marker() {
-  setup_gate; view 7; runs completed/success
+  setup_gate; view 7; runs completed/failure
   gate 7
   [ ! -e "$T/state/merge-train/o_R/queued-7" ] || fail "marker without a queue: $OUT"
 }
@@ -577,11 +327,7 @@ test_a_needs_human_the_user_put_back_ends_the_stored_approval() {
   [ "$CODE" = 4 ] || fail "exit $CODE: $OUT"
   unlabelled && fail "stripped the user's label"
   [ -z "$(stored)" ] || fail "kept the approval"
-  queued && fail "queued"
-  view 7
-  mode none
-  gate 7
-  [ "$CODE" = 3 ] || fail "the ended approval still passed the mode ($CODE): $OUT"
+  if queued; then fail "queued"; fi
 }
 
 test_a_label_the_gate_put_back_comes_off_when_the_approved_change_is_back() {
@@ -607,7 +353,7 @@ test_a_wrong_id_on_a_user_labelled_pr_leaves_the_label_the_users() {
 }
 
 test_a_queued_pr_declares_that_its_session_waits_for_the_train() {
-  setup_gate; view 7; runs completed/success; mode all
+  setup_gate; view 7; runs completed/success
   HERDR_PANE_ID=w1:p2 CLAUDE_CODE_SESSION_ID=s1 gate 7
   [ "$CODE" = 0 ] || fail "exit $CODE: $OUT"
   expect_eq "$(XDG_STATE_HOME="$T/state" declared w1:p2 s1)" "other: the merge train lands #7"

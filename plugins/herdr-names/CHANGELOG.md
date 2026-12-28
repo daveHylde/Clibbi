@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.2 - 2026-12-28
+
+- Comment only: no longer names herr-nilsson.
+
 ## 0.1.1 - 2026-12-17
 
 - The job checks again for a named herdr agent just before renaming, so an agent that names itself while Haiku

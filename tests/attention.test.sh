@@ -95,7 +95,7 @@ test_a_session_that_declared_the_user_waits_despite_a_running_job() {
 }
 # herdr also says working for an idle prompt whose background command still runs; Claude's own title tells.
 test_an_idle_title_outweighs_working_once_the_turn_is_over() {
-  setup_attention; prompt; stop "Over to you." "$(shell_task 'mail.sh wait box')"
+  setup_attention; prompt; stop "Over to you."
   herdr_shows working; titled "✳ Some work"
   waits "ended: Over to you."
   titled "◐ Some work"
@@ -124,12 +124,6 @@ test_a_running_job_or_scheduled_wake_does_not_wait() {
   quiet
   stop x '[]' '[{"id":"c1","schedule":"0 9 * * *","recurring":false,"prompt":"check"}]'
   quiet
-}
-test_the_mail_listener_alone_does_not_count_as_a_running_job() {
-  setup_attention; prompt; stop "Over to you." "$(shell_task 'bash /x/skills/herr-nilsson/mail.sh wait herr-nilsson-r 600')"
-  waits "ended: Over to you."
-  stop "Over to you." "$(shell_task '"$skill/mail.sh" wait ci-w1_p1')"
-  waits "ended: Over to you."
 }
 test_a_turn_broken_off_by_an_api_error_or_an_interrupt_waits() {
   setup_attention; prompt
@@ -169,15 +163,6 @@ test_a_turn_started_by_a_finished_task_clears_the_record_and_declaration() {
   herdr_shows working; quiet
   stop "new"; herdr_shows done
   waits "ended: new"
-}
-test_a_session_sent_on_by_a_stop_hook_is_not_listed() {
-  setup_attention; prompt
-  mkdir -p "$T/state/herr-nilsson/mail/box/new" "$T/state/herr-nilsson/mail/box/tmp" "$T/state/herr-nilsson/mail/box/cur"
-  echo w1:p1 >"$T/state/herr-nilsson/mail/box/pane"; echo hi >"$T/state/herr-nilsson/mail/box/new/1.msg"
-  stop
-  expect_contains "$OUT" '"block"'
-  herdr_shows working
-  quiet
 }
 test_a_cleared_session_in_the_same_pane_starts_quiet() {
   setup_attention; prompt; stop
@@ -386,61 +371,6 @@ test_a_newer_plugin_takes_the_watch_over() {
   prompt
   eventually '[ "$(running_version)" = 99.0.0 ] && [ "$(watchers)" = 1 ]'
   [ "$(running_pid)" != "$old" ] || fail "same watcher"
-}
-
-# herr-nilsson's session and its decisions file; HOME is the test's own, never this machine's.
-as_herr_nilsson() { # as_herr_nilsson WAITING-JSON
-  export HOME="$T/home"
-  mkdir -p "$HOME/.claude/herr-nilsson"
-  echo "{\"waiting\": $1}" >"$HOME/.claude/herr-nilsson/o_Itf.Toll.decisions.json"
-  jq '.result.agents[0].name = "herr-nilsson-itf-toll"' "$T/agents.json" >"$T/a" && mv "$T/a" "$T/agents.json"
-}
-
-test_herr_nilsson_waits_for_the_user_only_while_its_queue_has_an_item() {
-  setup_attention; prompt; ATTENTION_NOW=1200 stop "Queue is empty."
-  as_herr_nilsson '[]'
-  quiet
-  as_herr_nilsson '[{"what": "merge #4?", "since": 1}, {"what": "sign"}]'
-  list
-  expect_eq "$(jq -c '.[] | {kind, about, since}' <<<"$OUT")" '{"kind":"queue","about":"merge #4?","since":1200}'
-  "$ATTENTION" declare other "the merge train lands #4" || fail "declare failed"
-  waits "queue: merge #4?"
-  herdr_shows working
-  as_herr_nilsson '[{"what": "merge #4?"}]'
-  quiet
-}
-
-# status STATUS: change what herdr shows, keeping the session's name.
-status() { jq --arg s "$1" '.result.agents[0].agent_status = $s' "$T/agents.json" >"$T/a" && mv "$T/a" "$T/agents.json"; }
-# mail_turn FROM TO: a turn that mail woke, leaving the queue as it is.
-mail_turn() { ATTENTION_NOW=$1 prompt; status working; round "$1"; expect_eq "$OUT" ""; ATTENTION_NOW=$2 stop "Noted."; status idle; }
-since() { ATTENTION_NOW=$1 list; expect_eq "$(jq '.[0].since' <<<"$OUT")" "$2"; }
-
-test_herr_nilssons_first_item_is_one_wait_across_its_working_turns() {
-  setup_attention; prompt; stop "Noted."
-  as_herr_nilsson '[{"what": "merge #4?", "since": "2026-12-23T09:00:00Z"}]'
-  local popup="herr-nilsson-itf-toll waits for you | queue: merge #4? | --sound none"
-  pops 1000 ""
-  mail_turn 1020 1040
-  since 1050 1000
-  pops 1060 "$popup"
-  mail_turn 1100 1200
-  since 1250 1000
-  pops 1300 ""
-  mail_turn 2800 2850
-  pops 2860 "$popup"
-  as_herr_nilsson '[{"what": "sign", "since": "2026-12-23T10:00:00Z"}]'
-  mail_turn 2900 3000
-  since 3010 3000
-  pops 3059 ""
-  pops 3060 "herr-nilsson-itf-toll waits for you | queue: sign | --sound none"
-}
-
-test_a_session_that_mailed_waiting_waits_with_that_text_despite_a_dev_server() {
-  setup_attention; prompt
-  CLAUDE_CODE_SESSION_ID=$SID "$REPO/plugins/pb/skills/herr-nilsson/mail.sh" send herr-nilsson-r "from kid: waiting: run the wizard" >/dev/null 2>&1
-  stop "Waiting." "$(shell_task 'npm run dev')"
-  waits "declared: from kid: waiting: run the wizard"
 }
 
 test_a_named_herdr_server_keeps_its_own_records() {

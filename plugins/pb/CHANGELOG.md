@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.42.0 - 2026-12-28
+
+- **Breaking:** herr-nilsson is removed, with its dispatcher, agent mail, agent and spec slots, `slots.mts` and takeover,
+  and so is the `tingfinn` plugin. Nothing starts sessions by itself; start `spec-owner` yourself.
+- Merge train and ready gate: no merge mode, holds, `--yes`, owner routing, mail or Track lookup. The train keeps its
+  log and `status.json`; check a queued PR yourself. The gate no longer sees `needs-human` on Track issues.
+- Wizard: no inbox argument and no result mail; `wizard.sh start <brief.md> <plan.json>`. Tell the calling session when
+  it has ended.
+- `ci-watch.sh` moved to the `shippediduda` skill, without mail.
+- `spec-owner` asks you directly. `attention` no longer counts queued mail or herr-nilsson's queue.
+- Track: no commands for labels, status or priority; change them in Track.
+
 ## 0.41.1 - 2026-12-23
 
 - wizard: a running step is no longer reported as "cut off: its shell is gone" when `COLUMNS` is set to a narrow width.

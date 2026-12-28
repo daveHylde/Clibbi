@@ -1,6 +1,6 @@
 # Slots decide what runs, not machine load
 
-Status: accepted, 2026-12-23
+Status: superseded, 2026-12-28: the slots were removed.
 
 New work used to be held back by a ceiling on implementation sessions, CPU pressure, free memory, waiting heavy jobs
 and the AI usage window. Work stopped on a machine with plenty of room, and the reasons changed from minute to minute.
