@@ -20,11 +20,7 @@ File issues only into the user's own repo. Never file into `mattpocock/skills` (
 
 ## Priority and Status
 
-The repo's GitHub project has two single-select fields, **Priority** (Critical, High, Medium, Low) and **Status** (the dispatcher's to set). `<tingfinn>` is the pb plugin's `herr-nilsson/tingfinn.sh`, run from the checkout.
-
-- **Read**: `<tingfinn> issue show <number>` (`priority`, `status`).
-- **Set Priority**: `<tingfinn> issue priority <number> critical|high|medium|low`, only to what the user picked.
-- **Missing project or scope**: the user runs `gh auth refresh -s project`, then the tingfinn plugin's `setup-project.sh`.
+The repo's GitHub project has two single-select fields, **Priority** (Critical, High, Medium, Low) and **Status**. Set Priority only to what the user picked.
 
 ## Pull requests as a triage surface
 

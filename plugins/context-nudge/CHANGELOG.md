@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.7.3 - 2026-12-28
+
+- Handoff compaction and auto-handoff no longer keep a herr-nilsson kickoff line.
+
 ## 0.7.2 - 2026-12-23
 
 - Auto-handoff: the `/implement-spec` kickoff takes the spec's issue number or Track key.

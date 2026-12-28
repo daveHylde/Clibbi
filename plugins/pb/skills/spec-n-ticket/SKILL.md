@@ -35,16 +35,13 @@ The answer **Publish** approves the spec, its test seams and the breakdown. Ask 
    create no tickets.
 2. Human verification answered yes: label the spec issue `needs-human` (the flag's label in
    `docs/agents/triage-labels.md`, else `needs-human`; create it when missing, as `setup-matt-pocock-skills`'
-   `triage-labels.md` shows): `<tingfinn> issue label <id> --add needs-human`, `<tingfinn>` being
-   `<skill dir>/../herr-nilsson/tingfinn.sh` (`<skill dir>` is this file's folder) and `<id>` the spec's number without
-   `#`, or its Track key; without the `tingfinn` plugin (exit 127), add it as the tracker doc says. Its PR then waits
-   for the user's approval in a verification wizard, whatever the merge mode.
+   `triage-labels.md` shows), as the tracker doc says.
+   Its PR then waits for the user's approval in a verification wizard.
 3. Run `/to-tickets` with the `Skill` tool on that spec, publishing the breakdown on the card.
 
 **Priority stays unset.** Where the repo's issue-tracker doc declares a Priority field, set none on the spec or its
-tickets: Priority is the user's call, which herr-nilsson asks for.
+tickets: Priority is the user's call.
 
 Done when the spec and its tickets are published. Close with the spec link and one line per ticket link, then stop:
-no code and no implementation kickoff or handoff. A spec session herr-nilsson started reports the spec as its kickoff
-says (`spec <ref> ready <url>` to herr-nilsson, `<ref>` being `#42` or a Track key such as `ABC-22`, which puts it on its board's `plan` for the dispatcher to start);
-otherwise the user starts implementation in a session of their own.
+no code and no implementation kickoff or handoff. The user
+starts implementation in a session of their own.

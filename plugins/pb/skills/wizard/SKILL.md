@@ -7,7 +7,7 @@ description: An agent-driven wizard in its own herdr tab, leading the user throu
 
 A **wizard** is a procedure that needs the user, run by a Sonnet session of its own in the herdr tab `wizard:<slug>`:
 the plan and its progress top right, a shell where commands run and the user types, bottom right. The user approves the
-plan there, then the session runs it step by step, ticks a step only when it is verified, and mails you how it ended.
+plan there, then the session runs it step by step, ticks a step only when it is verified.
 You write the brief and the plan; `wizard.sh`, next to this file, does the rest (run it with `bash`).
 
 **Outside herdr** (`HERDR_ENV` is not `1`) start nothing: tell the user that the wizard needs herdr, and give the steps
@@ -31,26 +31,22 @@ to click, what the user should see. A step you do not know is one to look up or 
 
 ## 2. Start it
 
-Name the inbox that is to hear how it ends: the one you already claimed, else claim
-`caller-<your pane id, : written as ->` with `<mail>`, which is `../herr-nilsson/mail.sh` from this file. From the
-directory the commands run in:
+From the directory the commands run in:
 
 ```bash
-bash <mail> claim <inbox>    # only an inbox you have not claimed yet
-bash <skill dir>/wizard.sh start <brief.md> <plan.json> <inbox>
+bash <skill dir>/wizard.sh start <brief.md> <plan.json>
 ```
 
-It prints the tab's name and the state directory. Keep one `bash <mail> wait <inbox>` running as a background Bash, tell
-the user which tab to go to, and end your turn. `bash <mail> send wizard-<slug> '<text>'` adds information while it
-runs; it approves nothing.
+It prints the tab's name and the state directory. Tell the user which tab to go to and to say here when the wizard has
+ended, then end your turn.
 
 ## 3. How it ends
 
-- **`done: wizard <slug>: <outcome>`**: check what you can yourself (`gh secret list`, the page, the PR), then close its
+- **Finished** (the outcome is in `<state dir>/finished`): check what you can yourself (`gh secret list`, the page, the PR), then close its
   tab: `herdr tab close "$(jq -r .tab <state dir>/panes.json)"`.
-- **`aborted: wizard <slug> at step <id>: <reason>`**: it is over. Check what the steps before `<id>` changed, close the
+- **Aborted** (step and reason in `<state dir>/aborted`): it is over. Check what the steps before `<id>` changed, close the
   tab, and go on from the reason: a new wizard holds only what is left.
-- **`stopped: wizard <slug>: …`**: unfinished, its tab or plan view closed. `bash <skill dir>/wizard.sh resume <slug>`
-  opens it again where it was; when it refuses, do what it says. It can arrive more than once.
+- **Stopped** (neither file): unfinished, or its tab was closed. `bash <skill dir>/wizard.sh resume <slug>`
+  opens it again where it was; when it refuses, do what it says.
 
 `bash <skill dir>/wizard.sh list` shows each wizard's progress and state.
