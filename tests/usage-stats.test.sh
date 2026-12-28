@@ -447,6 +447,39 @@ test_tool_error_detail_masks_compound_keys() {
   mask_case 'X-Api-Key: k4' 'X-Api-Key: ***'
 }
 
+test_tool_error_detail_masks_json_inside_a_string_at_any_depth() {
+  local inner twice
+  inner=$(jq -nc '{token: ["dummy value"]}')
+  twice=$(jq -nc --arg s "$inner" '{x: $s}')
+  input_case "$(jq -nc --arg b "$inner" '{o: {body: $b}}')" '{"o":{"body":"{\"token\":***}"}}'
+  input_case "$(jq -nc --arg b "$twice" '{o: {body: $b}}')" '{"o":{"body":"{\"x\":\"{\\\"token\\\":***'
+  input_case "$(jq -nc --arg b "$twice" '{body: $b}')" '{"x":"{\"token\":***}"}'
+  input_case '{"o": {"body": "{\"a\": 1}"}}' '{"o":{"body":"{\"a\": 1}"}}'
+  # inside a longer command, where only the text masks can see it
+  mask_case "curl -d '$(jq -nc --arg s "$twice" '{y: $s}')'" "curl -d '{\"y\":\"{\\\"x\\\":\\\"{\\\\\\\"token\\\\\\\":***"
+}
+
+test_tool_error_detail_masks_the_separate_value_of_a_secret_flag() {
+  local flag
+  for flag in --token --secret --api-key --client-secret --secret-key --PASSWORD -token; do
+    mask_case "x $flag dummy-value y" "x $flag *** y"
+  done
+  mask_case 'x --client-secret "dummy value" y' 'x --client-secret *** y'
+  mask_case $'x --password \\\n dummy-value y' 'x --password \ *** y'
+  mask_case 'x --no-password --verbose; ssh-key add f' 'x --no-password --verbose; ssh-key add f'
+  input_case '{"n": 1, "args": ["--token", "dummy-value", "-v"]}' '{"n":1,"args":["--token","***","-v"]}'
+}
+
+test_tool_error_detail_masks_assignments_with_lists_or_spaces() {
+  mask_case 'TOKEN=[a, dummy-value] x' 'TOKEN=*** x'
+  mask_case 'secret = ["dummy-value"]' 'secret = ***'
+  mask_case 'd["secret"] = {"a": "dummy-value"}' 'd["secret"] = ***'
+  mask_case 'Password = "dummy value" x' 'Password = *** x'
+  mask_case "jq '.secret = \"dummy-value\"'" "jq '.secret = ***'"
+  mask_case 'secret => ["dummy-value"]' 'secret => ***'
+  mask_case 'if token == "x"' 'if token == "x"'
+}
+
 # The addresses are put together here, as ci/check-private.sh fails on a written one.
 test_tool_error_detail_masks_email_addresses() {
   local at=@
