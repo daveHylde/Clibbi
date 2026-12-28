@@ -1,6 +1,7 @@
 # done-gate: a `TASK DONE` final line makes the Stop hook run verification: the repo's check, on the task's changed
 # code files. No reviewer runs on TASK DONE. `done-gate.sh verify` (the /verify command) runs the check any time.
 
+unset "${!DONE_GATE_@}" # the caller's limits would win over the configs under test
 export CLAUDE_CONFIG_DIR=$T/claude # usage events go to $CLAUDE_CONFIG_DIR/clibbi-stats.jsonl when it exists
 [ -z "${T-}" ] || mkdir -p "$CLAUDE_CONFIG_DIR" # unset while run.sh lists the tests
 usage() { jq -c '[.kind, .name]' "$CLAUDE_CONFIG_DIR/clibbi-stats.jsonl" 2>/dev/null | paste -sd' '; }
@@ -160,6 +161,42 @@ test_branch_cannot_change_its_check_timeout() {
   printf '{"check": "sleep 2", "checkTimeoutMinutes": 5}' >.claude/done-gate.json; git commit -qam loosen
   start; echo 'echo bye' >app.sh
   stop; expect_contains "$(said)" "timed out"
+}
+
+test_the_callers_gate_variables_do_not_reach_the_tests() {
+  local left
+  left=$(DONE_GATE_CHECK_TIMEOUT=30 DONE_GATE_REVIEW_TIMEOUT=30 bash -c \
+    'source "$1/tests/lib.sh" && source "$1/tests/done-gate.test.sh" && echo "${!DONE_GATE_@}"' _ "$REPO")
+  expect_empty "$left"
+}
+
+# A repo whose check outlasts its 1 second limit until $T/fast exists.
+slow_check() { forked "{\"check\": \"test -f $T/fast || sleep 5\", \"checkTimeoutMinutes\": 0.01}"; echo 'echo bye' >app.sh; }
+
+test_check_timeout_on_code_review_says_the_review_did_not_start() {
+  slow_check; : >"$CLAUDE_CONFIG_DIR/clibbi-stats.jsonl"
+  start; review; blocked
+  expect_contains "$(reason)" "timed out"; expect_contains "$(reason)" "review has not started"
+  expect_contains "$(reason)" "CODE REVIEW"
+  expect_empty "$(usage)" # the task has not ended
+  touch "$T/fast"; review; blocked; expect_contains "$(reason)" "combined-reviewer"
+}
+
+test_second_check_timeout_on_code_review_is_not_verified() {
+  slow_check; start; review; blocked
+  review; expect_contains "$(said)" "not verified"; expect_contains "$(said)" "timed out"
+}
+
+test_check_timeout_on_code_review_blocks_again_after_a_new_prompt() {
+  slow_check; start; review; blocked
+  start; review; blocked; expect_contains "$(reason)" "review has not started"
+}
+
+test_check_timeout_on_a_spent_code_review_does_not_block() {
+  slow_check; touch "$T/fast"; start; review; blocked
+  reviewer_report agents:combined-reviewer "FINDINGS: NONE"; review; expect_contains "$(said)" "code review passed"
+  rm "$T/fast"; echo 'echo more' >>app.sh
+  start; echo 'echo again' >>app.sh; review; expect_contains "$(said)" "timed out"
 }
 
 test_check_timeout_minutes_out_of_range_is_a_config_error() {
