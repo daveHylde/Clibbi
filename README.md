@@ -113,7 +113,8 @@ and prints the result without ending the task or counting a round. Configure per
 - A pass adds one status line. A fail blocks Stop with the last 1500 characters and the path of a log file holding
   the full output. A failing check cannot be dismissed; after 3 failed rounds in a repo (counted per repo, across
   sessions; a new task or a `/verify` pass starts the count afresh) it is over to you. A check still running past its
-  time limit ends the round not verified, as does a repo with no check.
+  time limit ends the round not verified, as does a repo with no check. On a `CODE REVIEW` line that still owes a
+  review, the first timeout instead blocks Stop to say the review has not started.
 - `checkTimeoutMinutes` is that limit: default 10, over 0 and at most 60. `DONE_GATE_CHECK_TIMEOUT` (seconds) wins
   over it.
 - The config is read as committed at the branch's fork point with origin's default branch (else the task's start

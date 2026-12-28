@@ -10,6 +10,7 @@
 #     FAIL_CAP failed rounds in a repo (counted per repo, not per session; a new task or a /verify pass resets it) it is
 #     over to the user.
 #     On a `CODE REVIEW` final line the check runs on the branch's code changes since its fork point (else the task's);
+#     if it times out while a review is owed, the gate blocks once to say the review has not started;
 #     once it passes, and if the branch has not been reviewed in this repo yet, a Stop hook cannot spawn subagents, so it
 #     blocks and asks the model to launch the reviewers (small diff: combined-reviewer; else, or in legacy full mode,
 #     standards-reviewer and spec-reviewer), then judges their final lines at the next Stop. Reviewers get 10 minutes
@@ -150,7 +151,7 @@ if [ "$mode" = start ]; then
   # A new prompt drops any review round the model was asked to run: it judges nothing later. A failed prove-it-works
   # run stays owed: it cannot be dismissed.
   [ -n "$(get .base)" ] && [ -z "$(get .ended)" ] && {
-    [ -n "$(get .pending)$(get .wantReview)" ] && put 'del(.pending) | if .proveFailing then . else del(.wantReview) end'
+    [ -n "$(get .pending)$(get .wantReview)" ] && put 'del(.pending, .timedOut) | if .proveFailing then . else del(.wantReview) end'
     exit 0
   }
   base=$(snapshot) && put --arg b "$base" '{base: $b}' && rm -f "$fails_file" "$prove_fails_file" # a new task: fresh counts
@@ -594,6 +595,7 @@ if [ "$(cat "$passed" 2>/dev/null)" != "$now" ]; then
   # 124 is a timeout only when the limit was reached; a check may exit 124 itself.
   [ $code -eq 124 ] && ((SECONDS - started >= CHECK_TIMEOUT)) && code=timeout
 fi
+[ "$mode" = stop ] && [ "$code" != timeout ] && put 'del(.timedOut)'
 if [ "$code" = 0 ]; then
   echo "$now" >"$passed"
   rm -f "$fails_file"
@@ -609,7 +611,16 @@ if [ "$code" = 0 ]; then
   [ -n "$round_msg" ] && { conclude "$round_verdict"; tell "$round_msg"$'\n'"The check also passed on the files edited during the round."; end_task; }
   conclude passed; tell "done-gate: verified — the check passed in $root.$note"; end_task
 fi
-[ "$code" = timeout ] && not_verified "the check timed out after $((CHECK_TIMEOUT / 60)) minutes. Full output: $log_file$note"
+if [ "$code" = timeout ]; then
+  late="the check timed out after $((CHECK_TIMEOUT / 60)) minutes. Full output: $log_file$note"
+  # A CODE REVIEW that still owes a review must not end unnoticed: block once, so the model is told.
+  if [ -n "$want_review" ] && [ -z "$(get .timedOut)" ] && { ! review_spent || prove_owed; }; then
+    put '.timedOut = true'
+    block "done-gate code review: the review has not started, because $late
+Do not report this work as reviewed. Find what made the check slow in the log (a hang, or a wait for something else), fix that if you can, and end with CODE REVIEW again. If it needs more time, tell the user: \"checkTimeoutMinutes\" in $config_path is read at the branch's fork point (else the task's start), so raising it on this branch does not count."
+  fi
+  not_verified "$late"
+fi
 tail_out=$(tail -c "$TAIL_CHARS" "$log_file")
 if [ "$mode" = verify ]; then
   printf 'done-gate: check FAILED in %s (exit %s). Full output: %s%s\nLast output:\n%s\n' "$root" "$code" "$log_file" "$note" "$tail_out"
