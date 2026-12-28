@@ -74,6 +74,76 @@ test_tool_error_detail_masks_a_first_string_field_with_a_secret_key() {
   expect_eq "$(jq -r .detail "$STATS" | paste -sd' ')" '*** src/a.ts x x'
 }
 
+# input_case TOOL_INPUT EXPECTED: a failing call with TOOL_INPUT is logged with detail EXPECTED.
+input_case() {
+  : >"$STATS"
+  hook PostToolUseFailure Foo "{\"tool_name\": \"Foo\", \"tool_input\": $1}"
+  expect_eq "$(jq -r .detail "$STATS")" "$2"
+}
+
+test_tool_error_detail_masks_a_list_under_a_secret_key() {
+  input_case '{"secret":["dummy-value"]}' '{"secret":***}'
+  input_case '{"secret":[12345]}' '{"secret":***}'
+  input_case '{"password":["dummy-value","dummy-value-2"],"n":1}' '{"password":***,"n":1}'
+}
+
+test_tool_error_detail_masks_an_object_under_a_secret_key() {
+  input_case '{"secret":{"a":"dummy-value"}}' '{"secret":***}'
+  input_case '{"Api_Key":{"a":12345},"n":1}' '{"Api_Key":***,"n":1}'
+}
+
+test_tool_error_detail_masks_nested_secret_lists_and_objects() {
+  input_case '{"config":{"secret":["dummy-value"],"name":"x"}}' '{"config":{"secret":***,"name":"x"}}'
+  input_case '{"items":[{"token":{"a":[12345]}},{"n":2}]}' '{"items":[{"token":***},{"n":2}]}'
+  input_case '[{"key":[12345]}]' '[{"key":***}]'
+}
+
+test_tool_error_detail_still_picks_a_readable_string_beside_a_secret_list() {
+  input_case '{"secret":["dummy-value"],"path":"src/a.ts"}' 'src/a.ts'
+}
+
+test_tool_error_detail_masks_lists_and_objects_in_text() {
+  mask_case "curl -d '{\"secret\": [\"dummy-value\"]}' x" "curl -d '{\"secret\": ***}' x"
+  mask_case 'curl -d "{\"secret\": [\"dummy]value\"]}" x' 'curl -d "{\"secret\": ***}" x'
+  mask_case '{"token": {"a": ["dummy}value", {"b": 12345}]}, "n": 1}' '{"token": ***, "n": 1}'
+  mask_case 'secret: [dummy-value]' 'secret: ***'
+  mask_case $'secret: [\n  dummy-value,\n  dummy-value-2\n]\nuser: x' 'secret: *** user: x'
+  mask_case 'secret: !vault [dummy-value]' 'secret: *** ***'
+  # cut off before it closes
+  mask_case 'secret: [dummy-value, dummy-value-2' 'secret: ***'
+  # the bare mask then takes the quote left after ***, as it does after any bare value
+  mask_case 'echo "key: [a]" [b]' 'echo "key: *** [b]'
+}
+
+test_tool_error_detail_masks_yaml_block_lists_and_mappings() {
+  mask_case $'secret:\n  - dummy-value' 'secret: ***'
+  mask_case $'secret:\n- dummy-value\n- dummy-value-2\nuser: x' 'secret: *** user: x'
+  mask_case $'config:\n  password:\n    - dummy-value\n# note\n\n    - dummy-value-2\n  name: x' 'config: password: *** name: x'
+  mask_case $'token: # note\n  a: dummy-value\n  b:\n    - dummy-value-2\nuser: x' 'token: *** note *** user: x'
+  mask_case $'"secret": &ref\n  - dummy-value\nuser: x' '"secret": *** *** user: x'
+  mask_case $'secret:\nuser: x' 'secret: user: x'
+  mask_case $'keys:\n  - x' 'keys: - x'
+}
+
+test_tool_error_detail_masks_yaml_blocks_in_a_nested_string() {
+  input_case '{"docs":["secret:\n  - dummy-value\nuser: x","password:\n  a: dummy2"]}' \
+    '{"docs":["secret:\n ***\nuser: x","password:\n ***"]}'
+  input_case '{"a":{"b":"password: |\n  dummy2"}}' '{"a":{"b":"password: ***\n ***"}}'
+  # masked twice (in the string, then in the JSON): what follows the *** of the first pass stays
+  input_case '{"docs":["x\nsecret: \"a b\"","src/a.ts"]}' '{"docs":["x\nsecret: ***","src/a.ts"]}'
+  input_case '{"docs":["x\n\"token\": \"a b\"","src/a.ts"]}' '{"docs":["x\n\"token\": ***","src/a.ts"]}'
+}
+
+test_tool_error_detail_keeps_siblings_of_a_secret_first_key_of_a_list_item() {
+  mask_case $'- key:\n    a: dummy\n  path: src/a.ts\n- key: 1' '- key: *** path: src/a.ts - key: ***'
+  mask_case $'x:\n  -   token:\n        - dummy\n      path: a\n  - n: 2' 'x: - token: *** path: a - n: 2'
+  mask_case $'- secret:\n  - dummy\n  - dummy-2\n  path: a\n- n: 2' '- secret: *** path: a - n: 2'
+  mask_case $'- secret:\n  path: a\n- n: 2' '- secret: path: a - n: 2'
+  # not YAML, so it may be the value: masked
+  mask_case $'- secret:\n  dummy\n- n: 2' '- secret: *** - n: 2'
+  mask_case $'- secret:\n # note\n   dummy\n\n   dummy-2\n-\n  n: 2' '- secret: # note *** - n: 2'
+}
+
 test_slash_prompt_logs_command() {
   hook UserPromptSubmit '' '{"prompt": "/sitrep:setup full"}'
   hook UserPromptSubmit '' '{"prompt": "fix the /tmp path"}'
@@ -375,6 +445,39 @@ test_tool_error_detail_masks_compound_keys() {
   mask_case '"accessToken": "k2"' '"accessToken": ***'
   mask_case 'client_secret: k3' 'client_secret: ***'
   mask_case 'X-Api-Key: k4' 'X-Api-Key: ***'
+}
+
+test_tool_error_detail_masks_json_inside_a_string_at_any_depth() {
+  local inner twice
+  inner=$(jq -nc '{token: ["dummy value"]}')
+  twice=$(jq -nc --arg s "$inner" '{x: $s}')
+  input_case "$(jq -nc --arg b "$inner" '{o: {body: $b}}')" '{"o":{"body":"{\"token\":***}"}}'
+  input_case "$(jq -nc --arg b "$twice" '{o: {body: $b}}')" '{"o":{"body":"{\"x\":\"{\\\"token\\\":***'
+  input_case "$(jq -nc --arg b "$twice" '{body: $b}')" '{"x":"{\"token\":***}"}'
+  input_case '{"o": {"body": "{\"a\": 1}"}}' '{"o":{"body":"{\"a\": 1}"}}'
+  # inside a longer command, where only the text masks can see it
+  mask_case "curl -d '$(jq -nc --arg s "$twice" '{y: $s}')'" "curl -d '{\"y\":\"{\\\"x\\\":\\\"{\\\\\\\"token\\\\\\\":***"
+}
+
+test_tool_error_detail_masks_the_separate_value_of_a_secret_flag() {
+  local flag
+  for flag in --token --secret --api-key --client-secret --secret-key --PASSWORD -token; do
+    mask_case "x $flag dummy-value y" "x $flag *** y"
+  done
+  mask_case 'x --client-secret "dummy value" y' 'x --client-secret *** y'
+  mask_case $'x --password \\\n dummy-value y' 'x --password \ *** y'
+  mask_case 'x --no-password --verbose; ssh-key add f' 'x --no-password --verbose; ssh-key add f'
+  input_case '{"n": 1, "args": ["--token", "dummy-value", "-v"]}' '{"n":1,"args":["--token","***","-v"]}'
+}
+
+test_tool_error_detail_masks_assignments_with_lists_or_spaces() {
+  mask_case 'TOKEN=[a, dummy-value] x' 'TOKEN=*** x'
+  mask_case 'secret = ["dummy-value"]' 'secret = ***'
+  mask_case 'd["secret"] = {"a": "dummy-value"}' 'd["secret"] = ***'
+  mask_case 'Password = "dummy value" x' 'Password = *** x'
+  mask_case "jq '.secret = \"dummy-value\"'" "jq '.secret = ***'"
+  mask_case 'secret => ["dummy-value"]' 'secret => ***'
+  mask_case 'if token == "x"' 'if token == "x"'
 }
 
 # The addresses are put together here, as ci/check-private.sh fails on a written one.

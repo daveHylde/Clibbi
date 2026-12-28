@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.3.6 - 2026-12-28
+
+- A `tool_error`'s `detail` masks a list or object under a key ending in token, password, secret or key, not only a
+  string or number: at any depth in the tool input, and when written in text (`{"secret": ["x"]}`, `secret: [x]`, a
+  YAML block list or mapping) (daveHylde/Clibbi#178). Verified by `tests/usage-stats.test.sh`.
+- Also masked: secrets in JSON inside a string, the separate value of a flag named that way (`--token x`, or the next
+  item of an argument list), and `=` assignments of a list or object, or with spaces around a quoted value
+  (`secret = "x"`). Verified by `tests/usage-stats.test.sh`.
+
 ## 0.3.5 - 2026-12-23
 
 - A `tool_error`'s `detail` is `***` when it is a tool input field whose name ends in token, password, secret or key
