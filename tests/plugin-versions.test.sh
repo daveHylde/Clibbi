@@ -76,3 +76,17 @@ test_the_default_base_is_origin_main_and_an_unreadable_base_is_an_error() {
   git checkout -q --orphan lone; commit lone
   check main; expect_eq "$CODE" 2; expect_contains "$OUT" "No merge base"
 }
+
+test_changes_outside_a_plugin_folder_need_no_bump() {
+  setup_versions
+  mkdir tests; echo x >README.md; echo x >tests/x; echo x >plugins/README.md; commit outside
+  check main; expect_eq "$CODE" 0
+}
+
+test_a_plugin_left_without_a_readable_version_fails() {
+  setup_versions
+  printf '{"name": "a"}\n' >plugins/a/.claude-plugin/plugin.json; commit no-version
+  check main; expect_eq "$CODE" 1; expect_contains "$OUT" "a: version '' (on main: 0.1.0) is not x.y.z"
+  git rm -q plugins/a/.claude-plugin/plugin.json; commit no-json
+  check main; expect_eq "$CODE" 1; expect_contains "$OUT" "a: version '' (on main: 0.1.0) is not x.y.z"
+}
