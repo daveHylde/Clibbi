@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.10.1 - 2026-12-28
+
+- A check that times out on `CODE REVIEW` blocks once and says the review has not started (before: the task ended not
+  verified and the model was never told, so the review was silently skipped). A second timeout ends it not verified.
+- The gate's tests no longer fail when `DONE_GATE_CHECK_TIMEOUT` is set where they run.
+
 ## 0.10.0 - 2026-12-23
 
 - Reviewers get 10 minutes plus 1 per 100 changed code lines, at most 30 (before: 10 minutes whatever the diff).
