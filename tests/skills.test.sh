@@ -3,14 +3,14 @@
 SKILLS="$REPO/plugins/pb/skills"
 
 test_ships_its_skills_with_matching_names() {
-  for s in spin-up-local stop-local spec-branch spec-owner shippediduda catch spec-n-ticket context7-mcp retro merge-train herr-nilsson; do
+  for s in spin-up-local stop-local spec-branch spec-owner shippediduda catch spec-n-ticket context7-mcp retro merge-train; do
     [ -f "$SKILLS/$s/SKILL.md" ] || fail "missing $s/SKILL.md"
     expect_eq "$(sed -n 's/^name: //p' "$SKILLS/$s/SKILL.md" | head -1)" "$s"
   done
 }
 
 test_user_only_skills_stay_out_of_model_invocation() {
-  for s in shippediduda catch retro herr-nilsson grill-me grill-with-docs; do
+  for s in shippediduda catch retro grill-me grill-with-docs; do
     grep -qx 'disable-model-invocation: true' "$SKILLS/$s/SKILL.md" || fail "$s is model-invocable"
   done
 }
@@ -129,13 +129,6 @@ test_retro_reads_transcripts_and_turns_repeated_findings_into_checks() {
   grep -q 'order of severity' "$f" || fail "retro does not order candidates by severity"
 }
 
-test_herr_nilsson_refuses_an_old_name_and_moves_its_files() {
-  local f="$SKILLS/herr-nilsson/SKILL.md"
-  grep -qF 'or `hr-nilson-<repo>` or `daddy-<repo>` (this skill'"'"'s old' "$f" || fail "herr-nilsson does not refuse a live hr-nilson or daddy"
-  grep -qF '`<owner_repo>.nilson.json` (becomes `<owner_repo>.nilsson.json`)' "$f" || fail "old dashboard JSON not moved"
-  grep -qF '`~/.claude/hr-nilson/`' "$f" || fail "old ledger dir not moved"
-}
-
 test_no_pi_tool_names_or_paths_remain() {
   local hits
   hits=$(grep -rnE 'ask_user_question|verify_gate|~/\.agents/|\.agents/skills|\(Pi\)' "$SKILLS" || true)
@@ -168,7 +161,7 @@ test_nothing_refers_to_the_wizard_template_script() {
 test_the_wizard_skill_starts_resumes_and_lists_and_covers_no_herdr() {
   local f="$SKILLS/wizard/SKILL.md" ff cmd
   ff=$(tr '\n' ' ' <"$f" | tr -s ' ')
-  for cmd in 'wizard.sh start <brief.md> <plan.json> <inbox>' 'wizard.sh resume <slug>' 'wizard.sh list'; do
+  for cmd in 'wizard.sh start <brief.md> <plan.json>' 'wizard.sh resume <slug>' 'wizard.sh list'; do
     grep -qF "$cmd" "$f" || fail "no '$cmd'"
   done
   grep -qF 'One action per numbered line' <<<"$ff" || fail "no one-action rule"
@@ -180,21 +173,12 @@ test_the_wizard_skill_starts_resumes_and_lists_and_covers_no_herdr() {
 }
 
 test_user_steps_are_a_wizard_the_owner_writes_itself() {
-  local o="$SKILLS/spec-owner/SKILL.md" f="$SKILLS/herr-nilsson/SKILL.md" of
+  local o="$SKILLS/spec-owner/SKILL.md" of
   of=$(tr '\n' ' ' <"$o" | tr -s ' ')
   grep -qF '**User steps.**' <<<"$of" || fail "no user steps"
-  grep -qF 'waiting: <k> steps in tab wizard:<slug>' "$o" || fail "herr-nilsson is not told the wizard's tab"
+  grep -qF 'tell the user the tab, each step and what it unblocks' <<<"$of" || fail "the user is not told the wizard's tab"
   grep -qE 'model: haiku|from wizard|ENV_FILE' "$o" && fail "spec-owner still runs wizard scripts"
-  grep -qF 'steps in a wizard tab' "$f" || fail "herr-nilsson still expects wizard panes"
-  grep -qF '`done:`, `aborted:` or `stopped:`' "$f" || fail "herr-nilsson does not know the wizard's mails"
-  grep -qE "wizard pane|A wizard's exit" "$f" && fail "herr-nilsson keeps the old wizard wording"
   true
-}
-
-# A wizard session is its starter's: told to report to herr-nilsson, it would claim its inbox and lose the mail hold.
-test_the_roll_call_leaves_a_wizard_session_alone() {
-  local l; l=$(grep -F '→ nothing to do' "$SKILLS/herr-nilsson/SKILL.md")
-  grep -qF '`wizard-<slug>`' <<<"$l" || fail "the roll call prompts a wizard session: $l"
 }
 
 test_forked_skills_ship_upstream_license_and_attribution() {
@@ -238,198 +222,50 @@ test_spec_branch_names_code_review_as_the_single_review() {
   grep -q '`CODE REVIEW`' "$SKILLS/implement-spec/SKILL.md" || fail "implement-spec does not end the spec with CODE REVIEW"
 }
 
-test_herr_nilsson_takes_messages_through_its_inbox_not_its_input_field() {
-  local f="$SKILLS/herr-nilsson/SKILL.md" o="$SKILLS/spec-owner/SKILL.md"
-  [ -x "$SKILLS/herr-nilsson/mail.sh" ] || fail "mail.sh missing or not executable"
-  grep -qF '<mail> claim herr-nilsson-<repo>' "$f" || fail "herr-nilsson does not claim its inbox"
-  grep -qF 'never claim again and leave `HERDR_PANE_ID` alone' "$f" || fail "herr-nilsson re-claims after a move"
-  grep -qF '<mail> wait herr-nilsson-<repo>` as a background Bash' <<<"$(tr '\n' ' ' <"$f" | tr -s ' ')" || fail "herr-nilsson does not wait on its inbox"
-  grep -qF '`<mail> claim <your name>`' "$o" || fail "implementation sessions do not claim an inbox"
-  grep -qF "\`<mail> send herr-nilsson-<repo> 'from <your name>: …'\`" "$o" || fail "implementation sessions do not mail herr-nilsson"
-  grep -qF 'herdr agent prompt herr-nilsson-<repo>' "$f" "$o" && fail "something still prompts herr-nilsson through herdr"
-  true
-}
-
-test_herr_nilsson_is_the_users_pa_and_does_no_work() {
-  local f="$SKILLS/herr-nilsson/SKILL.md"
-  local flat; flat=$(tr '\n' ' ' <"$f" | tr -s ' ')
-  grep -q '\*\*one repo\*\*' "$f" || fail "herr-nilsson is not scoped to one repo"
-  grep -qF '**their way into the system**' <<<"$flat" || fail "herr-nilsson is not the user's way in"
-  grep -qF 'You never grill, write a spec or a ticket yourself' <<<"$flat" || fail "herr-nilsson grills or writes specs itself"
-  grep -qF '**You do no work yourself**' <<<"$flat" || fail "herr-nilsson does work itself"
-  grep -qF 'never reword, summarise or translate the ask' <<<"$flat" || fail "asks are not passed on verbatim"
-  grep -qF 'through one read-only background subagent of your own' <<<"$flat" || fail "herr-nilsson's subagent use is unbounded"
-  grep -qF 'makes only **executive decisions**' <<<"$flat" || fail "herr-nilsson hands the user calls it can make"
-  grep -qF 'The only message paths: user ↔ you ↔ sessions' <<<"$flat" || fail "no org chart"
-  grep -qF '**Sessions never ask the user or send them a notification themselves**' <<<"$flat" || fail "sessions may notify the user"
-  grep -qF 'herdr agent rename "$HERDR_PANE_ID" herr-nilsson-<repo>' "$f" || fail "herr-nilsson does not rename itself"
-  grep -qF 'in a pane other than yours' "$f" || fail "herr-nilsson does not refuse a second herr-nilsson"
-  for s in 'Merge train' 'Cleanup' 'Drive' 'Ticket tabs' 'Capacity'; do
-    grep -q "^## .*$s" "$f" && fail "herr-nilsson still runs $s itself"
-  done
-  true
-}
-
-test_herr_nilsson_takes_the_user_through_one_item_at_a_time() {
-  local f="$SKILLS/herr-nilsson/SKILL.md"
-  local flat; flat=$(tr '\n' ' ' <"$f" | tr -s ' ')
-  grep -q '^## One at a time' "$f" || fail "no One at a time section"
-  grep -qF '**Present only the top item**' <<<"$flat" || fail "herr-nilsson puts several items at once"
-  grep -qF 'skip or later' <<<"$flat" || fail "the user cannot skip an item"
-  grep -qF '**Nothing waits** (the queue is empty) → offer the user triage in one `AskUserQuestion` call' <<<"$flat" || fail "idle does not offer triage"
-  grep -qF 'stale ready-for-agent ones' <<<"$flat" || fail "idle triage skips stale ready-for-agent issues"
-  grep -qF '**You tell the user only what has CEO value**' <<<"$flat" || fail "herr-nilsson passes routine on to the user"
-  grep -qF 'you send none for the queue' <<<"$flat" || fail "herr-nilsson pings about its queue"
-  grep -qF '<skill dir>/../../bin/attention' "$f" || fail "herr-nilsson cannot tell who waits"
-  expect_eq "$(grep -c 'herdr notification show' "$f")" 1
-  grep -F 'herdr notification show' "$f" | grep -qF '**`incident:`**' || fail "the one ping is not the incident's"
-  grep -qF '⚑ <count> waiting on you, now:' "$f" || fail "no waiting line"
-}
-
-test_code_runs_operations_and_sessions_report_to_herr_nilsson() {
-  local f="$SKILLS/herr-nilsson/SKILL.md" o="$SKILLS/spec-owner/SKILL.md"
-  local flat of; flat=$(tr '\n' ' ' <"$f" | tr -s ' '); of=$(tr '\n' ' ' <"$o" | tr -s ' ')
-  grep -qF 'Operations run in **code** beside you, no model in them' <<<"$flat" || fail "operations are not code"
-  grep -qF 'you never start an implementation session or claim a slot yourself' <<<"$flat" || fail "herr-nilsson starts sessions itself"
-  grep -qF 'Routine events (merges, starts, restarts, cleanups) stay with the code' <<<"$flat" || fail "routine events reach herr-nilsson"
-  grep -q '^### Started for herr-nilsson: report and escalate to herr-nilsson only' "$o" || fail "spec-owner lacks the herr-nilsson mode"
-  grep -qF '**Mode is `subagents`**, without the ask card' <<<"$of" || fail "spec-owner still asks the mode"
-  grep -qF '**Never address the user**' <<<"$of" || fail "implementation session may ask the user"
-  grep -qF '**Keep the kickoff line.**' <<<"$of" || fail "the report target may be lost in compaction"
-  grep -qF '**Your PR to the end.**' <<<"$of" || fail "implementation sessions do not own their PR"
-  grep -qF "herdr tab close <your tab>" "$o" || fail "implementation sessions do not close their tab"
-  grep -qF 'Never `/ship`, `/steward` or `gh pr update-branch`' <<<"$of" || fail "implementation sessions may merge around the train"
-  local d="$SKILLS/herr-nilsson/dispatch.sh"
-  [ -x "$d" ] || fail "dispatch.sh missing or not executable"
-  grep -qF -- '--kind claude' "$d" || fail "the dispatcher does not start Claude sessions"
-  grep -qF 'started by the dispatcher for $notify' "$d" || fail "the kickoff does not name its report target"
-  grep -qF 'never ask the user' "$d" || fail "kickoff does not forbid asking the user"
-}
-
-test_herr_nilsson_owns_the_ledger_and_decisions_and_reads_the_board() {
-  local f="$SKILLS/herr-nilsson/SKILL.md" m="$SKILLS/merge-train/SKILL.md"
-  local flat; flat=$(tr '\n' ' ' <"$f" | tr -s ' ')
-  grep -qF '**The ledger** `<owner_repo>.md`, yours alone and slim' <<<"$flat" || fail "ledger is not herr-nilsson's"
-  grep -qF '**You are its only writer**' <<<"$flat" || fail "herr-nilsson is not the decisions file's only writer"
-  grep -qF 'The dispatcher alone writes it; you read it' <<<"$flat" || fail "sessions file has another writer"
-  grep -qF '<dash> snapshot --decisions ~/.claude/herr-nilsson/<owner_repo>.decisions.json --sessions ~/.claude/herr-nilsson/<owner_repo>.sessions.json' "$f" || fail "herr-nilsson does not read the board snapshot"
-  grep -qF 'The ledger on disk is the memory' "$SKILLS/herr-nilsson/mail.sh" || true
-  grep -qF '**Compaction.**' "$f" || fail "herr-nilsson forgets the ledger after compaction"
-  grep -qF 'which merge mode holds' "$f" && fail "old merge mode question left"
-  grep -qF '**Merge mode and end goal.**' "$f" || fail "merge mode not asked at start"
-  for m2 in '`all`' '`safe-only`' '`none`'; do grep -qF -- "$m2" "$f" || fail "mode $m2 missing"; done
+test_merge_train_has_the_ready_gate() {
+  local m="$SKILLS/merge-train/SKILL.md"
   grep -q '^### The ready gate' "$m" || fail "merge-train has no ready gate"
   [ -x "$SKILLS/merge-train/ready-gate.sh" ] || fail "ready-gate.sh missing or not executable"
   [ -x "$SKILLS/merge-train/ci-green.sh" ] || fail "ci-green.sh missing or not executable"
 }
 
-test_herr_nilsson_starts_one_spec_session_per_topic() {
-  local f="$SKILLS/herr-nilsson/SKILL.md"
-  local flat; flat=$(tr '\n' ' ' <"$f" | tr -s ' ')
-  grep -q '^## Spec sessions' "$f" || fail "no Spec sessions section"
-  grep -qF -- '--label "grill <slug>"' "$f" || fail "spec session has no tab of its own"
-  grep -qF 'herdr agent start grill-<slug> --kind claude --pane "$pane" -- "/pb:grill-with-docs <the user'"'"'s topic, verbatim>' "$f" || fail "spec session not started on grill-with-docs with the topic verbatim"
-  grep -qF 'herdr agent rename "$pane" grill-<slug>' "$f" || fail "spec session not renamed after start"
-  grep -qF "spec <ref> ready <url>" "$f" || fail "spec session does not report the ready spec"
-  grep -qE 'once grilled|/pb:spec-n-ticket' "$f" && fail "the kickoff still tells the grilling how to end"
-  grep -qF 'Ask the user directly: this is their session' "$f" || fail "spec session is not the user's"
-  grep -qF 'never reuse one for a second grilling' <<<"$flat" || fail "spec sessions get reused"
-  grep -qF 'close grill <slug>?' "$f" || fail "spec session tabs are not closed"
-}
-
-test_herr_nilsson_keeps_one_workspace_per_repo_per_device() {
-  local f="$SKILLS/herr-nilsson/SKILL.md"
-  grep -q 'One herdr workspace per device per repo, labelled `<repo>`' "$f" || fail "no workspace rule"
-  grep -q 'never a second one' "$f" || fail "herr-nilsson may create a second workspace"
-}
-
-test_herr_nilsson_holds_tab_one_with_tingfinn_beside_it() {
-  local f="$SKILLS/herr-nilsson/SKILL.md"
-  local flat; flat=$(tr '\n' ' ' <"$f" | tr -s ' ')
-  grep -qF 'your pane sits in the **first tab**, labelled `herr-nilsson-<repo>` whatever you are doing' <<<"$flat" || fail "herr-nilsson does not hold tab one"
-  grep -qF 'herdr tab rename <your tab> herr-nilsson-<repo>' "$f" || fail "herr-nilsson does not label its tab"
-  grep -qF 'The tab holds two panes and nothing else: you on the left and **tingfinn**' <<<"$flat" || fail "herr-nilsson's tab is not two panes"
-  grep -qF 'tf=$(herdr pane split "$HERDR_PANE_ID" --direction right --ratio 0.5' "$f" || fail "tingfinn is not split off herr-nilsson"
-  grep -qF 'herdr pane rename "$tf" tingfinn' "$f" || fail "the board pane is not labelled tingfinn"
-  grep -qF '<dash> --decisions ~/.claude/herr-nilsson/<owner_repo>.decisions.json --sessions ~/.claude/herr-nilsson/<owner_repo>.sessions.json --train <merge-train skill dir>/merge-train.sh --capacity <skill dir>/capacity.sh --dispatch <skill dir>/dispatch.sh' "$f" || fail "tingfinn does not run the train and dispatcher on the board files"
-  grep -qF 'A pane labelled `dashboard` or `lille-gubben`, one running `nilsson-dash` (the old layout), or a tingfinn without `--dispatch`' <<<"$flat" || fail "the old layout is not replaced"
-  grep -qF 'Leave tingfinn running' <<<"$flat" || fail "Finish closes tingfinn"
-  grep -qF '/tingfinn/plugin/build.sh' "$f" || fail "herr-nilsson does not build tingfinn through its cache link"
-  grep -qF '/plugin install tingfinn@clibbi' "$f" || fail "no hint when tingfinn is not installed"
-  local readme="$REPO/plugins/tingfinn/README.md"
-  for k in '"merge_mode"' '"waiting"' '"plan"' '"adopted"' '"owners"'; do
-    grep -qF "$k" "$readme" || fail "board schema lacks $k"
-  done
-  [ ! -e "$SKILLS/herr-nilsson/overview.sh" ] || fail "overview.sh is retired"
-  [ ! -e "$SKILLS/lille-gubben" ] || fail "lille-gubben is retired"
-}
-
-test_tingfinn_keys_send_the_user_to_herr_nilsson_and_enqueue_through_the_gate() {
-  local f="$SKILLS/herr-nilsson/SKILL.md" readme="$REPO/plugins/tingfinn/README.md"
-  grep -qF '| `M` | Message herr-nilsson about the selected row' "$readme" || fail "M does not go to herr-nilsson"
-  grep -qF '| `N` |' "$readme" && fail "tingfinn README still lists N"
-  grep -qF 'ready-gate.sh --yes <N>' "$readme" || fail "e does not run the ready gate"
-  grep -qF 'tingfinn snapshot' "$readme" || fail "README lacks snapshot"
-  grep -qF 'user about <what> (<row>)' "$f" || fail "herr-nilsson does not handle M"
-  grep -qF 'user answers ▶ <tab>: <what>' "$f" || fail "herr-nilsson does not handle a"
-}
-
-test_issues_split_by_readiness_and_specs_start_only_on_the_users_yes() {
-  local f="$SKILLS/herr-nilsson/SKILL.md"
-  local ff; ff=$(tr '\n' ' ' <"$f" | tr -s ' ')
-  grep -qF 'docs/agents/triage-labels.md' "$f" || fail "herr-nilsson guesses the label names"
-  grep -qF '**Ready-for-agent issues are for `plan`**' <<<"$ff" || fail "ready-for-agent issues do not go on plan"
-  grep -qF '**You take the user through every other open issue**' <<<"$ff" || fail "herr-nilsson does not own the other issues"
-  grep -qF 'everything the user wants done becomes ready for an agent' <<<"$ff" || fail "herr-nilsson has no readiness goal"
-  grep -qF '**No spec starts unasked.**' <<<"$ff" || fail "specs may start unasked"
-  grep -qF 'A **standalone ticket** (ready-for-agent, no parent spec) needs no permission' <<<"$ff" || fail "standalone tickets need a yes"
-  grep -qF '`start spec <ref>? <title>, Priority <level or unset>`' <<<"$ff" || fail "herr-nilsson does not put start-spec to the user"
-}
-
-test_slots_replace_the_session_ceiling_and_one_ticket_at_a_time() {
-  local o="$SKILLS/spec-owner/SKILL.md" h="$SKILLS/herr-nilsson"
+test_tickets_run_side_by_side() {
+  local o="$SKILLS/spec-owner/SKILL.md"
   local of; of=$(tr '\n' ' ' <"$o" | tr -s ' ')
-  [ -x "$h/slots.mts" ] || fail "slots.mts missing or not executable"
   grep -qF '**Tickets run side by side:** start every ticket whose blockers are done' <<<"$of" || fail "tickets do not run side by side"
   grep -qF 'capacity' "$o" && fail "spec-owner still checks capacity"
   grep -rqiE 'session ceiling|usage reserve|one ticket( agent)? at a time|CAPACITY_|sessions_max' "$SKILLS" &&
     fail "a removed hold is still mentioned"
-  grep -qF 'say the machine'"'"'s spec slots pace it' "$h/SKILL.md" || fail "herr-nilsson's plan is not paced by spec slots"
-  grep -qF 'as spec slots come free' "$h/SKILL.md" || fail "the dispatcher is not paced by spec slots"
+  true
 }
 
 test_implement_is_internal_to_implement_spec() {
-  local i="$SKILLS/implement/SKILL.md" o="$SKILLS/spec-owner/SKILL.md" f="$SKILLS/herr-nilsson/SKILL.md"
+  local i="$SKILLS/implement/SKILL.md" o="$SKILLS/spec-owner/SKILL.md"
   local of; of=$(tr '\n' ' ' <"$o" | tr -s ' ')
   grep -q '^description: .*Internal to /implement-spec: only an implementation session starts it' "$i" || fail "implement's description does not say it is internal"
   grep -qF 'use `/implement-spec` (a lone ticket is a one-ticket spec)' <<<"$(tr '\n' ' ' <"$i" | tr -s ' ')" || fail "implement does not point to implement-spec"
   grep -qF '**Only an implementation session starts `/implement`**' <<<"$of" || fail "spec-owner lets others start /implement"
-  grep -qF '(herr-nilsson, the dispatcher, spec sessions never)' <<<"$of" || fail "spec-owner does not bar the dispatcher from /implement"
+  grep -qF '(spec sessions never)' <<<"$of" || fail "spec-owner does not bar spec sessions from /implement"
   grep -q '^### A lone ticket' "$o" || fail "implement-spec has no lone-ticket rule"
   grep -qF 'treats it as a **one-ticket spec**' <<<"$of" || fail "a lone ticket is not a one-ticket spec"
-  grep -qE '"/implement [<0-9]' "$f" "$SKILLS/herr-nilsson/dispatch.sh" && fail "herr-nilsson or the dispatcher starts /implement"
-  grep -qF '/pb:grill-with-docs' "$f" || fail "spec sessions do not start on grill-with-docs"
-  grep -q 'grill-me' "$f" && fail "a grill-me fallback is left"
-  true
 }
 
 test_spec_prs_wait_for_the_users_verification_when_needs_human() {
-  local o="$SKILLS/spec-owner/SKILL.md" f="$SKILLS/herr-nilsson/SKILL.md" m="$SKILLS/merge-train/SKILL.md"
+  local o="$SKILLS/spec-owner/SKILL.md" m="$SKILLS/merge-train/SKILL.md"
   local of; of=$(tr '\n' ' ' <"$o" | tr -s ' ')
   grep -qF '**Verify wizard.**' <<<"$of" || fail "implementation sessions write no verify wizard"
-  grep -qF '~/.claude/herr-nilsson/<owner_repo>.wizards/verify-<id>' "$o" || fail "verify wizard path wrong"
+  grep -qF '~/.local/state/pb/verify/<owner_repo>/verify-<id>' "$o" || fail "verify wizard path wrong"
   grep -qF 'visual checks first' <<<"$of" || fail "visual checks are not first"
   grep -qF '**Verify round.**' <<<"$of" || fail "no verify round"
   grep -qF "the repo's \`spin-up-local\` skill" <<<"$of" || fail "no local env for verification"
-  grep -qF '`verdict: approve` → remove `needs-human`' <<<"$of" || fail "no approve outcome"
+  grep -qF '`verdict: approve` → remove the `needs-human` label' <<<"$of" || fail "no approve outcome"
   grep -qF '`verdict: reject: <notes>` → the label stays; the notes are fix work' <<<"$of" || fail "rejects do not come back as fix work"
-  grep -qF '**`stopped:`** → no verdict: `wizard.sh resume <slug>`' <<<"$of" || fail "a stopped wizard is not resumed"
-  grep -qF '**`aborted:`** → no verdict' <<<"$of" || fail "an abort is not handled"
-  grep -qF -- 'issue label <id> --remove needs-human' <<<"$of" || fail "approval does not remove needs-human"
+  grep -qF '**Stopped** → no verdict: `wizard.sh resume <slug>`' <<<"$of" || fail "a stopped wizard is not resumed"
+  grep -qF '**Aborted** → no verdict' <<<"$of" || fail "an abort is not handled"
+  grep -qF 'remove the `needs-human` label from the spec issue' <<<"$of" || fail "approval does not remove needs-human"
   grep -qF "the repo's \`stop-local\` skill" <<<"$of" || fail "the local env is not stopped"
-  grep -qF 'is ready to verify in tab <tab>' "$f" || fail "herr-nilsson does not queue verification"
   grep -qF 'verify' "$m" || fail "the ready gate has no verify outcome"
-  grep -qF -- 'issue label <id> --add needs-human' "$SKILLS/spec-n-ticket/SKILL.md" || fail "spec sessions never apply needs-human"
+  grep -qF 'label the spec issue `needs-human`' "$SKILLS/spec-n-ticket/SKILL.md" || fail "spec sessions never apply needs-human"
   grep -qF '| `needs-human` |' "$SKILLS/setup-matt-pocock-skills/triage-labels.md" || fail "needs-human missing from the label mapping"
 }
 
@@ -456,30 +292,11 @@ test_skills_say_to_declare_before_ending_a_turn_that_waits() {
   done
 }
 
-test_spec_skills_word_the_kickoff_report_and_branch_for_a_track_key() {
-  local herr="$SKILLS/herr-nilsson/SKILL.md" owner="$SKILLS/spec-owner/SKILL.md" branch="$SKILLS/spec-branch/SKILL.md"
-  local session
-  # The session name as the dispatcher builds it.
-  eval "$(grep -E '^owner\(\)' "$SKILLS/herr-nilsson/dispatch.sh")"
-  session=$(owner ABC-22)
-  grep -qF "$session" "$herr" || fail "herr-nilsson does not name the key's session $session"
-  grep -qF "$session" "$owner" || fail "spec-owner does not name the key's session $session"
-  grep -qF '/implement-spec ABC-22' "$owner" || fail "spec-owner does not show the kickoff for a key"
-  grep -qF 'spec <ref> ready <url> [source <ref>]' "$herr" || fail "herr-nilsson does not accept the report for both forms"
-  grep -qF 'spec ABC-22 ready' "$herr" || fail "herr-nilsson does not show the report for a key"
-  grep -qF 'spec <ref> ready <url>' "$SKILLS/spec-n-ticket/SKILL.md" || fail "spec-n-ticket reports a number only"
-  grep -qF 'spec/ABC-22-' "$branch" || fail "spec-branch does not show the branch of a key"
-}
-
 test_spec_skills_take_any_issue_reference() {
   local s
-  for s in herr-nilsson spec-n-ticket spec-branch spec-owner merge-train to-spec to-tickets implement-spec implement; do
+  for s in spec-n-ticket spec-branch spec-owner merge-train to-spec to-tickets implement-spec implement; do
     expect_empty "$(grep -nE '#<[nti]>|<n>|spec<n>|gh issue edit|Urgent|issue number \(' "$SKILLS/$s/SKILL.md" | sed "s/^/$s:/")"
   done
-}
-
-test_spec_owner_knows_what_to_do_with_a_held_pr() {
-  grep -q '`held` (exit 5).*`stuck: …`' "$SKILLS/spec-owner/SKILL.md" || fail "spec-owner does not handle held"
 }
 
 test_a_quiet_ticket_agent_does_not_idle() {
@@ -490,15 +307,6 @@ test_a_quiet_ticket_agent_does_not_idle() {
   grep -qF 'no new commit or file change' <<<"$of" || fail "the owner does not look at a quiet ticket agent"
   grep -qF '**A quiet implementer wakes nobody** (`subagents` mode only).' <<<"$of" || fail "owner mode takes the timer too"
   grep -qF 'stop the timer (TaskStop) when the last implementer has reported' <<<"$of" || fail "a leftover timer keeps running"
-}
-
-test_a_herr_nilsson_owner_ends_no_turn_with_nothing_to_wake_it() {
-  local of; of=$(flat_skill spec-owner)
-  grep -qF '**End a turn only when something will wake you:**' <<<"$of" || fail "the owner has no rule for ending a turn"
-  grep -qF 'a background job other than the mail wait and the `sleep 1200` timer' <<<"$of" || fail "the mail wait or the timer counts as a wake"
-  grep -qF "a \`CODE REVIEW\` line counts only for the branch's first review" <<<"$of" || fail "any CODE REVIEW line counts as a wake"
-  grep -qF "reviewers' reports are in, start the next step before posting them and ending the turn" <<<"$of" || fail "review reports can be left waiting"
-  grep -qF 'findings → launch the fix implementer; none → `gh pr ready` and the CI wait' <<<"$of" || fail "the step after review is not named"
 }
 
 test_each_ticket_agent_gets_its_own_scratch_folder() {

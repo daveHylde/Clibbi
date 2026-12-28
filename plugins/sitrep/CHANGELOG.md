@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.11.6 - 2026-12-28
+
+- `/sitrep:setup` full workflow no longer installs `tingfinn`, which is removed.
+
 ## 0.11.5 - 2026-12-19
 
 - `/sitrep:setup` full workflow installs the dashboard under its new name, `tingfinn`.

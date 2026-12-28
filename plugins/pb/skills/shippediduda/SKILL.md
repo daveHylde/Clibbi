@@ -168,11 +168,11 @@ waits for CI, the merge train or another session, run `attention declare other '
 leaves you still waiting; a session that says nothing counts as waiting for the user.
 
 1. **CI.** Green counts only for the PR head (`headRefOid`): right after a push, `gh pr checks` still shows the
-   previous commit's runs. herr-nilsson's `ci-watch.sh` handles that in one job: it waits for a run on the new head
+   previous commit's runs. `ci-watch.sh`, in this skill's folder, handles that in one job: it waits for a run on the new head
    first, watches the checks, and writes the exit code to `/tmp/ci-<owner_repo>-<n>.exit` (0 is green) and gh's errors to
    `/tmp/ci-<owner_repo>-<n>.err`. A result is for one head: `--wait` exits 3 with the reason when it is not the current one.
-   Start it detached, `env -u HERDR_PANE_ID setsid nohup <skill dir>/../herr-nilsson/ci-watch.sh <n>
-   >/dev/null 2>&1 &`, then run `<skill dir>/../herr-nilsson/ci-watch.sh --wait <n> 2400` as a background Bash
+   Start it detached, `env -u HERDR_PANE_ID setsid nohup <skill dir>/ci-watch.sh <n>
+   >/dev/null 2>&1 &`, then run `<skill dir>/ci-watch.sh --wait <n> 2400` as a background Bash
    (`run_in_background`); its exit prints the code and gh's errors. Never a sleep or
    watch loop across turns. Anything but green: [CI](FAILURES.md#ci).
 2. **Collect every comment.** Reviewers leave feedback in four places; a missed one is how threads stay unresolved:
